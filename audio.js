@@ -1,0 +1,132 @@
+// Procedural audio: sound effects + per-level music. No audio files needed.
+let ctx = null, master, sfxBus, musBus, comp, noiseBuf, verb;
+const S = { sfx: 0.8, music: 0.5 };
+const L = { x: 0, y: 0, z: 0, yaw: 0 };
+export function audioInit() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  ctx = new AC();
+  comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(ctx.destination);
+  master = ctx.createGain(); master.gain.value = 0.9; master.connect(comp);
+  sfxBus = ctx.createGain(); sfxBus.connect(master); musBus = ctx.createGain(); musBus.connect(master);
+  // simple reverb
+  verb = ctx.createConvolver(); const len = ctx.sampleRate * 1.6, ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  verb.buffer = ir; const vg = ctx.createGain(); vg.gain.value = 0.22; verb.connect(vg); vg.connect(master);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  setVolumes(S.sfx, S.music);
+}
+export function setVolumes(s, m) { S.sfx = s; S.music = m; if (!ctx) return; sfxBus.gain.value = s; musBus.gain.value = m * 0.55; }
+export function setListener(p, yaw) { L.x = p.x; L.y = p.y; L.z = p.z; L.yaw = yaw; }
+export function audioSuspend(on) { if (!ctx) return; if (on) ctx.suspend(); else ctx.resume(); }
+
+function out(pos, vol = 1) {
+  const g = ctx.createGain(); let v = vol;
+  if (pos && ctx.createStereoPanner) {
+    const dx = pos.x - L.x, dy = pos.y - L.y, dz = pos.z - L.z, d = Math.hypot(dx, dy, dz);
+    v *= 1 / (1 + Math.max(0, d - 2) / 7);
+    const p = ctx.createStereoPanner(); const rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw); p.pan.value = Math.max(-0.8, Math.min(0.8, (dx * rx + dz * rz) / Math.max(3, d)));
+    g.connect(p); p.connect(sfxBus);
+  } else g.connect(sfxBus);
+  g.gain.value = v; return g;
+}
+function osc(type, f0, f1, t0, dur, vol, dest, curve = 'exp') {
+  const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t0);
+  if (f1 && f1 !== f0) { if (curve === 'exp') o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur); else o.frequency.linearRampToValueAtTime(f1, t0 + dur); }
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + Math.min(0.01, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + dur + 0.02); return o;
+}
+function noise(t0, dur, vol, dest, type = 'lowpass', f0 = 800, f1, q = 1) {
+  const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 1;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t0); if (f1) f.frequency.exponentialRampToValueAtTime(f1, t0 + dur); f.Q.value = q;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  s.connect(f); f.connect(g); g.connect(dest); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + 0.05);
+}
+function voice(t, pitch, dest, vowel = 0) {
+  // tiny formant "hup"
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch, t); o.frequency.exponentialRampToValueAtTime(pitch * 1.35, t + 0.09);
+  const fs = vowel ? [[500, 8], [1500, 10]] : [[700, 8], [1200, 10]], g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+  for (const [f, q] of fs) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; o.connect(bp); bp.connect(g); }
+  g.connect(dest); o.start(t); o.stop(t + 0.16);
+}
+const VOICE = [300, 380, 250, 440];
+export function sfx(type, pos, slot = 0, k = 1) {
+  if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  switch (type) {
+    case 'jump': { const d = out(pos, 0.55); osc('sine', 260, 560, t, 0.14, 0.35, d); voice(t, VOICE[slot % 4] * (0.95 + Math.random() * 0.1), d, Math.random() > 0.5 ? 1 : 0); break; }
+    case 'land': { const d = out(pos, 0.5 * k + 0.2); noise(t, 0.12, 0.5, d, 'lowpass', 500, 120); osc('sine', 120, 55, t, 0.16, 0.5, d); break; }
+    case 'bonk': { const d = out(pos, 0.9); osc('triangle', 700, 180, t, 0.25, 0.4, d); noise(t, 0.15, 0.5, d, 'lowpass', 900, 150); for (let i = 0; i < 3; i++) osc('sine', 2200 + i * 300, 2600 + i * 300, t + 0.25 + i * 0.12, 0.08, 0.08, d); break; }
+    case 'grab': { const d = out(pos, 0.45); osc('sine', 820, 460, t, 0.06, 0.3, d); noise(t, 0.03, 0.2, d, 'highpass', 2000); break; }
+    case 'press': { const d = out(pos, 0.8); noise(t, 0.04, 0.4, d, 'bandpass', 1800); osc('sine', 660, 0, t + 0.02, 0.18, 0.2, d); osc('sine', 990, 0, t + 0.1, 0.25, 0.2, d); break; }
+    case 'unpress': { const d = out(pos, 0.6); noise(t, 0.04, 0.3, d, 'bandpass', 1400); osc('sine', 660, 0, t + 0.02, 0.15, 0.15, d); osc('sine', 440, 0, t + 0.09, 0.2, 0.15, d); break; }
+    case 'gate': { const d = out(pos, 0.9); noise(t, 1.0, 0.35, d, 'lowpass', 260, 120, 2); osc('sawtooth', 70, 55, t, 0.9, 0.06, d); break; }
+    case 'lever': { const d = out(pos, 0.8); noise(t, 0.08, 0.5, d, 'bandpass', 900, 400, 3); osc('square', 180, 90, t, 0.08, 0.12, d); break; }
+    case 'tick': { const d = out(pos, 0.7); osc('sine', 1300, 900, t, 0.05, 0.25, d); break; }
+    case 'arm': { const d = out(pos, 0.8); for (let i = 0; i < 6; i++) noise(t + i * 0.06, 0.03, 0.35, d, 'bandpass', 2400, 0, 4); break; }
+    case 'launch': { const d = out(pos, 1); noise(t, 0.6, 0.6, d, 'bandpass', 300, 2400, 1.5); osc('sine', 90, 40, t, 0.3, 0.6, d); break; }
+    case 'checkpoint': { const d = out(null, 0.7); [523, 659, 784, 1047].forEach((f, i) => marimba(t + i * 0.08, f, 0.25, d)); break; }
+    case 'respawn': { const d = out(pos, 0.6); noise(t, 0.7, 0.3, d, 'bandpass', 2400, 300, 2); break; }
+    case 'poof': { const d = out(pos, 0.5); noise(t, 0.25, 0.4, d, 'lowpass', 1600, 300); break; }
+    case 'finish': { const d = out(null, 0.9); [523, 659, 784, 1047, 1319].forEach((f, i) => marimba(t + i * 0.09, f, 0.3, d)); [523, 659, 784].forEach(f => osc('triangle', f, 0, t + 0.5, 1.4, 0.07, d)); noise(t + 0.45, 0.4, 0.3, d, 'highpass', 3000); break; }
+    case 'lit': { const d = out(null, 1); [220, 277, 330, 440, 554].forEach((f, i) => { osc('sawtooth', f, 0, t + i * 0.05, 3.2, 0.03, d); osc('sine', f * 2, 0, t + i * 0.05, 3.2, 0.05, d); }); break; }
+    case 'click': { const d = out(null, 0.5); osc('sine', 900, 700, t, 0.04, 0.2, d); break; }
+    case 'join': { const d = out(null, 0.6); marimba(t, 784, 0.25, d); marimba(t + 0.09, 1175, 0.25, d); break; }
+    case 'step': { const d = out(pos, 0.12); noise(t, 0.05, 0.3, d, 'lowpass', 700, 200); break; }
+  }
+}
+function marimba(t, f, vol, dest) { osc('sine', f, 0, t, 0.5, vol, dest); osc('sine', f * 3.98, 0, t, 0.08, vol * 0.25, dest); if (verb) { const g = ctx.createGain(); g.gain.value = 0.4; dest.connect && 0; osc('sine', f, 0, t, 0.5, vol * 0.4, verb); } }
+
+/* ---------------- music ---------------- */
+const SONGS = [
+  { bpm: 100, root: 60, prog: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]], scale: [0, 2, 4, 7, 9], lead: 'marimba', bass: 1 },
+  { bpm: 112, root: 55, prog: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], scale: [0, 2, 4, 5, 7, 9], lead: 'pluck', bass: 1 },
+  { bpm: 96, root: 62, prog: [[0, 3, 7], [5, 9, 12], [3, 7, 10], [5, 9, 12]], scale: [0, 2, 3, 5, 7, 9, 10], lead: 'marimba', bass: 1 },
+  { bpm: 84, root: 57, prog: [[0, 3, 7], [8, 12, 15], [5, 8, 12], [7, 11, 14]], scale: [0, 2, 3, 7, 8], lead: 'bell', bass: 0.7 },
+  { bpm: 92, root: 65, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'marimba', bass: 0.8 }
+];
+let mus = null;
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+export function musicPlay(n) {
+  if (!ctx) return; if (mus && mus.n === n) return; musicStop();
+  const song = SONGS[n % SONGS.length], beat = 60 / song.bpm, rnd = mulb(n * 31 + 7);
+  const bus = ctx.createGain(); bus.gain.value = 0.0001; bus.connect(musBus); bus.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 2);
+  // melody pattern per section (deterministic per song)
+  const mel = []; for (let s = 0; s < 4; s++) { const bar = []; for (let i = 0; i < 8; i++) bar.push(rnd() < 0.62 ? Math.floor(rnd() * song.scale.length) + (rnd() < 0.3 ? song.scale.length : 0) : -1); mel.push(bar); }
+  mus = { n, song, beat, bus, next: ctx.currentTime + 0.1, step: 0, mel };
+  mus.timer = setInterval(sched, 30);
+}
+export function musicStop() { if (!mus) return; clearInterval(mus.timer); const b = mus.bus; try { b.gain.cancelScheduledValues(ctx.currentTime); b.gain.setValueAtTime(b.gain.value, ctx.currentTime); b.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.8); setTimeout(() => b.disconnect(), 1000); } catch (e) {} mus = null; }
+function sched() {
+  if (!mus || !ctx) return;
+  while (mus.next < ctx.currentTime + 0.25) { playStep(mus.next, mus.step); mus.next += mus.beat / 2; mus.step++; }
+}
+function playStep(t, step) {
+  const s = mus.song, bar = Math.floor(step / 8) % 4, i = step % 8, sect = Math.floor(step / 32) % 4, ch = s.prog[bar], d = mus.bus;
+  // pad on bar start
+  if (i === 0) for (const n of ch) pad(t, mtof(s.root + n - 12), mus.beat * 4, d);
+  // bass
+  if (i === 0 || i === 4 || (i === 6 && sect % 2)) osc('triangle', mtof(s.root + ch[0] - 24), 0, t, mus.beat * 0.9, 0.22 * s.bass, d);
+  // percussion
+  if (i % 2 === 0) noise(t, 0.04, i % 4 === 0 ? 0.05 : 0.03, d, 'highpass', 7000);
+  if (i === 0 || i === 4) osc('sine', 110, 45, t, 0.18, 0.18, d);
+  if (i === 4 && sect > 0) noise(t, 0.09, 0.06, d, 'bandpass', 1800, 900, 1.2);
+  // melody
+  const m = mus.mel[(bar + sect) % 4][i];
+  if (m >= 0 && sect !== 3) { const deg = m % s.scale.length, oct = Math.floor(m / s.scale.length); const f = mtof(s.root + s.scale[deg] + 12 * oct); lead(s.lead, t, f, d); }
+  if (sect === 3 && (i === 0 || i === 3 || i === 6)) lead(s.lead, t, mtof(s.root + ch[(i / 3) | 0] + 12), d);
+}
+function lead(kind, t, f, d) {
+  if (kind === 'marimba') { osc('sine', f, 0, t, 0.45, 0.13, d); osc('sine', f * 3.98, 0, t, 0.06, 0.04, d); }
+  else if (kind === 'pluck') { osc('triangle', f, 0, t, 0.3, 0.12, d); osc('square', f * 2, 0, t, 0.05, 0.02, d); }
+  else { osc('sine', f, 0, t, 1.2, 0.09, d); osc('sine', f * 2.76, 0, t, 0.5, 0.03, d); osc('sine', f * 5.4, 0, t, 0.2, 0.012, d); }
+  if (verb) osc('sine', f, 0, t, 0.6, 0.04, verb);
+}
+function pad(t, f, dur, d) {
+  const g = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.028, t + dur * 0.3); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  for (const det of [-6, 6]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(t + dur + 0.05); }
+  lp.connect(g); g.connect(d);
+}
+function mulb(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

@@ -1,0 +1,21 @@
+{
+  "name": "Paytak — Wobbly Co-op Adventure",
+  "short_name": "Paytak",
+  "description": "A wobbly physics co-op adventure across floating islands. Grab, climb, carry and solve puzzles alone or with up to 4 friends.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#9fd3f5",
+  "theme_color": "#7ec8f0",
+  "lang": "en",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

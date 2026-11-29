@@ -1,0 +1,821 @@
+import R from './vendor/rapier.mjs';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo } from './gfx.js';
+
+export async function initPhysics() { await R.init(); }
+export const DT = 1 / 60, GRAV = -18;
+const V3 = THREE.Vector3, Q = THREE.Quaternion;
+const grp = (m, f) => ((m & 0xffff) << 16) | (f & 0xffff);
+const G_WORLD = grp(0x0001, 0xffff);
+const G_DECOR = grp(0x8000, 0x0001); // only collides with world: hands ignore
+const pGroups = s => grp(1 << (1 + s), 0xffff & ~(1 << (1 + s)));
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerpAng = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
+const r3 = v => Math.round(v * 1000) / 1000, r4 = v => Math.round(v * 10000) / 10000;
+const qAxis = (ax, ay, az, a) => { const s = Math.sin(a / 2); return { x: ax * s, y: ay * s, z: az * s, w: Math.cos(a / 2) }; };
+const qMul = (a, b) => ({ x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z });
+const qRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w); return new V3(v.x, v.y, v.z).applyQuaternion(t); };
+const qInvRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w).invert(); return new V3(v.x, v.y, v.z).applyQuaternion(t); };
+const ID = { x: 0, y: 0, z: 0, w: 1 };
+
+export const PLAYER = { half: 0.3, rad: 0.38, speed: 4.6, jump: 7.7, reach: 0.8, density: 100 };
+
+/* =====================================================================
+   Player (physics)
+   ===================================================================== */
+export class Player {
+  constructor(w, slot, info, sp) {
+    this.w = w; this.slot = slot; this.id = info.id; this.info = info;
+    const pw = w.pw, g = pGroups(slot);
+    this.body = pw.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(sp.x, sp.y, sp.z).lockRotations().setCcdEnabled(true).setLinearDamping(0.05).setCanSleep(false));
+    this.col = pw.createCollider(R.ColliderDesc.capsule(PLAYER.half, PLAYER.rad).setDensity(PLAYER.density).setFriction(0).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0).setCollisionGroups(g), this.body);
+    this.hands = []; this.ropes = [];
+    for (const s of [-1, 1]) {
+      const h = pw.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(sp.x + s * 0.4, sp.y, sp.z).setGravityScale(0).setLinearDamping(1.5).setCcdEnabled(true).setCanSleep(false));
+      pw.createCollider(R.ColliderDesc.ball(0.14).setDensity(200).setFriction(1.2).setRestitution(0).setCollisionGroups(g), h);
+      this.hands.push(h);
+      this.ropes.push(pw.createImpulseJoint(R.JointData.rope(1.22, { x: 0, y: 0.27, z: 0 }, { x: 0, y: 0, z: 0 }), this.body, h, true));
+    }
+    this.parts = new Set([this.body.handle, ...this.hands.map(h => h.handle)]);
+    this.grab = [null, null]; this.grabCD = [0, 0];
+    this.input = { mx: 0, mz: 0, yaw: sp.yaw || 0, pitch: 0, jump: false, gl: false, gr: false };
+    this.facing = sp.yaw || 0; this.ground = false; this.groundBody = null; this.coyote = 0; this.jumpHeld = false; this.jumpBuf = 0; this.jumpCD = 0;
+    this.gvel = new V3(); this.dizzy = 0; this.launched = 0; this.cheer = 0; this.walk = 0; this.lastVy = 0; this.airT = 0;
+    this.prev = { p: new V3(sp.x, sp.y, sp.z), h: [new V3(), new V3()] }; this.cur = { p: new V3(sp.x, sp.y, sp.z), h: [new V3(), new V3()] };
+    this.readCur(); this.prev.p.copy(this.cur.p); this.prev.h[0].copy(this.cur.h[0]); this.prev.h[1].copy(this.cur.h[1]);
+    this.vel = new V3();
+  }
+  readCur() { const p = this.body.translation(); this.cur.p.set(p.x, p.y, p.z); for (let i = 0; i < 2; i++) { const h = this.hands[i].translation(); this.cur.h[i].set(h.x, h.y, h.z); } }
+  savePrev() { this.prev.p.copy(this.cur.p); this.prev.h[0].copy(this.cur.h[0]); this.prev.h[1].copy(this.cur.h[1]); }
+  filterOwn = (c) => { const b = c.parent(); return !(b && this.parts.has(b.handle)); };
+  groundCheck() {
+    const pw = this.w.pw, p = this.body.translation();
+    let best = null, bestD = 9;
+    const offs = [[0, 0, 0.7], [0.22, 0, 0.62], [-0.22, 0, 0.62], [0, 0.22, 0.62], [0, -0.22, 0.62]];
+    for (const [ox, oz, h] of offs) {
+      const ray = new R.Ray({ x: p.x + ox, y: p.y, z: p.z + oz }, { x: 0, y: -1, z: 0 });
+      const hit = pw.castRayAndGetNormal(ray, h + 0.13, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filterOwn);
+      if (hit && hit.normal.y > 0.5) { const d = hit.timeOfImpact - h; if (d < bestD) { bestD = d; best = { hit, pt: { x: p.x + ox, y: p.y - hit.timeOfImpact, z: p.z + oz } }; } }
+    }
+    const v = this.body.linvel();
+    this.gvel.set(0, 0, 0); this.groundBody = null;
+    if (best) {
+      const c = best.hit.collider, b = c.parent();
+      if (b && !b.isFixed()) {
+        const lv = b.linvel(), av = b.angvel(), com = b.worldCom ? b.worldCom() : b.translation();
+        const rx = best.pt.x - com.x, ry = best.pt.y - com.y, rz = best.pt.z - com.z;
+        this.gvel.set(lv.x + av.y * rz - av.z * ry, lv.y + av.z * rx - av.x * rz, lv.z + av.x * ry - av.y * rx);
+        this.groundBody = b;
+      }
+      const sv = this.w.surface.get(c.handle); if (sv) this.gvel.add(sv);
+    }
+    this.ground = !!best && v.y < this.gvel.y + 2.5;
+  }
+  step(dt) {
+    const b = this.body, inp = this.input, m = b.mass();
+    const v = b.linvel();
+    const wasGround = this.ground;
+    this.groundCheck();
+    if (this.ground) { this.coyote = 0.12; if (!wasGround) { this.landed(this.lastVy); } this.airT = 0; } else { this.coyote -= dt; this.airT += dt; }
+    this.lastVy = v.y;
+    this.jumpCD -= dt; this.dizzy = Math.max(0, this.dizzy - dt); this.launched = Math.max(0, this.launched - dt); this.cheer = Math.max(0, this.cheer - dt);
+    // facing
+    const grabbing = inp.gl || inp.gr; let mv = Math.hypot(inp.mx, inp.mz); if (mv > 1) { inp.mx /= mv; inp.mz /= mv; mv = 1; }
+    let tf = this.facing; if (grabbing) tf = inp.yaw; else if (mv > 0.15) tf = Math.atan2(inp.mx, inp.mz);
+    this.facing = lerpAng(this.facing, tf, Math.min(1, dt * (grabbing ? 16 : 11)));
+    // locomotion
+    const hanging = !this.ground && this.grab.some(g => g && g.fixed);
+    const spd = PLAYER.speed * (this.dizzy > 0 ? 0.35 : 1) * (this.carryHeavy ? 0.8 : 1);
+    const dx = inp.mx * spd, dz = inp.mz * spd;
+    let tx, tz, acc;
+    if (this.ground) { tx = dx + this.gvel.x; tz = dz + this.gvel.z; acc = mv > 0.05 ? 36 : 28; }
+    else if (this.launched > 0) { tx = v.x; tz = v.z; acc = 0; }
+    else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 10; }
+    else { tx = v.x; tz = v.z; acc = 0; }
+    let ddx = tx - v.x, ddz = tz - v.z; const dl = Math.hypot(ddx, ddz), lim = acc * dt; if (dl > lim) { ddx *= lim / dl; ddz *= lim / dl; }
+    if (acc > 0) b.applyImpulse({ x: m * ddx, y: 0, z: m * ddz }, true);
+    // jump
+    if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.14; else this.jumpBuf -= dt;
+    if (this.jumpBuf > 0 && (this.ground || this.coyote > 0) && this.jumpCD <= 0 && this.dizzy <= 0) {
+      const nv = b.linvel(); b.setLinvel({ x: nv.x, y: PLAYER.jump + Math.max(0, this.gvel.y), z: nv.z }, true);
+      this.jumpCD = 0.3; this.coyote = 0; this.jumpBuf = 0; this.ground = false;
+      this.w.ev('jump', this.cur.p, this.slot);
+    }
+    this.jumpHeld = inp.jump;
+    // hands
+    this.walk += Math.hypot(v.x - this.gvel.x, v.z - this.gvel.z) * dt * 3.1;
+    this.carryHeavy = false;
+    for (let i = 0; i < 2; i++) this.stepHand(i, dt, i === 0 ? inp.gl : inp.gr);
+    // ledge climb assist: holding a ledge and looking down (or jumping) pulls you up and over
+    let ledge = -1e9; for (const g of this.grab) if (g && g.ledge != null) ledge = Math.max(ledge, g.ledge);
+    if (ledge > -1e8) {
+      const p = b.translation(), bottom = p.y - PLAYER.half - PLAYER.rad, cv = b.linvel(), f = this.facing;
+      const want = inp.pitch < -0.12 || inp.jump;
+      if (want && bottom < ledge + 0.08) { const dvy = Math.min(3.8 - cv.y, 40 * dt); if (dvy > 0) b.applyImpulse({ x: 0, y: m * (dvy - GRAV * dt * 0.0), z: 0 }, true); b.applyImpulse({ x: Math.sin(f) * m * 1.2 * dt, y: 0, z: Math.cos(f) * m * 1.2 * dt }, true); this.climbing = 0.35; }
+      else if (want && this.climbing > 0) { const ff = 2.4; let dx2 = Math.sin(f) * ff - cv.x, dz2 = Math.cos(f) * ff - cv.z; const l2 = Math.hypot(dx2, dz2), lim2 = 30 * dt; if (l2 > lim2) { dx2 *= lim2 / l2; dz2 *= lim2 / l2; } b.applyImpulse({ x: m * dx2, y: 0, z: m * dz2 }, true); }
+      this.climbing = Math.max(0, (this.climbing || 0) - dt);
+      // let go automatically once standing on top with the hands behind
+      if (this.ground && bottom > ledge - 0.15) for (let i = 0; i < 2; i++) { const g = this.grab[i]; if (g && g.ledge != null) { const h = this.hands[i].translation(); const behind = (h.x - p.x) * Math.sin(f) + (h.z - p.z) * Math.cos(f); if (behind < -0.15) this.release(i); } }
+    }
+    const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z);
+    if (this.cur.p.y < this.w.killY) this.w.respawnPlayer(this);
+  }
+  landed(vy) {
+    if (vy < -17.5) { this.dizzy = 1.1; this.w.ev('bonk', this.cur.p, this.slot); }
+    else if (vy < -5) this.w.ev('land', this.cur.p, this.slot, Math.min(1, -vy / 15));
+  }
+  stepHand(i, dt, hold) {
+    const pw = this.w.pw, hb = this.hands[i], b = this.body;
+    const p = b.translation(), v = b.linvel(), hp = hb.translation(), hv = hb.linvel();
+    const side = i ? 1 : -1, f = this.facing, fx = Math.sin(f), fz = Math.cos(f), rx = -Math.cos(f), rz = Math.sin(f);
+    const shx = p.x + rx * side * 0.33 + fx * 0.03, shy = p.y + 0.27, shz = p.z + rz * side * 0.33 + fz * 0.03;
+    let tx, ty, tz, kp, kd, fmax;
+    const g = this.grab[i];
+    if (hold) {
+      const pitch = clamp(this.input.pitch, -1.3, 1.35), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const reach = PLAYER.reach;
+      tx = shx + fx * cp * reach - rx * side * 0.12; ty = shy + sp * reach; tz = shz + fz * cp * reach - rz * side * 0.12;
+      kp = 1100; kd = 70; fmax = g ? (g.fixed ? 860 : 560) : 380;
+    } else {
+      const sw = this.ground ? Math.sin(this.walk + (i ? Math.PI : 0)) * 0.22 * Math.min(1, Math.hypot(v.x, v.z) / 4) : 0.1;
+      const ch = this.cheer > 0; const out = ch ? 0.42 : 0.1;
+      tx = shx + fx * (0.06 + sw) + rx * side * out; ty = shy - 0.5 + (ch ? 1.05 + Math.sin(this.w.time * 14 + i * 2) * 0.18 : 0); tz = shz + fz * (0.06 + sw + (ch ? 0.12 : 0)) + rz * side * out;
+      kp = 320; kd = 26; fmax = 220;
+    }
+    let Fx = (tx - hp.x) * kp + (v.x - hv.x) * kd, Fy = (ty - hp.y) * kp + (v.y - hv.y) * kd, Fz = (tz - hp.z) * kp + (v.z - hv.z) * kd;
+    const fl = Math.hypot(Fx, Fy, Fz); if (fl > fmax) { const k = fmax / fl; Fx *= k; Fy *= k; Fz *= k; }
+    hb.applyImpulse({ x: Fx * dt, y: Fy * dt, z: Fz * dt }, true);
+    if (g) {
+      if (g.fixed) { const up = Math.max(0, -Fy); b.applyImpulse({ x: -Fx * dt * 0.35, y: up * dt, z: -Fz * dt * 0.35 }, true); }
+      else { b.applyImpulse({ x: -Fx * dt, y: -Fy * dt, z: -Fz * dt }, true); if (g.body.mass() > 40) this.carryHeavy = true; }
+    }
+    this.grabCD[i] -= dt;
+    if (g && Math.hypot(hp.x - p.x, hp.y - p.y - 0.27, hp.z - p.z) > 1.6) { this.release(i); return; }
+    if (hold && !g && this.grabCD[i] <= 0) {
+      let found = null;
+      pw.intersectionsWithShape(hp, ID, new R.Ball(0.165), c => {
+        if (c.isSensor()) return true; const ob = c.parent(); if (!ob || this.parts.has(ob.handle)) return true;
+        const meta = this.w.meta.get(ob.handle); if (meta && meta.nograb) return true; if ((c.collisionGroups() >>> 16) === 0x8000) return true;
+        found = { c, ob }; return !ob.isFixed() ? false : true;
+      }, R.QueryFilterFlags.EXCLUDE_SENSORS);
+      if (found) {
+        const ob = found.ob; let ax = hp.x, ay = hp.y, az = hp.z, ledge = null, ok = true;
+        if (ob.isFixed()) {
+          // look for a ledge top just above/in front of the hand
+          const ray = new R.Ray({ x: hp.x + fx * 0.22, y: hp.y + 0.62, z: hp.z + fz * 0.22 }, { x: 0, y: -1, z: 0 });
+          const hit = pw.castRayAndGetNormal(ray, 0.95, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, c => { const bb = c.parent(); return bb && bb.isFixed(); });
+          if (hit && hit.normal.y > 0.7 && hit.timeOfImpact > 0.02) { const top = hp.y + 0.62 - hit.timeOfImpact; if (top > hp.y - 0.25) { ledge = top; ax = hp.x + fx * 0.1; ay = top + 0.12; az = hp.z + fz * 0.1; } }
+          if (ledge === null) {
+            // static wall faces can't be gripped; tops, undersides and ledges can
+            const pr = pw.projectPoint(hp, false, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, c => c.handle === found.c.handle);
+            if (pr) { const nx = hp.x - pr.point.x, ny = hp.y - pr.point.y, nz = hp.z - pr.point.z, nl = Math.hypot(nx, ny, nz) || 1; if (Math.abs(ny / nl) < 0.55) ok = false; }
+          }
+        }
+        if (ok) {
+          if (ledge !== null) { hb.setTranslation({ x: ax, y: ay, z: az }, true); hb.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+          const t = ob.translation(), q = ob.rotation();
+          const loc = qInvRot(q, { x: ax - t.x, y: ay - t.y, z: az - t.z });
+          const joint = pw.createImpulseJoint(R.JointData.spherical({ x: 0, y: 0, z: 0 }, { x: loc.x, y: loc.y, z: loc.z }), hb, ob, true);
+          this.grab[i] = { joint, body: ob, fixed: ob.isFixed() || ob.isKinematic(), ledge };
+          if (ob.isDynamic()) ob.wakeUp();
+          this.w.ev('grab', hp, this.slot);
+        }
+      }
+    } else if (!hold && g) this.release(i);
+  }
+  release(i) { const g = this.grab[i]; if (!g) return; try { this.w.pw.removeImpulseJoint(g.joint, true); } catch (e) {} this.grab[i] = null; this.grabCD[i] = 0.12; }
+  releaseAll() { this.release(0); this.release(1); }
+  // drop grabs that reference a body (when it gets removed/teleported)
+  dropBody(handle) { for (let i = 0; i < 2; i++) if (this.grab[i] && this.grab[i].body.handle === handle) this.release(i); }
+  teleport(x, y, z) {
+    this.releaseAll();
+    this.body.setTranslation({ x, y, z }, true); this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.hands.forEach((h, i) => { h.setTranslation({ x: x + (i ? 0.4 : -0.4), y, z }, true); h.setLinvel({ x: 0, y: 0, z: 0 }, true); });
+    this.readCur(); this.savePrev();
+  }
+  destroy() { this.releaseAll(); const pw = this.w.pw; try { this.ropes.forEach(j => pw.removeImpulseJoint(j, true)); pw.removeRigidBody(this.body); this.hands.forEach(h => pw.removeRigidBody(h)); } catch (e) {} }
+  // state for rendering / networking
+  state(alpha) {
+    const a = alpha;
+    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch };
+  }
+}
+
+/* =====================================================================
+   World + level builder
+   ===================================================================== */
+export class World {
+  constructor(gfx, opts = {}) {
+    this.gfx = gfx; this.client = !!opts.client; this.text = opts.text || (k => k); this.onEvent = opts.onEvent || (() => {});
+    const pw = this.pw = new R.World({ x: 0, y: GRAV, z: 0 }); pw.timestep = DT; pw.numSolverIterations = 8;
+    this.ground = pw.createRigidBody(R.RigidBodyDesc.fixed());
+    this.sync = []; this.devices = []; this.zones = []; this.players = []; this.views = new Map();
+    this.signals = {}; this.sigNext = {}; this.surface = new Map(); this.meta = new Map();
+    this.checkpoints = []; this.cp = 0; this.time = 0; this.killY = -30; this.finished = false; this.events = [];
+    this.signs = []; this.anim = []; this.ropesVis = []; this.ghosts = new Map();
+    this.root = gfx.level; this.M = gfx.mats; this.rng = mulberry(5); this.RAY = R.Ray; this.QF = R.QueryFilterFlags;
+  }
+  ev(type, p, slot, k) { const e = { type, x: p ? r3(p.x) : 0, y: p ? r3(p.y) : 0, z: p ? r3(p.z) : 0, s: slot, k }; this.events.push(e); this.onEvent(e); }
+  setSig(name, v) { if (!name) return; this.sigNext[name] = Math.max(this.sigNext[name] || 0, v); }
+  sig(name) { if (Array.isArray(name)) return name.every(n => (this.signals[n] || 0) >= 0.5) ? 1 : 0; return this.signals[name] || 0; }
+
+  /* ---------- core helpers ---------- */
+  add(obj, x = 0, y = 0, z = 0) { obj.position.set(x, y, z); this.root.add(obj); return obj; }
+  shadow(o, cast = true, recv = true) { o.traverse(m => { if (m.isMesh) { m.castShadow = cast; m.receiveShadow = recv; } }); return o; }
+  staticCol(desc, x, y, z, rot) { desc.setTranslation(x, y, z).setCollisionGroups(G_WORLD).setFriction(desc.friction ?? 0.8); if (rot) desc.setRotation(rot); return this.pw.createCollider(desc, this.ground); }
+  body(desc, x, y, z, rot) { desc.setTranslation(x, y, z); if (rot) desc.setRotation(rot); return this.pw.createRigidBody(desc); }
+  track(body, mesh, opts = {}) {
+    const t = body.translation(), q = body.rotation();
+    const o = { body, mesh, home: { p: new V3(t.x, t.y, t.z), q: new Q(q.x, q.y, q.z, q.w) }, prev: { p: new V3(t.x, t.y, t.z), q: new Q(q.x, q.y, q.z, q.w) }, cur: { p: new V3(t.x, t.y, t.z), q: new Q(q.x, q.y, q.z, q.w) }, respawn: opts.respawn !== false && body.isDynamic(), idx: this.sync.length, sent: null, buf: [] };
+    this.sync.push(o); if (mesh) { mesh.userData.noBatch = true; this.root.add(mesh); mesh.position.copy(o.cur.p); mesh.quaternion.copy(o.cur.q); }
+    if (opts.meta) this.meta.set(body.handle, opts.meta);
+    return o;
+  }
+
+  /* ---------- static geometry ---------- */
+  island(x, y, z, w, d, o = {}) {
+    const h = o.h || 1.2;
+    this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2), x, y - h / 2, z);
+    const g = islandMesh(this.M, w, d, h, o); this.add(g, x, y, z);
+    if (o.deco !== false) this.decorate(x, y, z, w, d, o);
+    return g;
+  }
+  decorate(x, y, z, w, d, o) {
+    const r = this.rng, fl = [];
+    const n = Math.floor(w * d / 6) * (o.flowers ?? 1);
+    for (let i = 0; i < n; i++) { const fx = x + (r() - 0.5) * (w - 1), fz = z + (r() - 0.5) * (d - 1); if (o.clear && o.clear.some(c => Math.abs(fx - c[0]) < c[2] && Math.abs(fz - c[1]) < c[3])) continue; fl.push([fx, y, fz, Math.floor(r() * 6)]); }
+    if (fl.length) this.root.add(flowerField(this.M, fl));
+    if (o.topMat && o.topMat !== 'grass') return;
+    const nt = Math.floor(w * d * 0.55), tm = new THREE.InstancedMesh(tuftGeo(), this.M.get('tuft'), nt), mx = new THREE.Matrix4(), q = new Q(), sc = new V3();
+    let k = 0;
+    for (let i = 0; i < nt; i++) { const edge = r() < 0.55; let fx, fz; if (edge) { const side = Math.floor(r() * 4), u = r() - 0.5; fx = side < 2 ? x + u * (w - 0.6) : x + (side === 2 ? -1 : 1) * (w / 2 - 0.3 - r() * 0.5); fz = side < 2 ? z + (side ? -1 : 1) * (d / 2 - 0.3 - r() * 0.5) : z + u * (d - 0.6); } else { fx = x + (r() - 0.5) * (w - 0.8); fz = z + (r() - 0.5) * (d - 0.8); } if (o.clear && o.clear.some(c => Math.abs(fx - c[0]) < c[2] && Math.abs(fz - c[1]) < c[3])) continue; q.setFromAxisAngle(new V3(0, 1, 0), r() * 6.28); const s2 = 0.6 + r() * 0.8; sc.set(s2, s2 * (0.7 + r() * 0.6), s2); mx.compose(new V3(fx, y, fz), q, sc); tm.setMatrixAt(k++, mx); }
+    tm.count = k; tm.receiveShadow = false; this.root.add(tm);
+  }
+  block(x, y, z, w, h, d, o = {}) {
+    const rot = o.rot ? (o.rot.w !== undefined ? o.rot : qAxis(0, 1, 0, o.rot)) : null;
+    this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(o.friction ?? 0.8), x, y, z, rot);
+    const mat = this.M.get(o.mat || 'stone');
+    const geo = o.round === false || mat.map ? boxUV(w, h, d, o.uv || 2) : rbox(w, h, d, o.r ?? 0.06);
+    const m = new THREE.Mesh(geo, mat); this.shadow(m); if (rot) m.quaternion.set(rot.x, rot.y, rot.z, rot.w);
+    return this.add(m, x, y, z);
+  }
+  ramp(x, y, z, w, len, rise, yaw = 0, o = {}) {
+    const ang = Math.atan2(rise, len), L = Math.hypot(len, rise);
+    const q = qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, -ang));
+    return this.block(x, y + rise / 2 - 0.15, z, w, 0.3, L, Object.assign({ rot: q }, o));
+  }
+  cyl(x, y, z, r, h, o = {}) {
+    this.staticCol(R.ColliderDesc.cylinder(h / 2, r), x, y, z);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * (o.taper || 1), h, o.seg || 20), this.M.get(o.mat || 'stoneplain')); this.shadow(m); return this.add(m, x, y, z);
+  }
+  tree(x, y, z, s = 1, kind) { const t = kind === 'pine' ? pineMesh(this.M, s) : treeMesh(this.M, s, Math.floor(x * 7 + z * 13)); this.add(t, x, y, z); t.rotation.y = x * z; this.staticCol(R.ColliderDesc.cylinder(0.8 * s, 0.22 * s).setCollisionGroups(G_WORLD), x, y + 0.8 * s, z); return t; }
+  bush(x, y, z, s = 1) { return this.add(bushMesh(this.M, s, Math.floor(x * 3 + z)), x, y, z); }
+  rock(x, y, z, s = 1) { const m = rockMesh(this.M, s); this.add(m, x, y + s * 0.2, z); this.staticCol(R.ColliderDesc.ball(s * 0.42), x, y + s * 0.2, z); return m; }
+  fence(x1, z1, x2, z2, y, o = {}) {
+    const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz), n = Math.max(1, Math.round(L / 1.6));
+    const g = new THREE.Group(), mat = this.M.get(o.mat || 'white');
+    for (let i = 0; i <= n; i++) { const p = new THREE.Mesh(rbox(0.14, 1.0, 0.14, 0.03), mat); p.position.set(x1 + dx * i / n, y + 0.5, z1 + dz * i / n); g.add(p); }
+    for (const hy of [0.4, 0.8]) { const r = new THREE.Mesh(rbox(0.08, 0.1, L, 0.03), mat); r.position.set((x1 + x2) / 2, y + hy, (z1 + z2) / 2); r.rotation.y = yaw; g.add(r); }
+    this.shadow(g); this.root.add(g);
+    this.staticCol(R.ColliderDesc.cuboid(0.08, 0.55, L / 2), (x1 + x2) / 2, y + 0.55, (z1 + z2) / 2, qAxis(0, 1, 0, yaw));
+  }
+  house(x, y, z, w, d, h, yaw = 0, o = {}) {
+    const g = new THREE.Group();
+    const wall = new THREE.Mesh(rbox(w, h, d, 0.08), this.M.get(o.wall || 'white')); wall.position.y = h / 2; g.add(wall);
+    const roofH = Math.min(w, d) * 0.45; const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, roofH, 4, 1), this.M.get('roof')); roof.position.y = h + roofH / 2; roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d)); g.add(roof);
+    const door = new THREE.Mesh(rbox(0.9, 1.5, 0.1, 0.04), this.M.get('darkwood')); door.position.set(0, 0.75, d / 2 + 0.02); g.add(door);
+    for (const s of [-1, 1]) { const wi = new THREE.Mesh(rbox(0.6, 0.6, 0.08, 0.03), this.M.get('glowblue')); wi.material = new THREE.MeshStandardMaterial({ color: '#bfe6ff', emissive: '#ffd27a', emissiveIntensity: this.gfx.theme.lamps * 1.4, roughness: 0.2 }); wi.position.set(s * w * 0.3, h * 0.6, d / 2 + 0.03); g.add(wi); }
+    this.shadow(g); g.rotation.y = yaw; this.add(g, x, y, z);
+    this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2), x, y + h / 2, z, qAxis(0, 1, 0, yaw));
+    return g;
+  }
+  lamp(x, y, z, h = 2.6) {
+    const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, h, 8), this.M.get('rubber')); pole.position.y = h / 2; g.add(pole);
+    const lt = this.gfx.theme.lamps; const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), new THREE.MeshStandardMaterial({ color: '#fff4cf', emissive: '#ffcf6a', emissiveIntensity: 0.3 + lt * 3, roughness: 0.3 })); bulb.position.y = h + 0.1; g.add(bulb);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.2, 10), this.M.get('rubber')); cap.position.y = h + 0.32; g.add(cap);
+    this.shadow(g); this.add(g, x, y, z); this.staticCol(R.ColliderDesc.cylinder(h / 2, 0.08), x, y + h / 2, z); return g;
+  }
+  balloon(x, y, z, col) {
+    const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.25, clearcoat: 0.8 })); b.scale.set(1, 1.2, 1); b.position.y = 2.4; g.add(b);
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 2, 4), this.M.get('white')); s.position.y = 1.2; g.add(s); this.shadow(g); this.add(g, x, y, z);
+    g.userData.noBatch = true; this.anim.push(t => { g.rotation.z = Math.sin(t * 1.3 + x) * 0.08; g.rotation.x = Math.cos(t * 1.1 + z) * 0.06; }); return g;
+  }
+  cloud(x, y, z, s = 3) { const c = cloudMesh(this.M, s, Math.floor(x * 3 + z * 7 + y)); this.add(c, x, y, z); c.castShadow = false; c.userData.noBatch = true; const sp = 0.15 + this.rng() * 0.2; this.anim.push(t => { c.position.x = x + Math.sin(t * 0.03 * sp + z) * 6; }); return c; }
+  decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, o); this.add(g, x, y, z); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); t.position.set(x + (r() - 0.5) * w * 0.7, y, z + (r() - 0.5) * d * 0.7); this.root.add(t); } return g; }
+  scenery(cx, cz, rad, n, y0 = -6) { const r = this.rng; for (let i = 0; i < n; i++) { const a = r() * 6.28, d = rad * (0.75 + r() * 0.6); const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 1.3; if (r() > 0.45) this.decoIsland(x, y0 + (r() - 0.5) * 22, z, 5 + r() * 9, 5 + r() * 9); else this.cloud(x, y0 - 14 + (r() - 0.5) * 30, z, 3 + r() * 5); } }
+  sign(x, y, z, yaw, key, o = {}) {
+    const g = new THREE.Group(); const w = o.w || 2.6, h = o.h || 1.3;
+    const post = new THREE.Mesh(rbox(0.16, 1.2 + h / 2, 0.14, 0.04), this.M.get('darkwood')); post.position.set(0, (1.2 + h / 2) / 2, -0.13); g.add(post);
+    const board = new THREE.Mesh(rbox(w, h, 0.12, 0.05), this.M.get('wood')); board.position.y = 1.2 + h / 2; g.add(board);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94, h * 0.9), new THREE.MeshStandardMaterial({ roughness: 0.8 })); face.position.set(0, 1.2 + h / 2, 0.065); g.add(face);
+    this.shadow(g); g.rotation.y = yaw; this.add(g, x, y, z);
+    this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, 0.08), x, y + 1.2 + h / 2, z, qAxis(0, 1, 0, yaw));
+    const s = { face, key, o }; this.signs.push(s); this.renderSign(s); return g;
+  }
+  renderSign(s) { const txt = this.text(s.key); if (s.face.material.map) s.face.material.map.dispose(); s.face.material.map = signTexture(txt, { h: Math.round(1024 * ((s.o.h || 1.3) / (s.o.w || 2.6))) }); s.face.material.needsUpdate = true; }
+  refreshSigns() { this.signs.forEach(s => this.renderSign(s)); }
+
+  /* ---------- dynamic props ---------- */
+  crate(x, y, z, s = 1, o = {}) {
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.1).setAngularDamping(0.4).setCcdEnabled(true), x, y + s / 2, z, o.rot ? qAxis(0, 1, 0, o.rot) : null);
+    this.pw.createCollider(R.ColliderDesc.roundCuboid(s / 2 - 0.04, s / 2 - 0.04, s / 2 - 0.04, 0.04).setDensity(o.density || 15).setFriction(0.7).setCollisionGroups(G_WORLD), b);
+    const m = new THREE.Mesh(rbox(s, s, s, 0.05), this.M.get('crate')); this.shadow(m); return this.track(b, m);
+  }
+  barrel(x, y, z, o = {}) {
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.15).setAngularDamping(0.3).setCcdEnabled(true), x, y + 0.5, z, o.lying ? qAxis(0, 0, 1, Math.PI / 2) : null);
+    this.pw.createCollider(R.ColliderDesc.cylinder(0.5, 0.42).setDensity(o.density || 40).setFriction(0.6).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1, 20), this.M.get(o.mat || 'wood')); g.add(body);
+    for (const yy of [-0.32, 0.32]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.425, 0.03, 6, 24), this.M.get('rubber')); ring.rotation.x = Math.PI / 2; ring.position.y = yy; g.add(ring); }
+    this.shadow(g); return this.track(b, g);
+  }
+  ball(x, y, z, r = 0.5, o = {}) {
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.1).setAngularDamping(0.3).setCcdEnabled(true), x, y + r, z);
+    this.pw.createCollider(R.ColliderDesc.ball(r).setDensity(o.density || 18).setFriction(0.8).setRestitution(o.bounce ?? 0.3).setCollisionGroups(G_WORLD), b);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 20), new THREE.MeshPhysicalMaterial({ color: o.color || '#ff6b6b', roughness: 0.35, clearcoat: 0.5 }));
+    if (o.stripe) { const s = new THREE.Mesh(new THREE.TorusGeometry(r * 1.001, r * 0.12, 8, 32), this.M.get('white')); m.add(s); }
+    this.shadow(m); return this.track(b, m);
+  }
+  plank(x, y, z, len, o = {}) {
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.1).setAngularDamping(0.4).setCcdEnabled(true), x, y + 0.1, z, qAxis(0, 1, 0, o.yaw || 0));
+    this.pw.createCollider(R.ColliderDesc.cuboid(0.45, 0.08, len / 2).setDensity(o.density || 40).setFriction(0.8).setCollisionGroups(G_WORLD), b);
+    const m = new THREE.Mesh(boxUV(0.9, 0.16, len, 1.5), this.M.get('wood')); this.shadow(m); return this.track(b, m);
+  }
+
+  /* ---------- devices ---------- */
+  massOn(x, y, z, hx, hh, hz) {
+    let m = 0; const seen = new Set();
+    this.pw.intersectionsWithShape({ x, y, z }, ID, new R.Cuboid(hx, hh, hz), c => { const b = c.parent(); if (b && b.isDynamic() && !seen.has(b.handle)) { seen.add(b.handle); m += b.mass(); } return true; }, R.QueryFilterFlags.EXCLUDE_SENSORS);
+    return m;
+  }
+  bodiesIn(x, y, z, hx, hh, hz) {
+    const out = [], seen = new Set();
+    this.pw.intersectionsWithShape({ x, y, z }, ID, new R.Cuboid(hx, hh, hz), c => { const b = c.parent(); if (b && b.isDynamic() && !seen.has(b.handle)) { seen.add(b.handle); out.push(b); } return true; }, R.QueryFilterFlags.EXCLUDE_SENSORS);
+    return out;
+  }
+  button(x, y, z, sig, o = {}) {
+    const r = o.r || 0.9, need = o.need || 10;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.18, r + 0.25, 0.16, 32), this.M.get('stoneplain')); base.position.y = 0.08; this.shadow(base); this.add(base, x, y, z);
+    this.staticCol(R.ColliderDesc.cylinder(0.06, r + 0.2), x, y + 0.06, z);
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y + 0.16, z);
+    this.pw.createCollider(R.ColliderDesc.cylinder(0.08, r).setFriction(0.9).setCollisionGroups(G_WORLD), b);
+    const mat = new THREE.MeshStandardMaterial({ color: o.color || '#ff5f57', roughness: 0.4, emissive: o.color || '#ff5f57', emissiveIntensity: 0.15 });
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.16, 32), mat); this.shadow(m);
+    const tr = this.track(b, m, { meta: { nograb: true } });
+    const d = { kind: 'button', on: false, y0: y + 0.16, h: 0, tr, mat, col: new THREE.Color(o.color || '#ff5f57'), onCol: new THREE.Color('#48e08f'),
+      step: (dt) => {
+        const mass = this.massOn(x, y + 0.45, z, r * 0.8, 0.28, r * 0.8);
+        const on = mass >= need; if (on !== d.on) { d.on = on; this.ev(on ? 'press' : 'unpress', { x, y, z }); }
+        d.h += ((on ? -0.09 : 0) - d.h) * Math.min(1, dt * 12);
+        b.setNextKinematicTranslation({ x, y: d.y0 + d.h, z });
+        this.setSig(sig, on ? 1 : 0);
+      },
+      visual: () => { const pressed = tr.cur.p.y < d.y0 - 0.04; mat.color.copy(pressed ? d.onCol : d.col); mat.emissive.copy(mat.color); mat.emissiveIntensity = pressed ? 0.5 : 0.12; } };
+    this.devices.push(d); return d;
+  }
+  gate(x, y, z, w, h, d, o = {}) {
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y + h / 2, z, o.yaw ? qAxis(0, 1, 0, o.yaw) : null);
+    this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setCollisionGroups(G_WORLD), b);
+    let mesh;
+    if (o.style === 'bars') {
+      mesh = new THREE.Group(); const mat = this.M.get('rubber'); const n = Math.max(3, Math.round(w / 0.35));
+      for (let i = 0; i <= n; i++) { const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, h, 8), mat); bar.position.x = -w / 2 + w * i / n; mesh.add(bar); }
+      for (const yy of [-h * 0.35, 0, h * 0.35]) { const bar = new THREE.Mesh(rbox(w, 0.1, 0.1, 0.03), mat); bar.position.y = yy; mesh.add(bar); }
+      for (let i = 0; i <= n; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.25, 8), mat); sp.position.set(-w / 2 + w * i / n, -h / 2 - 0.1, 0); sp.rotation.x = Math.PI; mesh.add(sp); }
+    } else mesh = new THREE.Mesh(boxUV(w, h, d, 1.5), this.M.get(o.mat || 'wood'));
+    this.shadow(mesh);
+    const tr = this.track(b, mesh, { meta: { nograb: !!o.nograb } });
+    const mv = o.move || [0, -h - 0.05, 0], dist = Math.hypot(...mv), base = { x, y: y + h / 2, z };
+    const g = { kind: 'gate', t: 0, moving: false, tr,
+      step: (dt) => {
+        const target = o.value ? clamp(this.sig(o.sig), 0, 1) : (o.any ? (o.sig.some(s => this.sig(s) >= 0.5) ? 1 : 0) : (this.sig(o.sig) >= 0.5 ? 1 : 0));
+        const target2 = o.invert ? 1 - target : target;
+        const spd = (o.speed || 2.2) / dist;
+        const prev = g.t; if (g.t < target2) g.t = Math.min(target2, g.t + spd * dt); else if (g.t > target2) g.t = Math.max(target2, g.t - spd * dt * (o.closeSpeed || 1));
+        const mvng = Math.abs(g.t - prev) > 1e-5; if (mvng && !g.moving) this.ev('gate', base); g.moving = mvng;
+        b.setNextKinematicTranslation({ x: base.x + mv[0] * g.t, y: base.y + mv[1] * g.t, z: base.z + mv[2] * g.t });
+      } };
+    this.devices.push(g); return g;
+  }
+  lever(x, y, z, axisYaw, sig, o = {}) {
+    // base
+    const bm = new THREE.Mesh(rbox(0.7, 0.4, 0.7, 0.08), this.M.get('stoneplain')); bm.position.y = 0.2; bm.rotation.y = axisYaw; this.shadow(bm); this.add(bm, x, y, z);
+    this.staticCol(R.ColliderDesc.cuboid(0.35, 0.17, 0.35), x, y + 0.17, z, qAxis(0, 1, 0, axisYaw));
+    const ax = { x: Math.cos(axisYaw), y: 0, z: -Math.sin(axisYaw) };
+    const a0 = o.start ?? -0.55;
+    const piv = { x, y: y + 0.4, z };
+    const hb = this.body(R.RigidBodyDesc.dynamic().setAngularDamping(2.5).setLinearDamping(0.5).setCcdEnabled(true), piv.x, piv.y, piv.z, qAxis(ax.x, ax.y, ax.z, a0));
+    this.pw.createCollider(R.ColliderDesc.capsule(0.4, 0.065).setTranslation(0, 0.58, 0).setDensity(300).setCollisionGroups(G_WORLD), hb);
+    this.pw.createCollider(R.ColliderDesc.ball(0.15).setTranslation(0, 1.02, 0).setDensity(300).setCollisionGroups(G_WORLD), hb);
+    const j = this.pw.createImpulseJoint(R.JointData.revolute({ x: piv.x, y: piv.y, z: piv.z }, { x: 0, y: 0, z: 0 }, ax), this.ground, hb, true);
+    j.setLimits(-0.8, 0.8);
+    const g = new THREE.Group(); const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.0, 10), this.M.get('metal')); stick.position.y = 0.5; g.add(stick);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 12), new THREE.MeshPhysicalMaterial({ color: o.color || '#ff5f57', roughness: 0.3, clearcoat: 0.6 })); knob.position.y = 1.02; g.add(knob);
+    this.shadow(g);
+    const tr = this.track(hb, g, { respawn: false });
+    const d = { kind: 'lever', on: false, tr,
+      step: () => { const q = hb.rotation(); const ang = 2 * Math.atan2(q.x * ax.x + q.y * ax.y + q.z * ax.z, q.w); const on = ang > 0.3; if (on !== d.on) { d.on = on; this.ev('lever', piv); } this.setSig(sig, on ? 1 : 0); d.ang = ang; } };
+    this.devices.push(d); return d;
+  }
+  capstan(x, y, z, sig, o = {}) {
+    const turns = o.turns || 1.5;
+    const b = this.body(R.RigidBodyDesc.dynamic().setAngularDamping(1.2).setCcdEnabled(true), x, y + 0.6, z);
+    this.pw.createCollider(R.ColliderDesc.cylinder(0.5, 0.35).setDensity(80).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const core = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 1.2, 20), this.M.get('wood')); g.add(core);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.12, 20), this.M.get('metal')); cap.position.y = 0.62; g.add(cap);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2, cx = Math.cos(a), cz = Math.sin(a);
+      this.pw.createCollider(R.ColliderDesc.cuboid(0.85, 0.07, 0.07).setTranslation(cx * 1.15, 0.38, cz * 1.15).setRotation(qAxis(0, 1, 0, -a)).setDensity(60).setCollisionGroups(G_WORLD), b);
+      const bar = new THREE.Mesh(rbox(1.7, 0.14, 0.14, 0.05), this.M.get('darkwood')); bar.position.set(cx * 1.15, 0.38, cz * 1.15); bar.rotation.y = -a; g.add(bar);
+      const kn = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), this.M.get('metal')); kn.position.set(cx * 2.0, 0.38, cz * 2.0); g.add(kn);
+    }
+    this.shadow(g);
+    this.pw.createImpulseJoint(R.JointData.revolute({ x, y: y + 0.6, z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }), this.ground, b, true);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 0.1, 24), this.M.get('stoneplain')); base.position.y = 0.05; this.add(base, x, y, z);
+    const tr = this.track(b, g, { respawn: false });
+    const d = { kind: 'capstan', acc: 0, prog: 0, last: 0, tr, lastTick: 0,
+      step: () => { const q = b.rotation(); const ang = 2 * Math.atan2(q.y, q.w); let da = ang - d.last; da = Math.atan2(Math.sin(da), Math.cos(da)); d.last = ang; d.acc += da; d.prog = Math.max(d.prog, Math.min(1, Math.abs(d.acc) / (turns * Math.PI * 2))); const tick = Math.floor(d.prog * 12); if (tick > d.lastTick) { d.lastTick = tick; this.ev('tick', { x, y, z }); } this.setSig(sig, d.prog); } };
+    this.devices.push(d); return d;
+  }
+  drawbridge(x, y, z, len, w, yaw, sig, o = {}) {
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z, qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, -Math.PI / 2)));
+    this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, 0.14, len / 2).setTranslation(0, -0.14, len / 2).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const p = new THREE.Mesh(boxUV(w, 0.28, len, 1.5), this.M.get('wood')); p.position.set(0, -0.14, len / 2); g.add(p);
+    for (const s of [-1, 1]) { const rail = new THREE.Mesh(rbox(0.12, 0.12, len, 0.04), this.M.get('darkwood')); rail.position.set(s * (w / 2 - 0.06), 0.02, len / 2); g.add(rail); }
+    this.shadow(g);
+    for (const s of [-1, 1]) { const post = new THREE.Mesh(rbox(0.3, 2.4, 0.3, 0.06), this.M.get('darkwood')); post.position.set(x + Math.cos(yaw) * s * (w / 2 + 0.3), y + 1.2, z - Math.sin(yaw) * s * (w / 2 + 0.3)); this.shadow(post); this.root.add(post); }
+    const tr = this.track(b, g, { meta: { nograb: false } });
+    const d = { kind: 'bridge', t: 0, tr, moving: false,
+      step: (dt) => { const tgt = this.sig(sig) >= 0.5 ? 1 : 0; const prev = d.t; d.t += clamp(tgt - d.t, -dt * 0.5, dt * 0.5); if (Math.abs(d.t - prev) > 1e-5 && !d.moving) this.ev('gate', { x, y, z }); d.moving = Math.abs(d.t - prev) > 1e-5; const e = d.t < 1 ? d.t * d.t * (3 - 2 * d.t) : 1; b.setNextKinematicRotation(qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, -Math.PI / 2 * (1 - e)))); } };
+    this.devices.push(d); return d;
+  }
+  mover(x, y, z, w, h, d, o = {}) {
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y - h / 2, z);
+    this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(1).setCollisionGroups(G_WORLD), b);
+    const m = new THREE.Mesh(o.mat === 'wood' ? boxUV(w, h, d, 1.5) : rbox(w, h, d, 0.1), this.M.get(o.mat || 'yellow')); this.shadow(m);
+    if (o.mat !== 'wood') { const stripe = new THREE.Mesh(rbox(w * 1.002, 0.08, d * 1.002, 0.03), this.M.get('rubber')); stripe.position.y = -h / 2 + 0.06; m.add(stripe); }
+    const tr = this.track(b, m);
+    const path = (o.path || [[0, 0, 0], [0, 4, 0]]).map(p => new V3(x + p[0], y - h / 2 + p[1], z + p[2]));
+    const segL = []; let total = 0; for (let i = 0; i < path.length - 1; i++) { const l = path[i].distanceTo(path[i + 1]); segL.push(l); total += l; }
+    const spd = o.speed || 2, wait = o.wait ?? 1.2;
+    const dv = { kind: 'mover', s: o.offset ? o.offset * total : 0, dir: 1, pause: 0, active: !o.sig, tr,
+      step: (dt) => {
+        if (o.sig) { const on = this.sig(o.sig) >= 0.5; if (o.latch) { if (on) dv.active = true; } else dv.active = on; }
+        if (dv.active) { if (dv.pause > 0) dv.pause -= dt; else { dv.s += dv.dir * spd * dt; if (dv.s >= total) { dv.s = total; dv.dir = -1; dv.pause = wait; } else if (dv.s <= 0) { dv.s = 0; dv.dir = 1; dv.pause = wait; } } }
+        else if (o.sig && !o.latch) { dv.s = Math.max(0, dv.s - spd * dt); dv.dir = 1; }
+        let s = dv.s, i = 0; while (i < segL.length - 1 && s > segL[i]) { s -= segL[i]; i++; }
+        const p = path[i].clone().lerp(path[i + 1], segL[i] ? clamp(s / segL[i], 0, 1) : 0);
+        b.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z });
+      } };
+    this.devices.push(dv); return dv;
+  }
+  spinner(x, y, z, o = {}) {
+    const ax = o.axis || [0, 0, 1], arms = o.arms || 4, len = o.len || 5, w = o.w || 1.1, th = o.th || 0.3, spd = o.speed ?? 0.45;
+    const base = ax[2] ? qAxis(0, 0, 1, 0) : ax[0] ? qAxis(0, 1, 0, Math.PI / 2) : qAxis(1, 0, 0, Math.PI / 2);
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z, base);
+    const g = new THREE.Group();
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.7, 20), this.M.get('darkwood')); hub.rotation.x = Math.PI / 2; g.add(hub);
+    for (let i = 0; i < arms; i++) {
+      const a = i / arms * Math.PI * 2, cx = Math.cos(a), cy = Math.sin(a);
+      this.pw.createCollider(R.ColliderDesc.cuboid(len / 2, w / 2, th / 2).setTranslation(cx * (len / 2 + 0.4), cy * (len / 2 + 0.4), 0.35).setRotation(qAxis(0, 0, 1, a)).setFriction(1).setCollisionGroups(G_WORLD), b);
+      const beam = new THREE.Mesh(rbox(len, 0.22, 0.22, 0.05), this.M.get('darkwood')); beam.position.set(cx * (len / 2 + 0.4), cy * (len / 2 + 0.4), 0.35); beam.rotation.z = a; g.add(beam);
+      const sail = new THREE.Mesh(boxUV(len * 0.92, w, th * 0.6, 1.2), this.M.get(o.sail || 'white')); sail.position.set(cx * (len / 2 + 0.55) - cy * 0.0, cy * (len / 2 + 0.55), 0.35); sail.rotation.z = a; g.add(sail);
+      const grip = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), this.M.get('red')); grip.position.set(cx * (len + 0.5), cy * (len + 0.5), 0.35); g.add(grip);
+    }
+    this.shadow(g);
+    const tr = this.track(b, g);
+    const d = { kind: 'spinner', a: o.phase || 0, tr, step: (dt) => { if (!o.sig || this.sig(o.sig) >= 0.5) d.a += spd * dt; b.setNextKinematicRotation(qMul(base, qAxis(0, 0, 1, d.a))); } };
+    this.devices.push(d); return d;
+  }
+  pendulum(x, y, z, o = {}) {
+    const len = o.len || 4, amp = o.amp || 1.0, per = o.period || 2.6, ph = o.phase || 0, yaw = o.yaw || 0;
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z, qAxis(0, 1, 0, yaw));
+    const lr = o.r || 0.55, ll = o.logLen || 2.2;
+    this.pw.createCollider(R.ColliderDesc.cylinder(ll / 2, lr).setTranslation(0, -len, 0).setRotation(qAxis(0, 0, 1, Math.PI / 2)).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const log = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, ll, 18), this.M.get('wood')); log.rotation.z = Math.PI / 2; log.position.y = -len; g.add(log);
+    for (const s of [-1, 1]) { const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 6), this.M.get('rope')); rope.position.set(s * ll * 0.35, -len / 2, 0); g.add(rope); }
+    this.shadow(g); const tr = this.track(b, g, { meta: { nograb: true } });
+    const d = { kind: 'pendulum', tr, step: () => { const a = Math.sin(this.time * Math.PI * 2 / per + ph) * amp; b.setNextKinematicRotation(qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, a))); } };
+    this.devices.push(d); return d;
+  }
+  seesaw(x, y, z, len, w, alongX = false, o = {}) {
+    const b = this.body(R.RigidBodyDesc.dynamic().setAngularDamping(1.2).setCcdEnabled(true), x, y, z);
+    const hx = alongX ? len / 2 : w / 2, hz = alongX ? w / 2 : len / 2;
+    this.pw.createCollider(R.ColliderDesc.cuboid(hx, 0.12, hz).setDensity(o.density || 30).setFriction(0.9).setCollisionGroups(G_WORLD), b);
+    const ax = alongX ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+    const j = this.pw.createImpulseJoint(R.JointData.revolute({ x, y, z }, { x: 0, y: 0, z: 0 }, ax), this.ground, b, true); j.setLimits(-(o.limit || 0.32), o.limit || 0.32);
+    const m = new THREE.Mesh(boxUV(hx * 2, 0.24, hz * 2, 1.5), this.M.get('wood')); this.shadow(m);
+    const piv = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.6, 1.0, 3), this.M.get('stoneplain')); piv.rotation.set(0, alongX ? 0 : Math.PI / 2, 0); piv.position.set(x, y - 0.62, z); this.shadow(piv); this.root.add(piv);
+    if (o.tilt) b.setRotation(qAxis(ax.x, ax.y, ax.z, o.tilt), true);
+    return this.track(b, m, { respawn: false });
+  }
+  pulley(A, Bp, size, travel, o = {}) {
+    const ratio = o.ratio || 4;
+    const mk = (p, col) => { const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), p[0], p[1] - 0.15, p[2]); this.pw.createCollider(R.ColliderDesc.cuboid(size / 2, 0.15, size / 2).setFriction(1).setCollisionGroups(G_WORLD), b); const m = new THREE.Mesh(boxUV(size, 0.3, size, 1.5), this.M.get('wood')); const rim = new THREE.Mesh(rbox(size * 1.02, 0.12, size * 1.02, 0.04), this.M.get(col)); rim.position.y = -0.1; m.add(rim); this.shadow(m); return { b, tr: this.track(b, m) }; };
+    const pa = mk(A, 'green'), pb = mk(Bp, 'orange');
+    const ropes = [];
+    for (const [p, top] of [[A, A[1] + travel + 2.2], [Bp, A[1] + travel + 2.2]]) {
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.1, 8, 20), this.M.get('metal')); wheel.position.set(p[0], top, p[2]); wheel.rotation.y = Math.PI / 2; this.shadow(wheel); this.root.add(wheel);
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0), this.M.get('rope')); rope.position.set(p[0], top, p[2]); rope.userData.noBatch = true; this.root.add(rope); ropes.push({ rope, top });
+    }
+    const beamL = Math.hypot(A[0] - Bp[0], A[2] - Bp[2]);
+    const beam = new THREE.Mesh(rbox(0.3, 0.3, beamL + 0.8, 0.06), this.M.get('darkwood')); beam.position.set((A[0] + Bp[0]) / 2, A[1] + travel + 2.6, (A[2] + Bp[2]) / 2); beam.rotation.y = Math.atan2(Bp[0] - A[0], Bp[2] - A[2]); this.shadow(beam); this.root.add(beam);
+    const d = { kind: 'pulley', h: 0, v: 0, tr: [pa.tr, pb.tr],
+      step: (dt) => {
+        const yA = A[1] + d.h, yB = Bp[1] - d.h / ratio;
+        const mA = this.massOn(A[0], yA + 0.4, A[2], size * 0.45, 0.4, size * 0.45), mB = this.massOn(Bp[0], yB + 0.4, Bp[2], size * 0.45, 0.4, size * 0.45);
+        const f = (mB * ratio - mA - 4) / (mA + mB * ratio + 60);
+        d.v += f * 22 * dt; d.v *= Math.pow(0.4, dt); d.v = clamp(d.v, -2.4, 2.4); d.h += d.v * dt;
+        if (d.h < 0) { d.h = 0; d.v = Math.max(0, d.v); } if (d.h > travel) { d.h = travel; d.v = Math.min(0, d.v); }
+        pa.b.setNextKinematicTranslation({ x: A[0], y: A[1] + d.h - 0.15, z: A[2] }); pb.b.setNextKinematicTranslation({ x: Bp[0], y: Bp[1] - d.h / ratio - 0.15, z: Bp[2] });
+      },
+      visual: () => { ropes.forEach((r, i) => { const y = (i ? pb : pa).tr.mesh.position.y; r.rope.scale.y = Math.max(0.1, r.top - y - 0.15); }); } };
+    this.devices.push(d); return d;
+  }
+  conveyor(x, y, z, w, len, yaw, speed) {
+    const q = qAxis(0, 1, 0, yaw);
+    const c = this.staticCol(R.ColliderDesc.cuboid(w / 2, 0.15, len / 2).setFriction(0.9), x, y - 0.15, z, q);
+    const dir = new V3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(speed); this.surface.set(c.handle, dir);
+    const t = new THREE.CanvasTexture((() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#3d434f'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#f2c94c'; g.beginPath(); g.moveTo(10, 44); g.lineTo(32, 20); g.lineTo(54, 44); g.lineTo(44, 44); g.lineTo(32, 31); g.lineTo(20, 44); g.fill(); return cv; })());
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(Math.max(1, Math.round(w / 1.2)), len / 1.2); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, len), [this.M.get('belt'), this.M.get('belt'), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }), this.M.get('belt'), this.M.get('belt'), this.M.get('belt')]);
+    m.position.set(x, y - 0.15, z); m.rotation.y = yaw; this.shadow(m); this.root.add(m);
+    for (const s of [-1, 1]) { const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, w + 0.1, 12), this.M.get('metal')); roller.rotation.z = Math.PI / 2; roller.position.set(0, -0.05, s * len / 2); m.add(roller); }
+    this.anim.push((tm) => { t.offset.y = -tm * speed / 1.2; });
+    const d = { kind: 'conveyor', step: (dt) => { const bs = this.bodiesIn(x, y + 0.3, z, Math.abs(Math.cos(yaw)) * w / 2 + Math.abs(Math.sin(yaw)) * len / 2, 0.3, Math.abs(Math.sin(yaw)) * w / 2 + Math.abs(Math.cos(yaw)) * len / 2); for (const b of bs) { if (this.isPlayerPart(b)) continue; const v = b.linvel(), m = b.mass(); let dx = dir.x - v.x, dz = dir.z - v.z; const l = Math.hypot(dx, dz), lim = 10 * dt; if (l > lim) { dx *= lim / l; dz *= lim / l; } b.applyImpulse({ x: dx * m, y: 0, z: dz * m }, true); } } };
+    this.devices.push(d); return d;
+  }
+  fan(x, y, z, r, height, o = {}) {
+    const power = o.power || 31;
+    const base = new THREE.Group(); const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.12, 10, 40), this.M.get('metal')); ring.rotation.x = Math.PI / 2; ring.position.y = 0.25; base.add(ring);
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 0.4, 36, 1, true), this.M.get('fan')); housing.position.y = 0.05; base.add(housing);
+    const grate = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.98, r * 0.98, 0.04, 36), new THREE.MeshStandardMaterial({ color: '#58606c', roughness: 0.5, metalness: 0.5 })); grate.position.y = -0.1; base.add(grate);
+    const blades = new THREE.Group(); for (let i = 0; i < 5; i++) { const bl = new THREE.Mesh(rbox(r * 0.85, 0.04, 0.32, 0.02), this.M.get('fan')); bl.position.x = r * 0.45; bl.rotation.x = 0.4; const piv = new THREE.Group(); piv.rotation.y = i / 5 * Math.PI * 2; piv.add(bl); blades.add(piv); } blades.position.y = 0.0; base.add(blades);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), this.M.get('red')); cap.position.y = 0.05; base.add(cap);
+    this.shadow(base); base.userData.noBatch = true; this.add(base, x, y, z);
+    this.staticCol(R.ColliderDesc.cylinder(0.12, r * 0.98).setFriction(0.9), x, y - 0.12, z);
+    this.anim.push((t, dt) => { blades.rotation.y += dt * 18; if (Math.random() < dt * 14) this.gfx.fx.emit({ p: new V3(x + (Math.random() - 0.5) * r * 1.4, y + 0.3, z + (Math.random() - 0.5) * r * 1.4), v: new V3(0, 7 + Math.random() * 4, 0), life: height / 9, size: 0.05, col: '#ffffff', drag: 0.2 }); });
+    const H = y + height * (o.hover || 0.62);
+    const d = { kind: 'fan', step: (dt) => { for (const b of this.bodiesIn(x, y + height / 2, z, r * 0.8, height / 2, r * 0.8)) { const p = b.translation(); if (Math.hypot(p.x - x, p.z - z) > r) continue; const v = b.linvel(); const vt = clamp((H - p.y) * 2.4, -3.5, 6.5); let vy = v.y + (vt - v.y) * Math.min(1, 5 * dt) - GRAV * dt * b.gravityScale(); b.setLinvel({ x: v.x * 0.995, y: vy, z: v.z * 0.995 }, true); } } };
+    this.devices.push(d); return d;
+  }
+  ropeBridge(p1, p2, w, n, o = {}) {
+    const a = new V3(...p1), c = new V3(...p2), dir = c.clone().sub(a); const L = dir.length(); dir.normalize();
+    const yaw = Math.atan2(dir.x, dir.z), q = qAxis(0, 1, 0, yaw), seg = L * (o.slack || 1.03) / n, planks = [];
+    const mat = this.M.get('wood');
+    for (let i = 0; i < n; i++) {
+      const p = a.clone().addScaledVector(dir, L * (i + 0.5) / n);
+      const b = this.body(R.RigidBodyDesc.dynamic().setAngularDamping(1).setLinearDamping(0.3).setCcdEnabled(true), p.x, p.y, p.z, q);
+      this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, 0.08, seg / 2 * 0.9).setDensity(60).setFriction(1).setCollisionGroups(G_WORLD), b);
+      const m = new THREE.Mesh(boxUV(w, 0.16, seg * 0.9, 1.2), mat); this.shadow(m); planks.push(this.track(b, m, { respawn: false }));
+    }
+    const J = (b1, a1, b2, a2) => this.pw.createImpulseJoint(R.JointData.spherical(a1, a2), b1, b2, true);
+    const wa = (s, end) => { const r = new V3(Math.cos(yaw) * s, 0, -Math.sin(yaw) * s); return end.clone().add(r); };
+    for (const s of [-w / 2 * 0.9, w / 2 * 0.9]) {
+      const e1 = wa(s, a), e2 = wa(s, c);
+      J(this.ground, { x: e1.x, y: e1.y, z: e1.z }, planks[0].body, { x: s, y: 0, z: -seg / 2 });
+      for (let i = 0; i < n - 1; i++) J(planks[i].body, { x: s, y: 0, z: seg / 2 }, planks[i + 1].body, { x: s, y: 0, z: -seg / 2 });
+      J(planks[n - 1].body, { x: s, y: 0, z: seg / 2 }, this.ground, { x: e2.x, y: e2.y, z: e2.z });
+    }
+    // posts + side ropes
+    for (const end of [a, c]) for (const s of [-1, 1]) { const pp = wa(s * (w / 2 + 0.15), end); const post = new THREE.Mesh(rbox(0.2, 1.4, 0.2, 0.05), this.M.get('darkwood')); post.position.set(pp.x, pp.y + 0.6, pp.z); this.shadow(post); this.root.add(post); }
+    const ropeMat = this.M.get('rope'), segs = [];
+    for (const s of [-1, 1]) for (let i = 0; i <= n; i++) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 5).translate(0, 0.5, 0).rotateX(Math.PI / 2), ropeMat); r.userData.noBatch = true; this.root.add(r); segs.push({ r, s, i }); }
+    const tmp = new V3(), tmp2 = new V3();
+    const pt = (i, s, out) => { if (i === 0) return out.copy(wa(s * (w / 2), a)).setY(a.y + 0.9); if (i === n + 0) return out.copy(wa(s * (w / 2), c)).setY(c.y + 0.9); const pl = planks[i - 1].mesh; out.set(s * w / 2, 0.85, seg / 2).applyQuaternion(pl.quaternion).add(pl.position); return out; };
+    this.ropesVis.push(() => { for (const g of segs) { pt(g.i, g.s, tmp); pt(Math.min(n, g.i + 1), g.s, tmp2); if (g.i === n) { tmp.copy(wa(g.s * (w / 2), c)).setY(c.y + 0.9); tmp2.copy(tmp); } g.r.position.copy(tmp); const l = tmp.distanceTo(tmp2); g.r.scale.set(1, 1, Math.max(0.01, l)); if (l > 0.001) g.r.lookAt(tmp2); } });
+    return planks;
+  }
+  catapult(x, y, z, yaw, sig, o = {}) {
+    const T = o.time || 1.5, target = new V3(...o.target), delay = o.delay ?? 2.4;
+    const q0 = qAxis(0, 1, 0, yaw), fwd = new V3(Math.sin(yaw), 0, Math.cos(yaw));
+    // frame
+    for (const s of [-1, 1]) { const px = x + Math.cos(yaw) * s * 1.3, pz = z - Math.sin(yaw) * s * 1.3; this.block(px, y + 0.9, pz, 0.35, 1.8, 0.35, { mat: 'darkwood' }); }
+    // arm (kinematic): pivot at y+1.4, bucket toward -fwd at rest
+    const piv = { x, y: y + 1.3, z };
+    const REST = -0.345;
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), piv.x, piv.y, piv.z, qMul(q0, qAxis(1, 0, 0, REST)));
+    const cols = [];
+    cols.push(this.pw.createCollider(R.ColliderDesc.cuboid(0.25, 0.12, 1.25).setTranslation(0, 0, -1.25).setCollisionGroups(G_WORLD), b));
+    const g = new THREE.Group(); const arm = new THREE.Mesh(boxUV(0.5, 0.24, 4.0, 1.5), this.M.get('darkwood')); arm.position.z = -1.6; g.add(arm);
+    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.9, 0.5, 20, 1, true), new THREE.MeshStandardMaterial({ map: tex2(this, 'wood'), side: THREE.DoubleSide, roughness: 0.8 })); bucket.position.set(0, 0.25, -3.4); g.add(bucket);
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 2.8, 12), this.M.get('metal')); axle.rotation.z = Math.PI / 2; g.add(axle);
+    this.shadow(g); const tr = this.track(b, g, { meta: { nograb: true } });
+    // bucket floor is static at rest so players can stand
+    const bucketPos = new V3(x, y, z).addScaledVector(fwd, -3.4);
+    const floor = this.staticCol(R.ColliderDesc.cylinder(0.1, 1.0), bucketPos.x, y + 0.1, bucketPos.z);
+    const bm = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.2, 24), this.M.get('wood')); bm.position.set(bucketPos.x, y + 0.1, bucketPos.z); this.shadow(bm); this.root.add(bm);
+    const d = { kind: 'catapult', st: 'idle', t: 0, last: 0, tr,
+      step: (dt) => {
+        const on = this.sig(sig) >= 0.5;
+        if (d.st === 'idle' && on && !d.last) { d.st = 'arm'; d.t = 0; this.ev('arm', piv); }
+        d.last = on;
+        if (d.st === 'arm') { d.t += dt; if (Math.floor(d.t * 2) > Math.floor((d.t - dt) * 2)) this.ev('tick', piv); if (d.t >= delay) { d.st = 'fire'; d.t = 0; this.fire(bucketPos, y, target, T); cols.forEach(c => c.setCollisionGroups(0)); } }
+        let k = 0;
+        if (d.st === 'fire') { d.t += dt; k = Math.min(1, d.t / 0.18); if (d.t > 0.5) { d.st = 'back'; d.t = 0; } }
+        else if (d.st === 'back') { d.t += dt; k = 1 - Math.min(1, d.t / 1.6); if (d.t >= 1.6) { d.st = 'idle'; cols.forEach(c => c.setCollisionGroups(G_WORLD)); } }
+        b.setNextKinematicRotation(qMul(q0, qAxis(1, 0, 0, REST + (1.5 - REST) * k)));
+      } };
+    this.devices.push(d); return d;
+  }
+  fire(bp, y, target, T) {
+    const bs = this.bodiesIn(bp.x, y + 1.0, bp.z, 1.1, 0.9, 1.1);
+    for (const b of bs) {
+      const p = b.translation(); const vx = (target.x - p.x) / T, vz = (target.z - p.z) / T, vy = (target.y - p.y - 0.5 * GRAV * T * T) / T;
+      b.setLinvel({ x: vx, y: vy, z: vz }, true);
+      const pl = this.players.find(q => q.body.handle === b.handle); if (pl) { pl.launched = T + 0.1; pl.hands.forEach(h => h.setLinvel({ x: vx, y: vy, z: vz }, true)); }
+    }
+    this.ev('launch', bp);
+  }
+  cylDesc(hh, r) { return R.ColliderDesc.cylinder(hh, r); }
+  isPlayerPart(b) { for (const p of this.players) if (p.parts.has(b.handle)) return true; return false; }
+  checkpoint(x, y, z, idx, o = {}) {
+    const w = o.w || 6, d = o.d || 6;
+    const cp = { idx, x, y, z, w, d, yaw: o.yaw || 0, spark: o.spark };
+    this.checkpoints[idx] = cp;
+    if (idx > 0 && !o.hidden) {
+      const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.6, 8), this.M.get('white')); pole.position.y = 1.3; g.add(pole);
+      const flagMat = new THREE.MeshStandardMaterial({ color: '#b9c2cf', roughness: 0.6, side: THREE.DoubleSide });
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.55, 8, 1), flagMat); flag.position.set(0.47, 2.25, 0); g.add(flag);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), this.M.get('yellow')); knob.position.y = 2.63; g.add(knob);
+      this.shadow(g); g.userData.noBatch = true; const fx = o.flag ? o.flag[0] : x + w / 2 - 0.6, fz = o.flag ? o.flag[1] : z + d / 2 - 0.6; this.add(g, fx, y, fz);
+      cp.flagMat = flagMat; cp.flag = flag; cp.flagPos = new V3(fx, y + 2.2, fz);
+      const pos = flag.geometry.attributes.position, base = pos.array.slice();
+      this.anim.push(t => { for (let i = 0; i < pos.count; i++) { const px = base[i * 3]; pos.array[i * 3 + 2] = Math.sin(t * 6 + px * 5) * 0.08 * (px + 0.45); } pos.needsUpdate = true; });
+    }
+    return cp;
+  }
+  spawnPoint(i, slot) {
+    const cp = this.checkpoints[i] || this.checkpoints[0];
+    const off = [[0, 0], [1.2, 0], [-1.2, 0], [0, -1.2]][slot % 4];
+    const ca = Math.cos(cp.yaw), sa = Math.sin(cp.yaw);
+    return { x: cp.x + off[0] * ca + off[1] * sa, y: cp.y + 1.2, z: cp.z - off[0] * sa + off[1] * ca, yaw: cp.yaw };
+  }
+  exit(x, y, z, o = {}) {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.18, 16, 48), new THREE.MeshStandardMaterial({ color: '#fff6c8', emissive: '#ffcc55', emissiveIntensity: 2.2, roughness: 0.3 })); ring.position.y = 1.8; g.add(ring);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.45, 48), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'uniform float t; varying vec2 vUv; void main(){ vec2 p=vUv-.5; float r=length(p)*2.; float a=atan(p.y,p.x); float s=sin(a*5.+t*3.-r*9.)*.5+.5; vec3 c=mix(vec3(1.,.82,.45),vec3(.55,.85,1.),s); float al=(1.-smoothstep(.7,1.,r))*.75+(s*.2); gl_FragColor=vec4(c*1.6,al); }' }));
+    disc.position.y = 1.8; g.add(disc);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 0.25, 32), this.M.get('stoneplain')); base.position.y = 0.12; g.add(base);
+    for (const s of [-1, 1]) { const p = new THREE.Mesh(rbox(0.3, 0.7, 0.3, 0.06), this.M.get('stoneplain')); p.position.set(s * 1.55, 0.4, 0); g.add(p); }
+    this.shadow(g); g.userData.noBatch = true; g.rotation.y = o.yaw || 0; this.add(g, x, y, z);
+    this.staticCol(R.ColliderDesc.cylinder(0.12, 1.8), x, y + 0.12, z);
+    this.anim.push((t) => { disc.material.uniforms.t.value = t; ring.rotation.z = t * 0.3; if (Math.random() < 0.3) this.gfx.fx.emit({ p: new V3(x + (Math.random() - 0.5) * 2.4, y + 0.6 + Math.random() * 2.4, z + (Math.random() - 0.5) * 0.6), v: new V3(0, 0.6, 0), life: 1.2, size: 0.05, col: '#fff2a8', drag: 0.5 }); });
+    this.zones.push({ kind: 'exit', x, y, z, r: 1.5 });
+  }
+  spark(x, y, z) {
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.2).setAngularDamping(0.5).setCcdEnabled(true), x, y + 0.35, z);
+    this.pw.createCollider(R.ColliderDesc.ball(0.32).setDensity(45).setFriction(0.8).setRestitution(0.2).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 3), new THREE.MeshStandardMaterial({ color: '#fff7d6', emissive: '#ffc94a', emissiveIntensity: 3.2, roughness: 0.2 })); g.add(core);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffd77a', transparent: true, opacity: 0.18, depthWrite: false })); g.add(halo);
+    const light = new THREE.PointLight('#ffcc66', 9, 9, 1.6); g.add(light);
+    const tr = this.track(b, g, { respawn: false }); this.sparkObj = tr; tr.spark = true;
+    this.anim.push(t => { halo.scale.setScalar(1 + Math.sin(t * 4) * 0.08); });
+    return tr;
+  }
+  lantern(x, y, z) { this.zones.push({ kind: 'lantern', x, y, z, r: 1.1 }); }
+
+  /* ---------- static batching: merge non-moving meshes by material ---------- */
+  batchStatic() {
+    const root = this.root; root.updateMatrixWorld(true);
+    const groups = new Map(), victims = [];
+    const visit = (o) => {
+      if (o.userData.noBatch) return;
+      if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry && !o.onBeforeRender.toString().includes('pos')) {
+        const g = o.geometry, attrs = Object.keys(g.attributes).sort().join(','), key = o.material.uuid + '|' + attrs + '|' + (g.index ? 1 : 0);
+        let e = groups.get(key); if (!e) { e = { mat: o.material, list: [], cast: false, recv: false }; groups.set(key, e); }
+        e.list.push(o); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow;
+      }
+      for (const c of o.children) visit(c);
+    };
+    for (const c of root.children) visit(c);
+    let merged = 0;
+    for (const e of groups.values()) {
+      if (e.list.length < 2) continue;
+      const geos = e.list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); return g; });
+      let geo = null; try { geo = mergeGeometries(geos, false); } catch (err) { geo = null; }
+      geos.forEach(g => g.dispose()); if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, e.mat); mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.userData.noBatch = true; root.add(mesh);
+      e.list.forEach(m => victims.push(m)); merged += e.list.length;
+    }
+    for (const m of victims) { if (m.parent) m.parent.remove(m); }
+    // drop empty groups
+    const prune = (o) => { for (const c of [...o.children]) { prune(c); if (c.isGroup && c.children.length === 0 && !c.userData.noBatch) o.remove(c); } };
+    prune(root);
+    return merged;
+  }
+
+  /* ---------- simulation ---------- */
+  addPlayer(slot, info) {
+    const sp = this.spawnPoint(this.cp, slot);
+    const p = new Player(this, slot, info, sp); this.players.push(p);
+    this.addView(info);
+    return p;
+  }
+  addView(info) {
+    if (this.views.has(info.id)) return this.views.get(info.id);
+    const v = new CharacterView(this.gfx.scene, info.color, info.hat, info.showName ? info.name : null); this.views.set(info.id, v); return v;
+  }
+  removePlayer(id) {
+    const p = this.players.find(q => q.id === id); if (p) { for (const o of this.players) for (let i = 0; i < 2; i++) if (o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i); p.destroy(); this.players = this.players.filter(q => q !== p); }
+    const v = this.views.get(id); if (v) { v.dispose(); this.views.delete(id); }
+  }
+  respawnPlayer(p) {
+    const sp = this.spawnPoint(this.cp, p.slot);
+    for (const o of this.players) for (let i = 0; i < 2; i++) if (o !== p && o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i);
+    p.teleport(sp.x + (this.rng() - 0.5) * 0.6, sp.y + 9, sp.z + (this.rng() - 0.5) * 0.6);
+    p.input.yaw = sp.yaw; p.facing = sp.yaw; p.respawnYaw = sp.yaw;
+    this.ev('respawn', { x: sp.x, y: sp.y, z: sp.z }, p.slot);
+  }
+  step() {
+    const dt = DT; this.time += dt;
+    this.sigNext = {};
+    for (const d of this.devices) d.step(dt);
+    this.signals = this.sigNext;
+    for (const p of this.players) { p.savePrev(); p.step(dt); }
+    for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
+    this.pw.step();
+    for (const p of this.players) p.readCur();
+    for (const o of this.sync) {
+      const t = o.body.translation(), q = o.body.rotation(); o.cur.p.set(t.x, t.y, t.z); o.cur.q.set(q.x, q.y, q.z, q.w);
+      if (o.cur.p.y < this.killY && (o.respawn || o.spark)) this.resetObj(o);
+    }
+    this.checkZones();
+  }
+  resetObj(o) {
+    for (const p of this.players) p.dropBody(o.body.handle);
+    let hp = o.home.p;
+    if (o.spark) { const cp = this.checkpoints.slice(0, this.cp + 1).reverse().find(c => c && c.spark); if (cp) hp = new V3(...cp.spark); }
+    o.body.setTranslation({ x: hp.x, y: hp.y + (o.spark ? 0.4 : 0.3), z: hp.z }, true); o.body.setRotation({ x: o.home.q.x, y: o.home.q.y, z: o.home.q.z, w: o.home.q.w }, true);
+    o.body.setLinvel({ x: 0, y: 0, z: 0 }, true); o.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    const t = o.body.translation(); o.cur.p.set(t.x, t.y, t.z); o.prev.p.copy(o.cur.p); o.cur.q.copy(o.home.q); o.prev.q.copy(o.home.q);
+    this.ev('poof', o.cur.p);
+  }
+  checkZones() {
+    for (const p of this.players) {
+      const pp = p.cur.p;
+      for (let i = this.cp + 1; i < this.checkpoints.length; i++) { const c = this.checkpoints[i]; if (!c) continue; if (Math.abs(pp.x - c.x) < c.w / 2 && Math.abs(pp.z - c.z) < c.d / 2 && pp.y > c.y - 1 && pp.y < c.y + 4) { this.cp = i; this.ev('checkpoint', c.flagPos || pp, p.slot, i); } }
+      if (!this.finished) for (const z of this.zones) if (z.kind === 'exit' && Math.hypot(pp.x - z.x, pp.z - z.z) < z.r && pp.y > z.y && pp.y < z.y + 3.5) { this.finish(p); break; }
+    }
+    if (!this.finished && this.sparkObj) for (const z of this.zones) if (z.kind === 'lantern' && this.sparkObj.cur.p.distanceTo(new V3(z.x, z.y, z.z)) < z.r) { this.finish(null); this.ev('lit', z); }
+  }
+  finish(p) { if (this.finished) return; this.finished = true; this.players.forEach(q => q.cheer = 999); this.ev('finish', p ? p.cur.p : null, p ? p.slot : -1); }
+
+  /* ---------- rendering ---------- */
+  render(alpha, dt, cams) {
+    for (const o of this.sync) if (o.mesh) { o.mesh.position.lerpVectors(o.prev.p, o.cur.p, alpha); o.mesh.quaternion.slerpQuaternions(o.prev.q, o.cur.q, alpha); }
+    for (const p of this.players) { const v = this.views.get(p.id); if (v) v.update(p.state(alpha), dt); }
+    this.visuals(dt);
+  }
+  visuals(dt) {
+    for (const d of this.devices) if (d.visual) d.visual();
+    for (const f of this.anim) f(this.time, dt);
+    for (const f of this.ropesVis) f();
+    for (const c of this.checkpoints) if (c && c.flagMat) { const on = c.idx <= this.cp; c.flagMat.color.set(on ? '#ff6b57' : '#b9c2cf'); }
+  }
+
+  /* ---------- networking ---------- */
+  snapshot(full) {
+    const ps = this.players.map(p => { const s = p.cur, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0); return [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z)]; });
+    const os = [];
+    for (const o of this.sync) {
+      const c = o.cur; const s = o.sent;
+      if (!full && s && Math.abs(s[0] - c.p.x) < 0.002 && Math.abs(s[1] - c.p.y) < 0.002 && Math.abs(s[2] - c.p.z) < 0.002 && Math.abs(s[3] - c.q.x) + Math.abs(s[4] - c.q.y) + Math.abs(s[5] - c.q.z) + Math.abs(s[6] - c.q.w) < 0.002) continue;
+      o.sent = [c.p.x, c.p.y, c.p.z, c.q.x, c.q.y, c.q.z, c.q.w];
+      os.push([o.idx, r3(c.p.x), r3(c.p.y), r3(c.p.z), r4(c.q.x), r4(c.q.y), r4(c.q.z), r4(c.q.w)]);
+    }
+    return { t: 's', tm: r3(this.time), cp: this.cp, fin: this.finished ? 1 : 0, p: ps, o: os };
+  }
+  // client: store snapshot into buffers
+  applySnapshot(s, now) {
+    this.cp = s.cp; this.time = s.tm;
+    if (s.fin && !this.finished) this.finished = true;
+    for (const o of s.o) { const ob = this.sync[o[0]]; if (!ob) continue; ob.buf.push({ t: now, p: new V3(o[1], o[2], o[3]), q: new Q(o[4], o[5], o[6], o[7]) }); if (ob.buf.length > 8) ob.buf.shift(); }
+    const seen = new Set();
+    for (const a of s.p) {
+      seen.add(a[0]); let g = this.ghosts.get(a[0]);
+      if (!g) { g = { buf: [] }; this.ghosts.set(a[0], g); }
+      g.buf.push({ t: now, p: new V3(a[1], a[2], a[3]), yaw: a[4], h: [new V3(a[5], a[6], a[7]), new V3(a[8], a[9], a[10])], f: a[11], v: new V3(a[12], a[13], a[14]), look: a[15], gv: new V3(a[16], 0, a[17]) }); if (g.buf.length > 8) g.buf.shift();
+    }
+    for (const id of [...this.ghosts.keys()]) if (!seen.has(id)) this.ghosts.delete(id);
+  }
+  renderClient(now, dt, delay = 0.11) {
+    const rt = now - delay;
+    const pick = (buf) => { if (!buf.length) return null; if (buf.length === 1 || rt <= buf[0].t) return [buf[0], buf[0], 0]; for (let i = buf.length - 1; i > 0; i--) { if (buf[i - 1].t <= rt) { const a = buf[i - 1], b = buf[i]; if (rt >= b.t) return [b, b, 0]; return [a, b, (rt - a.t) / Math.max(1e-4, b.t - a.t)]; } } return [buf[buf.length - 1], buf[buf.length - 1], 0]; };
+    for (const o of this.sync) { if (!o.mesh) continue; const r = pick(o.buf); if (!r) continue; const [a, b, k] = r; o.mesh.position.lerpVectors(a.p, b.p, k); o.mesh.quaternion.slerpQuaternions(a.q, b.q, k); o.cur.p.copy(o.mesh.position); o.cur.q.copy(o.mesh.quaternion); }
+    for (const [id, g] of this.ghosts) {
+      const v = this.views.get(id); if (!v) continue; const r = pick(g.buf); if (!r) continue; const [a, b, k] = r;
+      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look };
+      v.update(st, dt); g.state = st;
+    }
+    this.visuals(dt);
+  }
+  destroy() {
+    for (const p of this.players) p.destroy();
+    for (const v of this.views.values()) v.dispose();
+    this.views.clear(); this.players = [];
+    try { this.pw.free(); } catch (e) {}
+  }
+}
+function tex2(w, name) { return w.M.get(name).map; }

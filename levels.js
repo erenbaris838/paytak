@@ -1,0 +1,298 @@
+// Level definitions. Coordinates in meters; players travel toward +Z.
+// Player: walk 4.6 m/s, jump lifts ~1.6 m, comfortable gaps <= 3 m, grab reach ~3.3 m when jumping.
+import { THREE } from './gfx.js';
+const PI = Math.PI;
+
+export const LEVELS = [
+  { id: 'meadow', theme: 'morning', music: 0, build: meadow },
+  { id: 'windmill', theme: 'noon', music: 1, build: windmill },
+  { id: 'castle', theme: 'sunset', music: 2, build: castle },
+  { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse }
+];
+export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
+
+/* ---------------- menu ---------------- */
+function menuIsland(B) {
+  B.killY = -25;
+  B.island(0, 0, 0, 16, 14, { h: 1.6 });
+  B.checkpoint(0, 0, 0, 0, { w: 10, d: 8, hidden: true });
+  B.tree(-5.5, 0, -4, 1.2); B.tree(5.8, 0, -3.5, 1); B.tree(-6, 0, 3.5, 0.9, 'pine'); B.tree(6.3, 0, 4.2, 1.1, 'pine');
+  B.house(-2.5, 0, -4.6, 3.4, 2.8, 2.4, 0.15); B.bush(2.5, 0, -5.4, 1.2); B.bush(-6.5, 0, 0.5);
+  B.crate(3, 0, 1.5, 1); B.crate(3.2, 1, 1.4, 0.7); B.ball(-2.5, 0, 2.5, 0.45, { color: '#4f9dff', stripe: true });
+  B.lamp(4.5, 0, -2); B.balloon(-4.5, 0, 5, '#ff6b6b'); B.balloon(-3.8, 0, 5.6, '#ffd04d');
+  B.decoIsland(-22, 4, 18, 9, 8); B.decoIsland(24, -3, 22, 11, 9); B.decoIsland(10, 8, 40, 8, 8); B.decoIsland(-14, -8, 38, 12, 10);
+  B.scenery(0, 10, 55, 18);
+}
+
+/* ---------------- 1. Meadow (tutorial) ---------------- */
+function meadow(B) {
+  B.killY = -25;
+  // start island
+  B.island(0, 0, 0, 14, 14, { h: 1.6 });
+  B.checkpoint(0, 0, 0, 0, { w: 12, d: 12, yaw: 0, hidden: true });
+  B.sign(-3.4, 0, 4.6, PI + 0.25, 'sMove');
+  B.tree(-5.4, 0, -5.2, 1.2); B.tree(5.6, 0, -1.4, 1.0); B.tree(-5.8, 0, 3.6, 0.9, 'pine'); B.bush(5.6, 0, 3.2, 1.1); B.bush(4.6, 0, -5.6, 0.9);
+  B.house(-4.9, 0, -4.3, 3.0, 2.8, 2.3, PI / 2 + 0.45); B.lamp(1.2, 0, 5.6);
+  B.ball(3.2, 0, 2.2, 0.45, { color: '#4f9dff', stripe: true });
+  // narrow walkway
+  B.island(0, 0, 11, 3.2, 8, { h: 0.8, depth: 3, flowers: 0 });
+  // island 1 with jump sign
+  B.island(0, 0, 20, 10, 10, { h: 1.2 });
+  B.sign(3.0, 0, 23.0, PI - 0.3, 'sJump');
+  B.tree(-3.8, 0, 17.5, 0.9); B.bush(3.6, 0, 16.8);
+  // gap 2.6 m
+  B.island(0, 0, 32.5, 10, 9.8, { h: 1.4 });
+  B.checkpoint(0, 0, 31, 1, { w: 10, d: 7, flag: [-4.2, 28.6] });
+  B.crate(-2.4, 0, 33, 1); B.crate(2.4, 0, 31.5, 1);
+  B.sign(3.6, 0, 29.2, PI - 0.35, 'sGrab');
+  // raised island (1.9 m wall) - crate step or climb
+  B.island(0, 1.9, 41.4, 10, 8, { h: 3.6 });
+  B.sign(-3.2, 1.9, 43.6, PI + 0.3, 'sClimb');
+  B.bush(3.8, 1.9, 39.2, 0.9);
+  // climb wall 2.6 m
+  B.island(0, 4.5, 51.4, 12, 12, { h: 3.2 });
+  B.checkpoint(0, 4.5, 49.0, 2, { w: 12, d: 6, flag: [5.2, 46.2] });
+  B.button(-3.4, 4.5, 52.4, 'g1');
+  B.crate(3.4, 4.5, 50.8, 1);
+  B.sign(-4.6, 4.5, 48.2, PI + 0.4, 'sButton');
+  // gate wall
+  B.block(-3.7, 6.3, 56.8, 5.0, 3.6, 0.9, { mat: 'stone' });
+  B.block(3.7, 6.3, 56.8, 5.0, 3.6, 0.9, { mat: 'stone' });
+  B.block(0, 8.35, 56.8, 12.4, 0.5, 1.1, { mat: 'stone' });
+  B.gate(0, 4.5, 56.8, 2.4, 3.6, 0.35, { sig: 'g1', style: 'bars', move: [0, -3.75, 0], speed: 2.4 });
+  B.lamp(-1.6, 4.5, 55.6, 2.2); B.lamp(1.6, 4.5, 55.6, 2.2);
+  // bridge
+  B.island(0, 4.5, 61, 3.0, 6.4, { h: 0.8, depth: 3, flowers: 0 });
+  // lever + drawbridge
+  B.island(0, 4.5, 68, 12, 8, { h: 1.6 });
+  B.checkpoint(0, 4.5, 67, 3, { w: 12, d: 6, flag: [-5.2, 64.6] });
+  B.lever(3.2, 4.5, 68.6, 0, 'br1');
+  B.sign(-3.4, 4.5, 66.4, PI + 0.3, 'sLever');
+  B.drawbridge(0, 4.5, 72, 7.6, 3, 0, 'br1');
+  // goal
+  B.island(0, 4.5, 84.5, 12, 11, { h: 1.6 });
+  B.exit(0, 4.5, 86.5);
+  B.balloon(-3, 4.5, 84, '#ff6b6b'); B.balloon(3.2, 4.5, 83.5, '#ffd04d'); B.balloon(-3.6, 4.5, 88.5, '#4f9dff'); B.balloon(3.6, 4.5, 89, '#a67cff');
+  B.tree(-5, 4.5, 89, 1.1); B.tree(5, 4.5, 80.5, 0.9, 'pine'); B.seesaw(-3.8, 5.0, 81.5, 3.6, 1.0, true, { limit: 0.25 });
+  // scenery
+  B.scenery(0, 45, 60, 26, -4);
+  B.decoIsland(-18, 2, 20, 8, 7); B.decoIsland(19, -2, 38, 10, 8); B.decoIsland(-20, 6, 62, 9, 9); B.decoIsland(17, 9, 78, 7, 7);
+}
+
+/* ---------------- 2. Windmill Hill ---------------- */
+function windmill(B) {
+  B.killY = -25;
+  B.island(0, 0, 0, 14, 14, { h: 1.6 });
+  B.checkpoint(0, 0, 0, 0, { w: 12, d: 12, hidden: true });
+  B.house(-4.6, 0, -3.8, 3.4, 3, 2.6, 0.25); B.tree(5.5, 0, -4.5, 1.1); B.tree(-6, 0, 3.4, 0.9, 'pine');
+  B.fence(-6.8, -6.5, -6.8, 6.5, 0); B.fence(6.8, -6.5, 6.8, 6.5, 0);
+  // plank to carry across a 3.8 m gap
+  B.plank(3.0, 0, 2.6, 5.2, { yaw: 0.2 });
+  B.sign(-2.6, 0, 5.4, PI + 0.3, 'sPlank');
+  B.crate(-4.4, 0, 1.4, 1);
+  // gap 7..10.8, windmill island z 10.8..26
+  B.island(0, 0, 18.4, 13, 15.2, { h: 1.6 });
+  B.checkpoint(0, 0, 14.5, 1, { w: 12, d: 6, flag: [5.2, 12] });
+  B.sign(4.4, 0, 17.2, PI - 0.3, 'sWindmill');
+  // windmill: hub (0, 8.6, 24.3); sails sweep the plane z = 24.5..24.8
+  B.block(0, 4.3, 25.9, 2.8, 8.6, 2.0, { mat: 'stone' });
+  B.add(windmillCap(B), 0, 8.6, 25.9);
+  B.spinner(0, 8.6, 24.3, { axis: [0, 0, 1], arms: 4, len: 6.8, w: 1.1, th: 0.3, speed: 0.42 });
+  B.tree(5, 0, 20.5, 1); B.bush(-5.3, 0, 13.5, 1.2);
+  // balcony in front of the sails: let go above it (x -19.5..-3.5, z 19.55..24.25, top 10)
+  B.island(-11.5, 10, 21.9, 16, 4.7, { h: 1.0, depth: 3.5 });
+  for (const x of [-4.2, -10, -16]) B.block(x, 5, 20.2, 0.35, 10, 0.35, { mat: 'darkwood' });
+  B.checkpoint(-11.5, 10, 21.9, 2, { w: 15, d: 4, flag: [-18.8, 20.2] });
+  B.sign(-6.4, 10, 20.0, PI, 'sPulley');
+  B.crate(-16.2, 10, 21.0, 1); B.crate(-13.2, 10, 22.6, 1); B.crate(-9.6, 10, 21.1, 1);
+  // pulley: A (green) rises when B (orange) is heavier
+  B.pulley([-17.5, 10, 26.0], [-13.5, 10, 26.0], 3, 6, { ratio: 4 });
+  // upper cliff z 27.6..37.6
+  B.island(-15, 16, 32.6, 10, 10, { h: 6.5, depth: 7 });
+  B.mover(-10.0, 10, 26.0, 2.5, 0.3, 2.5, { path: [[0, 0, 0], [0, 6, 0]], speed: 1.6, wait: 2, sig: 'lift', latch: true, mat: 'yellow' });
+  B.button(-11.8, 16, 29.6, 'lift', { color: '#ffb347' });
+  B.sign(-18.2, 16, 29.4, PI + 0.3, 'sHelp');
+  B.checkpoint(-15, 16, 33, 3, { w: 9, d: 7, flag: [-19.2, 36.4] });
+  // swinging logs bridge z 37.7..52.9
+  B.island(-15, 16, 45.3, 2.8, 15.2, { h: 0.8, depth: 3, flowers: 0 });
+  B.block(-15, 22.0, 45.3, 0.4, 0.4, 15.4, { mat: 'darkwood' });
+  for (const zz of [38.1, 52.5]) for (const s of [-1, 1]) B.block(-15 + s * 1.7, 19.0, zz, 0.35, 6.0, 0.35, { mat: 'darkwood' });
+  B.pendulum(-15, 21.8, 41.3, { len: 4.9, amp: 0.95, period: 2.8, phase: 0, yaw: PI / 2, r: 0.5, logLen: 2.0 });
+  B.pendulum(-15, 21.8, 45.3, { len: 4.9, amp: 0.95, period: 2.8, phase: 2.1, yaw: PI / 2, r: 0.5, logLen: 2.0 });
+  B.pendulum(-15, 21.8, 49.3, { len: 4.9, amp: 0.95, period: 2.8, phase: 4.2, yaw: PI / 2, r: 0.5, logLen: 2.0 });
+  // goal z 53.3..63.3
+  B.island(-15, 16, 58.3, 12, 10, { h: 1.6 });
+  B.exit(-15, 16, 59.8);
+  B.balloon(-18.5, 16, 56.4, '#ff6b6b'); B.balloon(-11, 16, 56.8, '#ffd04d'); B.tree(-19.5, 16, 61.8, 1); B.tree(-10, 16, 62, 0.9, 'pine');
+  B.scenery(-6, 32, 62, 26, 0);
+  B.decoIsland(16, -2, 10, 10, 9); B.decoIsland(14, 6, 40, 9, 8); B.decoIsland(-32, 12, 48, 10, 9);
+}
+function windmillCap(B) {
+  const g = new THREE.Group();
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.4, 2.4, 4), B.M.get('roof')); roof.rotation.y = PI / 4; roof.position.y = 1.2; g.add(roof);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 2.6), B.M.get('darkwood')); g.add(top);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+/* ---------------- 3. Sky Castle ---------------- */
+function castle(B) {
+  B.killY = -25;
+  B.island(0, 0, 0, 14, 12, { h: 1.6 });     // z -6..6
+  B.checkpoint(0, 0, -1, 0, { w: 12, d: 9, hidden: true });
+  B.capstan(4.2, 0, 1.6, 'cap', { turns: 1.25 });
+  B.sign(-3.4, 0, 2.6, PI + 0.3, 'sCapstan');
+  B.tree(-5.4, 0, -4.4, 1); B.tree(5.6, 0, -4.2, 0.9, 'pine'); B.bush(-5.6, 0, 1.6);
+  B.island(0, 0, 9, 4, 6, { h: 0.8, depth: 3, flowers: 0 });   // bridge z 6..12
+  // courtyard island z 12..47
+  B.island(0, 0, 29.5, 24, 35, { h: 2.0, depth: 10, topMat: 'grass', flowers: 0.4 });
+  // front wall with portcullis
+  B.block(-7.5, 2.5, 12.6, 11, 5, 1.2, { mat: 'stone' });
+  B.block(7.5, 2.5, 12.6, 11, 5, 1.2, { mat: 'stone' });
+  B.block(0, 4.75, 12.6, 4.2, 0.5, 1.2, { mat: 'stone' });
+  B.gate(0, 0, 12.6, 4, 4.5, 0.3, { sig: 'cap', value: true, style: 'bars', move: [0, 4.6, 0], speed: 3, nograb: true });
+  for (const s of [-1, 1]) { B.cyl(s * 12.2, 3.6, 12.6, 1.7, 7.2, { mat: 'stone' }); B.add(coneRoof(B, 2.1, 2.6), s * 12.2, 7.2, 12.6); }
+  B.checkpoint(0, 0, 16, 1, { w: 10, d: 5, flag: [-4.8, 14.2] });
+  // two buttons open the keep door
+  B.button(-7.5, 0, 22, 'b1'); B.button(7.5, 0, 22, 'b2');
+  B.barrel(-3, 0, 19); B.barrel(3.4, 0, 18.6); B.barrel(0.4, 0, 25.5, { lying: true });
+  B.crate(-9.5, 0, 27.5, 1); B.crate(9.6, 0, 27.0, 1);
+  B.sign(0, 0, 17.6, PI, 'sTwo');
+  // keep wall
+  B.block(-7, 3, 32.6, 10, 6, 1.2, { mat: 'stone' });
+  B.block(7, 3, 32.6, 10, 6, 1.2, { mat: 'stone' });
+  B.block(0, 5.25, 32.6, 4.2, 1.5, 1.2, { mat: 'stone' });
+  B.gate(0, 0, 32.6, 4, 4.5, 0.4, { sig: ['b1', 'b2'], move: [0, 4.7, 0], speed: 2.2, mat: 'wood', nograb: true });
+  for (const s of [-1, 1]) B.block(s * 11.4, 2.5, 22.4, 1.2, 5, 19.2, { mat: 'stone' });
+  for (const x of [-10.5, -7.5, -4.5, 4.5, 7.5, 10.5]) B.block(x, 6.4, 32.6, 1.2, 0.8, 1.2, { mat: 'stone' });
+  // inner keep + catapult
+  B.checkpoint(0, 0, 36, 2, { w: 10, d: 5, flag: [5.2, 34.4] });
+  for (const s of [-1, 1]) B.block(s * 11.4, 1.0, 40, 1.2, 2, 14, { mat: 'stone' });
+  B.block(-6.5, 0.6, 46.6, 9.6, 1.2, 0.8, { mat: 'stone' }); B.block(6.5, 0.6, 46.6, 9.6, 1.2, 0.8, { mat: 'stone' }); B.block(0, 0.3, 46.6, 3.4, 0.6, 0.8, { mat: 'stone' });
+  B.catapult(0, 0, 42.4, 0, 'fire', { target: [0, 3.9, 62.5], time: 1.5, delay: 2.4 });
+  B.button(3.4, 0, 37.6, 'fire', { color: '#ffb347' });
+  B.sign(-4.4, 0, 37.4, PI + 0.3, 'sCatapult');
+  B.lamp(-8, 0, 38); B.lamp(8, 0, 44);
+  // tower island
+  B.island(0, 3, 65, 16, 16, { h: 2.4, depth: 9 });    // z 57..73
+  B.checkpoint(0, 3, 61.5, 3, { w: 12, d: 7, flag: [-6.8, 58.2] });
+  for (const [x, z] of [[-1.6, 61.4], [1.4, 62.6], [0, 63.4]]) B.add(hayPile(B), x, 3, z);
+  // ascending platforms around central tower (top y = 14)
+  B.cyl(0, 8.5, 67.5, 2.6, 11, { mat: 'stone', seg: 28 });
+  B.add(crenels(B, 2.6), 0, 14, 67.5);
+  B.block(4.6, 3.65, 64.2, 2.6, 1.3, 2.6, { mat: 'stone' });                 // top 4.3
+  B.block(5.4, 4.95, 67.4, 2.6, 1.3, 2.6, { mat: 'stone' });                 // top 5.6 (steps up)
+  B.block(5.4, 5.6, 70.6, 2.6, 2.6, 2.6, { mat: 'stone' });                  // top 6.9
+  B.mover(3.4, 6.9, 73.2, 2.4, 0.3, 2.4, { path: [[0, 0, 0], [-6.8, 0, 0]], speed: 1.4, wait: 1.4, mat: 'yellow' });
+  B.block(-5.4, 5.6, 70.6, 2.6, 2.6, 2.6, { mat: 'stone' });                 // top 6.9
+  B.block(-5.6, 7.55, 67.2, 2.6, 1.3, 2.6, { mat: 'stone' });               // top 8.2
+  B.block(-5.0, 8.3, 63.6, 2.8, 0.6, 2.8, { mat: 'stone' });                // top 8.6
+  B.block(-4.0, 9.4, 60.4, 3.0, 2.8, 2.6, { mat: 'stone' });                // top 10.8 (climb 2.2)
+  B.mover(-0.7, 10.8, 62.0, 2.2, 0.3, 2.2, { path: [[0, 0, 0], [0, 3.3, 0]], speed: 1.2, wait: 1.6, mat: 'yellow' });
+  B.sign(6.4, 3, 61.2, PI - 0.5, 'sTower');
+  B.exit(0, 14, 67.5, { yaw: PI });
+  B.add(flagPole(B), 1.8, 14, 69.2);
+  B.scenery(0, 36, 64, 26, -2);
+  B.decoIsland(-22, 4, 4, 9, 8); B.decoIsland(24, -4, 30, 10, 10); B.decoIsland(-24, 10, 60, 9, 8); B.decoIsland(20, 12, 72, 8, 8);
+}
+function coneRoof(B, r, h) { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 16), B.M.get('roof')); m.position.y = h / 2; m.castShadow = true; return m; }
+function crenels(B, r) { const g = new THREE.Group(); for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.4), B.M.get('stone')); m.position.set(Math.cos(a) * (r - 0.2), 0.3, Math.sin(a) * (r - 0.2)); m.rotation.y = -a; m.castShadow = true; g.add(m); } return g; }
+function hayPile(B) { const m = new THREE.Mesh(new THREE.SphereGeometry(1.5, 18, 10, 0, PI * 2, 0, PI / 2), B.M.get('hay')); m.scale.set(1, 0.55, 1); m.castShadow = true; m.receiveShadow = true; return m; }
+function flagPole(B) {
+  const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 4, 8), B.M.get('white')); pole.position.y = 2; g.add(pole);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1, 10, 1), new THREE.MeshStandardMaterial({ color: '#ff6b57', side: THREE.DoubleSide })); flag.position.set(0.82, 3.4, 0); g.add(flag);
+  const pos = flag.geometry.attributes.position, base = pos.array.slice(); let t = 0;
+  flag.onBeforeRender = () => { t += 0.016; for (let i = 0; i < pos.count; i++) { const px = base[i * 3]; pos.array[i * 3 + 2] = Math.sin(t * 6 + px * 4) * 0.12 * (px + 0.8); } pos.needsUpdate = true; };
+  g.userData.noBatch = true; g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
+}
+
+/* ---------------- 4. Cloud Lighthouse ---------------- */
+function lighthouse(B) {
+  B.killY = -25;
+  B.island(0, 0, 0, 14, 12, { h: 1.6 });     // z -6..6
+  B.checkpoint(0, 0, -2, 0, { w: 12, d: 7, hidden: true, spark: [0, 0.9, 2.6] });
+  B.add(pedestal(B), 0, 0, 2.6); B.block(0, 0.4, 2.6, 0.9, 0.8, 0.9, { mat: 'stoneplain' });
+  B.spark(0, 0.85, 2.6);
+  B.sign(-3.6, 0, 3.6, PI + 0.3, 'sSpark');
+  B.tree(-5.4, 0, -4, 1, 'pine'); B.tree(5.5, 0, -4.4, 1.1); B.lamp(-2, 0, 5.4); B.lamp(2, 0, 5.4);
+  // rope bridge z 6..22
+  B.ropeBridge([0, -0.05, 6.2], [0, -0.05, 21.8], 2.2, 14, { slack: 1.03 });
+  // island 1 with fan
+  B.island(0, 0, 29, 12, 14, { h: 1.6 });    // z 22..36
+  B.checkpoint(0, 0, 26, 1, { w: 10, d: 6, flag: [-5, 23], spark: [3.6, 0.9, 25.5] });
+  B.add(pedestal(B), 3.6, 0, 25.5); B.block(3.6, 0.4, 25.5, 0.9, 0.8, 0.9, { mat: 'stoneplain' });
+  B.fan(0, 0, 34.4, 1.4, 10, { power: 31 });
+  B.sign(-3.8, 0, 30.6, PI + 0.3, 'sFan');
+  B.lamp(-4.8, 0, 34); B.lamp(4.8, 0, 34);
+  // high island
+  B.island(0, 5, 42.2, 12, 12, { h: 3.0, depth: 8 });   // z 36.2..48.2
+  B.checkpoint(0, 5, 40, 2, { w: 10, d: 6, flag: [5, 37.2], spark: [-3.8, 5.9, 40] });
+  B.add(pedestal(B), -3.8, 5, 40); B.block(-3.8, 5.4, 40, 0.9, 0.8, 0.9, { mat: 'stoneplain' });
+  // conveyor gauntlet toward -Z with rolling barrels
+  B.conveyor(0, 5, 55.2, 3.2, 14, PI, 2.4);   // z 48.2..62.2
+  for (const s of [-1, 1]) B.block(s * 1.85, 5.35, 55.2, 0.4, 0.7, 14, { mat: 'metal' });
+  barrelDrop(B, [0, 5.3, 61.2], 3, 3.0);
+  B.sign(3.6, 5, 46.4, PI - 0.3, 'sBelt');
+  // island 3
+  B.island(0, 5, 68.2, 12, 12, { h: 1.6 });   // z 62.2..74.2
+  B.checkpoint(0, 5, 66, 3, { w: 10, d: 6, flag: [-5, 63.2], spark: [3.8, 5.9, 66.5] });
+  B.add(pedestal(B), 3.8, 5, 66.5); B.block(3.8, 5.4, 66.5, 0.9, 0.8, 0.9, { mat: 'stoneplain' });
+  B.lamp(-4.6, 5, 72); B.lamp(4.6, 5, 72);
+  // moving platform across the void
+  B.mover(0, 5, 75.6, 3.4, 0.35, 3.4, { path: [[0, 0, 0], [0, 0, 8.8]], speed: 1.5, wait: 1.6, mat: 'wood' });
+  // lighthouse island
+  B.island(0, 5, 92, 14, 12, { h: 2.4, depth: 10 });   // z 86..98
+  B.checkpoint(0, 5, 88.5, 4, { w: 12, d: 5, flag: [5.6, 86.8], spark: [-4.6, 5.9, 88.4] });
+  B.add(pedestal(B), -4.6, 5, 88.4); B.block(-4.6, 5.4, 88.4, 0.9, 0.8, 0.9, { mat: 'stoneplain' });
+  lighthouseTower(B, 0, 5, 93);
+  B.sign(5.2, 5, 88.8, PI - 0.4, 'sLight');
+  B.scenery(0, 50, 70, 30, -2);
+  B.decoIsland(-22, 3, 14, 9, 8); B.decoIsland(22, 6, 30, 9, 9); B.decoIsland(-24, 9, 66, 10, 8); B.decoIsland(22, -2, 82, 10, 10);
+}
+function pedestal(B) { const g = new THREE.Group(); const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 28), B.M.get('glow')); ring.rotation.x = PI / 2; ring.position.y = 0.05; g.add(ring); return g; }
+function barrelDrop(B, at, n, every) {
+  const pool = []; for (let i = 0; i < n; i++) pool.push(B.barrel(at[0], at[1] + i * 1.2, at[2] + 30 + i * 3, { lying: true, density: 30 }));
+  let t = 1.0, k = 0;
+  const park = (o, i) => { for (const p of B.players) p.dropBody(o.body.handle); o.body.setTranslation({ x: 60 + i * 3, y: -80, z: 0 }, true); o.body.setLinvel({ x: 0, y: 0, z: 0 }, true); o.body.setAngvel({ x: 0, y: 0, z: 0 }, true); o.body.setGravityScale(0, true); o.parked = true; };
+  B.devices.push({ kind: 'drop', step: (dt) => {
+    t -= dt;
+    if (t <= 0) { t = every; const o = pool[k++ % n]; for (const p of B.players) p.dropBody(o.body.handle); o.parked = false; o.body.setGravityScale(1, true); o.body.setTranslation({ x: at[0] + (Math.random() - 0.5) * 1.0, y: at[1] + 0.6, z: at[2] }, true); o.body.setRotation({ x: 0, y: 0, z: Math.sin(Math.PI / 4), w: Math.cos(Math.PI / 4) }, true); o.body.setLinvel({ x: 0, y: 0, z: -1.5 }, true); o.body.setAngvel({ x: 0, y: 0, z: 0 }, true); }
+    pool.forEach((o, i) => { if (o.parked) return; const p = o.body.translation(); if (p.z < at[2] - 12.6 || p.y < at[1] - 4) { B.ev('poof', p); park(o, i); } });
+  } });
+  pool.forEach((o, i) => { o.respawn = false; park(o, i); });
+}
+function lighthouseTower(B, x, y, z) {
+  // tower body: alternating stripes
+  const h = 12, r = 2.4, seg = 6;
+  for (let i = 0; i < seg; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r - i * 0.06 - 0.06, r - i * 0.06, h / seg, 32), B.M.get(i % 2 ? 'red' : 'white')); m.position.set(x, y + h / seg * (i + 0.5), z); m.castShadow = true; m.receiveShadow = true; B.root.add(m); }
+  B.staticCol(colCyl(B, h / 2, r), x, y + h / 2, z);
+  // balcony
+  B.cyl(x, y + h + 0.15, z, 3.2, 0.3, { mat: 'stoneplain', seg: 32 });
+  for (let i = 0; i < 16; i++) { const a = i / 16 * PI * 2; const p = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6), B.M.get('rubber')); p.position.set(x + Math.cos(a) * 3.05, y + h + 0.75, z + Math.sin(a) * 3.05); B.root.add(p); }
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.05, 6, 48), B.M.get('rubber')); rail.rotation.x = PI / 2; rail.position.set(x, y + h + 1.2, z); B.root.add(rail);
+  // lantern room
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.0, 24, 1, true), new THREE.MeshPhysicalMaterial({ color: '#d9f1ff', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+  glass.position.set(x, y + h + 1.3, z); B.root.add(glass);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.9, 1.4, 24), B.M.get('red')); roof.position.set(x, y + h + 3.0, z); roof.castShadow = true; B.root.add(roof);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), B.M.get('rubber')); ball.position.set(x, y + h + 3.8, z); B.root.add(ball);
+  // socket where the spark goes
+  const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 0.6, 20), B.M.get('metal')); socket.position.set(x, y + h + 0.6, z); socket.castShadow = true; B.root.add(socket);
+  B.staticCol(colCyl(B, 0.3, 0.6), x, y + h + 0.6, z);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 16), new THREE.MeshStandardMaterial({ color: '#fff4d0', emissive: '#ffcf66', emissiveIntensity: 0.1, roughness: 0.2 })); lamp.position.set(x, y + h + 1.45, z); lamp.userData.noBatch = true; B.root.add(lamp);
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(2.2, 40, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#fff0b8', transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  beam.geometry.translate(0, -20, 0); beam.rotation.z = PI / 2; const beamPiv = new THREE.Group(); beamPiv.userData.noBatch = true; beamPiv.position.set(x, y + h + 1.45, z); beamPiv.add(beam); B.root.add(beamPiv);
+  const light = new THREE.PointLight('#ffcf66', 0, 30, 1.5); light.position.set(x, y + h + 1.45, z); B.root.add(light);
+  B.lantern(x, y + h + 1.35, z);
+  B.anim.push((t, dt) => { const lit = B.finished; lamp.material.emissiveIntensity += ((lit ? 5 : 0.15) - lamp.material.emissiveIntensity) * Math.min(1, dt * 2); beam.material.opacity += ((lit ? 0.22 : 0) - beam.material.opacity) * Math.min(1, dt * 2); light.intensity = lamp.material.emissiveIntensity * 6; beamPiv.rotation.y = t * 0.8; });
+  // stepping stones spiralling around the tower (outside the balcony)
+  const n = 13;
+  for (let i = 0; i < n; i++) {
+    const a = PI * 1.5 - i * 0.56, rr = 4.3, top = y + 0.85 + i * 0.86;
+    const bx = x + Math.cos(a) * rr, bz = z + Math.sin(a) * rr;
+    B.block(bx, top - 0.25, bz, 2.0, 0.5, 2.0, { mat: 'stoneplain', rot: -a });
+    if (i % 3 === 1) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, top - y - 0.4, 6), B.M.get('rubber')); st.position.set(bx + Math.cos(a) * 0.7, (top - 0.4 + y) / 2, bz + Math.sin(a) * 0.7); B.root.add(st); }
+  }
+  // fireworks after lighting
+  let fw = 0; B.anim.push((t, dt) => { if (!B.finished) return; fw -= dt; if (fw <= 0) { fw = 0.5 + Math.random() * 0.5; B.gfx.fx.confetti({ x: x + (Math.random() - 0.5) * 30, y: y + 18 + Math.random() * 10, z: z + (Math.random() - 0.5) * 30 }, 40); } });
+}
+function colCyl(B, hh, r) { return B.cylDesc(hh, r); }
