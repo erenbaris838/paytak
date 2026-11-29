@@ -1,0 +1,20 @@
+{
+  "name": "paytak",
+  "productName": "Paytak",
+  "version": "1.0.0",
+  "description": "Paytak — Wobbly Co-op Adventure",
+  "author": "Miava",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": { "dist": "electron-builder --win --x64 --publish never" },
+  "devDependencies": { "electron": "33.2.1", "electron-builder": "25.1.8" },
+  "build": {
+    "appId": "com.miava.paytak",
+    "productName": "Paytak",
+    "copyright": "© 2026 Miava",
+    "files": ["main.js", "preload.js", "web/**/*"],
+    "directories": { "output": "dist" },
+    "win": { "target": ["nsis", "zip"], "icon": "build/icon.png", "artifactName": "Paytak-${version}-${arch}.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "artifactName": "Paytak-Setup-${version}.${ext}" }
+  }
+}
