@@ -7,7 +7,8 @@ export const LEVELS = [
   { id: 'meadow', theme: 'morning', music: 0, build: meadow },
   { id: 'windmill', theme: 'noon', music: 1, build: windmill },
   { id: 'castle', theme: 'sunset', music: 2, build: castle },
-  { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse }
+  { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse },
+  { id: 'park', theme: 'noon', music: 0, build: park, free: true }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
 
@@ -296,3 +297,44 @@ function lighthouseTower(B, x, y, z) {
   let fw = 0; B.anim.push((t, dt) => { if (!B.finished) return; fw -= dt; if (fw <= 0) { fw = 0.5 + Math.random() * 0.5; B.gfx.fx.confetti({ x: x + (Math.random() - 0.5) * 30, y: y + 18 + Math.random() * 10, z: z + (Math.random() - 0.5) * 30 }, 40); } });
 }
 function colCyl(B, hh, r) { return B.cylDesc(hh, r); }
+
+/* ---------------- 5. Bouncy Park (bonus playground) ---------------- */
+function park(B) {
+  B.killY = -25;
+  // start island: free play
+  B.island(0, 0, 0, 16, 14, { h: 1.6 });
+  B.checkpoint(0, 0, -2, 0, { w: 12, d: 8, yaw: 0, hidden: true });
+  B.sign(-6.4, 0, 1.4, PI / 2 + 0.6, 'sPark');
+  B.trampoline(-4.6, 0, -2.6, 1.3, 13, 'pink');
+  B.trampoline(5.0, 0, -3.4, 1.1, 12, 'green');
+  B.carousel(3.8, 0, 2.2, 2.2, 0.75);
+  B.ball(-1.5, 0, -5, 0.8, { color: '#ff6fae', stripe: true, bounce: 0.7, density: 6 });
+  B.ball(1.6, 0, -5.4, 0.5, { color: '#4f9dff', stripe: true, bounce: 0.7, density: 8 });
+  B.ball(-6.2, 0, 1.5, 0.4, { color: '#ffd04d', bounce: 0.8, density: 8 });
+  B.balloon(-7, 0, -6, '#ff6b6b'); B.balloon(-6.4, 0, -6.5, '#ffd04d'); B.balloon(7, 0, 6, '#4f9dff'); B.balloon(6.3, 0, 6.4, '#3fcf86');
+  B.tree(-6.6, 0, 5.6, 0.9); B.tree(6.8, 0, -6.2, 1.0, 'pine'); B.bush(-2.4, 0, -6.4, 0.9); B.lamp(-7.2, 0, -1.5);
+  // the way on: a trampoline at the front edge launches you up to the fair island
+  B.sign(-3.4, 0, 5.0, PI + 0.3, 'sBounce');
+  B.trampoline(0, 0, 5.3, 1.3, 14.5, 'blue');
+  // fair island (4 m up): bowling + cannon
+  B.island(0, 4, 14, 12, 9, { h: 3 });
+  B.checkpoint(0, 4, 13.4, 1, { w: 11, d: 7, flag: [5.2, 10.4] });
+  B.ball(-3.6, 4, 10.6, 0.62, { color: '#2b3140', density: 30, bounce: 0.1 });
+  B.pins(-3.6, 4, 14.6, 0);
+  B.sign(5.0, 4, 13.2, -PI / 2, 'sCannon');
+  B.cannon(2.4, 4, 15.4, [0, 9.8, 44], { time: 1.9 });
+  B.balloon(-5.2, 4, 17.6, '#a67cff'); B.balloon(5.2, 4, 18, '#ff8ac2'); B.bush(-5.4, 4, 10.4, 0.8);
+  // finale island: spinning ride + one last big bounce up to the exit
+  B.island(0, 9, 44, 14, 12, { h: 3 });
+  B.checkpoint(0, 9, 42.4, 2, { w: 12, d: 7, flag: [-6, 39.2] });
+  B.carousel(-4.2, 9, 46, 2.0, -0.9);
+  B.trampoline(2.6, 9, 47.6, 1.3, 14.5, 'orange');
+  B.sign(5.6, 9, 45.4, -PI / 2 - 0.4, 'sBounce');
+  B.island(2.6, 13.4, 54.6, 8, 6, { h: 2.2 });
+  B.exit(2.6, 13.4, 55.4);
+  B.ball(4.8, 9, 40.4, 0.45, { color: '#3fcf86', bounce: 0.8, density: 8 }); B.ball(-1.2, 9, 39.8, 0.55, { color: '#ff5f57', stripe: true, bounce: 0.7, density: 7 });
+  B.tree(-6, 9, 49.5, 0.9, 'pine'); B.lamp(6.2, 9, 40);
+  // scenery
+  B.decoIsland(-24, 2, 10, 10, 9); B.decoIsland(26, 6, 30, 11, 10); B.decoIsland(-20, 12, 50, 9, 9); B.decoIsland(18, -6, -12, 10, 8);
+  B.scenery(0, 25, 60, 22);
+}

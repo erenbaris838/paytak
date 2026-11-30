@@ -1,14 +1,14 @@
-import { THREE, Gfx, HATS } from './gfx.js';
+import { THREE, Gfx, HATS, FEET } from './gfx.js';
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
-import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice } from './input.js';
+import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge } from './input.js';
 import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop } from './audio.js';
 import { NET, genCode } from './net.js';
 
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -20,7 +20,8 @@ if (QS.get('quality')) settings.quality = QS.get('quality');
 const saveSettings = () => store.set('settings', settings), saveProfile = () => store.set('profile', profile), saveProgress = () => store.set('progress', progress);
 const COLORS = ['#ff8a5b', '#4f9dff', '#ffd04d', '#3fcf86', '#b57bff', '#ff6fae', '#2fd6d0', '#f45b69', '#8bd450', '#f4f1ea'];
 const HAT_ICON = { none: '🙂', beanie: '🧶', cap: '🧢', party: '🎉', crown: '👑', flower: '🌼', bow: '🎀' };
-const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)'];
+const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
+const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃' };
 const MAXP = 4;
 
 /* ---------------- i18n ---------------- */
@@ -77,6 +78,7 @@ function makeWorld(def, client) {
   gfx.clearLevel(); gfx.setTheme(def.theme);
   const w = new World(gfx, { client, text: signText, onEvent: e => onWorldEvent(e) });
   def.build(w);
+  w.grass(QS.has('nograss') ? 0 : { high: 30, medium: 14, low: 0 }[gfx.quality] ?? 14);
   if (!QS.has('nobatch')) w.batchStatic();
   App.world = w; App.acc = 0; App.netEv = []; App.stepN = 0;
   return w;
@@ -101,13 +103,13 @@ function startLevel(n) {
   const many = App.roster.length > 1;
   for (const r of App.roster) w.addPlayer(r.slot, { id: r.id, name: r.name, color: r.color, hat: r.hat, showName: many });
   setupLocals();
-  App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music); qT = 0; qSamples = [];
+  App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
   if (App.mode === 'host') { broadcast({ t: 'lv', n, roster: rosterPublic() }); App.forceFull = true; }
   progress.last = n; saveProgress();
   if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock();
 }
 function clientStartLevel(n, roster) {
-  App.level = n; App.done = false; $('#done').hidden = true;
+  App.level = n; App.done = false; $('#done').hidden = true; $('#awards').hidden = true; App.guide = { cp: 0, t: 0, on: false };
   App.roster = roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote' }));
   const def = LEVELS[n], w = makeWorld(def, true);
   for (const r of App.roster) w.addView({ id: r.id, name: r.name, color: r.color, hat: r.hat, showName: true });
@@ -125,11 +127,11 @@ function setupLocals() {
   $('#chip').hidden = false; $('#bCode').hidden = App.mode !== 'host'; $('#bCode').textContent = t('invite', { code: App.code });
 }
 function showTitle(n) {
-  const el = $('#title'); el.innerHTML = `<small>${esc(t('level', { n: n + 1 }))}</small>${esc(t('lv_' + LEVELS[n].id))}`; el.classList.add('show');
+  const el = $('#title'); el.innerHTML = `<small>${esc(LEVELS[n].free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + LEVELS[n].id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
 }
-function levelDone() {
-  if (App.done || App.shot) return; App.done = true; App.doneT = 6;
+function levelDone(awards) {
+  if (App.done || App.shot) return; App.done = true; App.doneT = awards && awards.length ? 9 : 6;
   const w = App.world; sfx('finish');
   for (const v of w.views.values()) gfx.fx.confetti(v.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 50);
   const tm = App.levelTime;
@@ -139,9 +141,17 @@ function levelDone() {
     saveProgress();
   }
   const el = $('#done'); el.innerHTML = `${esc(App.level === LEVELS.length - 1 ? t('finale') : t('done'))}<small>${esc(t('time', { t: fmtTime(tm) }))}</small>`; el.hidden = false;
+  el.style.top = awards && awards.length ? '32%' : ''; showAwards(awards);
+}
+function showAwards(list) {
+  const box = $('#awards'); if (!list || !list.length) { box.hidden = true; return; }
+  const who = slot => App.roster.find(r => r.slot === slot) || null;
+  box.innerHTML = list.slice(0, 3).map(([slot, id, v], i) => { const r = who(slot); const name = r ? r.name : t('player', { n: slot + 1 });
+    return `<div class="aw" style="animation-delay:${0.5 + i * 0.35}s"><span class="ic">${AW_ICON[id] || '🏅'}</span><span class="dot" style="background:${r ? r.color : '#ccc'}"></span><div>${esc(t('aw_' + id))}<small>${esc(name)} · ${esc(t('awv_' + id, { n: v }))}</small></div></div>`; }).join('');
+  box.hidden = false;
 }
 function afterDone() {
-  $('#done').hidden = true;
+  $('#done').hidden = true; $('#awards').hidden = true; $('#done').style.top = '';
   if (App.level >= LEVELS.length - 1) { finaleScreen(); return; }
   if (App.mode === 'client') return;
   startLevel(App.level + 1);
@@ -157,20 +167,36 @@ function playEvent(e) {
   const w = App.world; if (!w) return;
   const p = { x: e.x, y: e.y, z: e.z };
   const quiet = App.mode === 'menu';
-  if (!quiet || ['jump', 'land', 'grab', 'bonk'].includes(e.type)) sfx(e.type, p, e.s || 0, e.k ?? 1);
-  const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z);
+  if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(e.type, p, e.s || 0, typeof e.k === 'number' ? e.k : 1);
+  const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
-    case 'jump': fx.puff(v3.clone().setY(e.y - 0.65), 5, '#ffffff', 1.0, 0.1); break;
-    case 'land': fx.puff(v3.clone().setY(e.y - 0.65), 8, '#ffffff', 1.8, 0.13); break;
-    case 'bonk': fx.puff(v3.clone().setY(e.y - 0.65), 14, '#ffffff', 2.6, 0.16); break;
+    case 'jump': fx.puff(v3.clone().setY(e.y - 0.65), 4, '#ffffff', 1.0, 0.09); fx.dust(v3.clone().setY(e.y - 0.66), 3, dustCol(), 0.8, 0.09); break;
+    case 'land': fx.puff(v3.clone().setY(e.y - 0.65), 6, '#ffffff', 1.8, 0.12); fx.dust(v3.clone().setY(e.y - 0.66), 6, dustCol(), 1.6, 0.13); if ((e.k ?? 0) > 0.6) fx.bits(v3.clone().setY(e.y - 0.66), 8, grassCols()); break;
+    case 'bonk': fx.puff(v3.clone().setY(e.y - 0.65), 12, '#ffffff', 2.6, 0.16); fx.dust(v3.clone().setY(e.y - 0.66), 10, dustCol(), 2.4, 0.16); fx.bits(v3.clone().setY(e.y - 0.66), 14, grassCols()); fx.stars(v3.clone().setY(e.y + 0.9), 6); shake(e.s, 0.5); break;
+    case 'flop': fx.dust(v3.clone().setY(e.y - 0.5), 6, dustCol(), 1.4, 0.12); if (e.k) say(view, pick('flopTxt', 4)); shake(e.s, 0.18); break;
+    case 'getup': fx.puff(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1, 0.1); break;
+    case 'shout': say(view, t('shout' + ((e.k | 0) % 8))); break;
+    case 'emote': say(view, ['', '👋', '🎶', '😂'][e.k | 0] || '', 1.2); if (e.k === 2) fx.sparkle(v3, 10, '#ffd6f0'); break;
+    case 'scream': say(view, 'AAAAA!', 1.3); break;
+    case 'whee': say(view, pick('wheeTxt', 3), 1.4); break;
+    case 'hug': if (!quiet) say(view, pick('hugTxt', 3), 1.2); fx.sparkle(v3, 6, '#ffb3d1'); break;
+    case 'boing': fx.dust(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1.2, 0.1); break;
+    case 'cannon': fx.puff(v3, 26, '#d8d2c8', 4, 0.3); fx.confetti(v3, 25); shakeAll(0.35); break;
     case 'poof': fx.puff(v3, 12, '#ffffff', 2, 0.2); break;
     case 'checkpoint': fx.sparkle(v3, 24, '#fff2a8'); if (!quiet && !App.shot) toast(t('checkpoint'), 1600); break;
     case 'press': fx.sparkle(v3, 8, '#9cffc8'); break;
     case 'launch': fx.puff(v3, 16, '#e8d9b0', 3, 0.2); break;
     case 'lit': fx.confetti(v3, 120); break;
-    case 'finish': if (!quiet) levelDone(); break;
+    case 'finish': if (!quiet) levelDone(Array.isArray(e.k) ? e.k : null); break;
   }
 }
+function viewOfSlot(slot) { const w = App.world; if (!w || slot == null) return null; const r = App.roster.find(x => x.slot === slot); if (r) return w.views.get(r.id) || null; const p = w.players.find(q => q.slot === slot); return p ? w.views.get(p.id) : null; }
+function say(view, text, dur) { if (view && text && !App.shot) view.say(text, dur); }
+function pick(key, n) { return t(key + Math.floor(Math.random() * n)); }
+function dustCol() { const th = gfx.themeName; return th === 'dusk' ? '#b7a9c9' : th === 'sunset' ? '#e2b99a' : '#d9c8a8'; }
+function grassCols() { const T = gfx.theme; return [T.grass, T.grass2, '#9bd46e']; }
+function shake(slot, k) { const r = App.roster.find(x => x.slot === slot); const L = r && App.locals.find(l => l.id === r.id); if (L) L.shake = Math.max(L.shake || 0, k); }
+function shakeAll(k) { for (const L of App.locals) L.shake = Math.max(L.shake || 0, k); }
 
 /* ---------------- main loop ---------------- */
 function frame(now) {
@@ -209,7 +235,7 @@ function tick(now, dt, render) {
       clientSendInput(dt);
     } else if (render) w.render(1, dt);
     if (App.done) { App.doneT -= dt; if (App.doneT <= 0) { App.done = false; afterDone(); } }
-    if (render) { updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000); }
+    if (render) { updateFeet(w); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000); }
   }
   endFrame();
   if (render) fpsTick(dt);
@@ -230,18 +256,18 @@ function autoQuality(fps) {
 function readMerged(dev, dt) {
   if (dev !== 'any') return readDevice(dev, dt, settings);
   const a = readDevice('km', dt, settings);
-  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; break; }
+  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; break; }
   return a;
 }
 function gatherInput(dt) {
   const w = App.world; if (!w) return;
   const active = App.screen === 'game';
   for (const L of App.locals) {
-    const o = active ? readMerged(L.dev, dt) : { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0 };
+    const o = active ? readMerged(L.dev, dt) : { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0, flop: false, shout: false, emote: 0 };
     L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
     const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw);
     let mx = fx * o.my + rx * o.mx, mz = fz * o.my + rz * o.mx; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    L.input = { mx, mz, yaw: L.yaw, pitch: L.pitch, jump: o.jump, gl: o.gl, gr: o.gr };
+    L.input = { mx, mz, yaw: L.yaw, pitch: L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0 };
   }
 }
 function applyInputs() {
@@ -274,7 +300,12 @@ function updateCameras(dt) {
   for (const L of App.locals) {
     const v = w.views.get(L.id); if (!v) continue;
     const p = v.root.position; fsum.add(p); fcount++;
-    _t.set(p.x, p.y + 0.85, p.z);
+    // smoothed follow target: soaks up the wobble, flop tumbling and landing bumps
+    if (!L.tgt) L.tgt = p.clone(); const fl = v.flopBlend > 0;
+    const kx = Math.min(1, dt * (fl ? 7 : 16)), ky = Math.min(1, dt * (fl ? 4 : 9));
+    L.tgt.x += (p.x - L.tgt.x) * kx; L.tgt.z += (p.z - L.tgt.z) * kx; L.tgt.y += (p.y - L.tgt.y) * ky;
+    if (L.tgt.distanceToSquared(p) > 36) L.tgt.copy(p);
+    _t.set(L.tgt.x, L.tgt.y + 0.85, L.tgt.z);
     _d.set(Math.sin(L.yaw) * Math.cos(L.pitch), Math.sin(L.pitch), Math.cos(L.yaw) * Math.cos(L.pitch));
     // camera collision with static world
     let dist = L.dist;
@@ -283,10 +314,41 @@ function updateCameras(dt) {
     if (hit) dist = Math.max(0.6, Math.min(dist, (hit.timeOfImpact ?? hit.toi) - 0.3));
     L.cd += (dist - L.cd) * Math.min(1, dt * (dist < L.cd ? 18 : 3));
     L.cam.position.set(_t.x - _d.x * L.cd, _t.y - _d.y * L.cd, _t.z - _d.z * L.cd);
-    L.cam.lookAt(_t); L.cam.fov = settings.fov;
+    L.cam.lookAt(_t);
+    // speed kick + shake
+    const pl = w.players.find(q => q.id === L.id), sp = pl ? pl.vel.length() : (w.ghosts.get(L.id)?.state?.vel?.length() || 0);
+    L.fovK = (L.fovK || 0) + (Math.min(14, Math.max(0, sp - 8) * 1.4) - (L.fovK || 0)) * Math.min(1, dt * 3);
+    L.cam.fov = settings.fov + L.fovK;
+    if (L.shake > 0) { const k = L.shake * L.shake * 0.35, tt = performance.now() / 1000; L.cam.rotateX(Math.sin(tt * 61) * k * 0.08); L.cam.rotateY(Math.cos(tt * 53) * k * 0.08); L.cam.position.y += Math.sin(tt * 71) * k * 0.15; L.shake = Math.max(0, L.shake - dt * 1.6); }
   }
+  gfx.flash = 0;
   if (fcount) { fsum.divideScalar(fcount); gfx.focusShadow(fsum, many ? 34 : 24); }
+  updateGuide(dt);
   const L0 = App.locals[0]; setListener(L0.cam.position, L0.yaw);
+}
+function updateFeet(w) {
+  let i = 0;
+  for (const v of w.views.values()) { if (i >= 4) break; const p = v.root.position; FEET.value[i].set(p.x, p.y - 0.62, p.z, v.root.visible === false ? 0 : 1); i++; }
+  for (; i < 4; i++) FEET.value[i].set(0, -999, 0, 0);
+}
+// "lost?" helper: after a while without reaching a new checkpoint, show the way to the next goal
+const _g = new THREE.Vector3();
+function keyEdgeH() { const k = keyEdge('KeyH') || App.guideToggle; App.guideToggle = false; return k; }
+function updateGuide(dt) {
+  const w = App.world, G = App.guide, el = $('#guide');
+  if (!w || !G || App.mode === 'menu' || App.screen !== 'game' || App.done || w.finished) { if (el) el.hidden = true; if (App.arrow) App.arrow.visible = false; return; }
+  if (w.cp !== G.cp) { G.cp = w.cp; G.t = 0; G.on = false; }
+  G.t += dt; if (G.t > 75 && !G.on) { G.on = true; toast(t('lost'), 3200); }
+  if (keyEdgeH()) G.on = !G.on;
+  const goal = w.nextGoal(); const L = App.locals[0]; const v = L && w.views.get(L.id);
+  if (!G.on || !goal || !v) { el.hidden = true; if (App.arrow) App.arrow.visible = false; return; }
+  if (!App.arrow) { const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color: '#ffd04d', emissive: '#ff9f1a', emissiveIntensity: 0.8, roughness: 0.4 });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), m); shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.1; g.add(shaft);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.35, 14), m); head.rotation.x = Math.PI / 2; head.position.z = 0.35; g.add(head); App.arrow = g; }
+  if (App.arrow.parent !== gfx.scene) gfx.scene.add(App.arrow);
+  const p = v.root.position; App.arrow.visible = true; App.arrow.position.set(p.x, p.y + 1.25 + Math.sin(performance.now() / 300) * 0.06, p.z);
+  _g.set(goal.x, goal.y + 1, goal.z); App.arrow.lookAt(_g);
+  const d = Math.round(Math.hypot(goal.x - p.x, goal.z - p.z)); el.textContent = '➜ ' + t('guide', { m: d }); el.hidden = false;
 }
 function views() {
   if (App.mode === 'menu' || !App.locals.length) return [{ camera: gfx.camera, x: 0, y: 0, w: 1, h: 1 }];
@@ -306,6 +368,7 @@ function botThink(p, dt) {
   const go = !ai.idle && d > 0.6;
   p.input.mx = go ? dx / d * 0.6 : 0; p.input.mz = go ? dz / d * 0.6 : 0;
   p.input.jump = Math.random() < dt * 0.35; p.input.gl = p.input.gr = ai.grab > 0; p.input.pitch = ai.grab > 0 ? 0.6 : -0.3;
+  p.input.emote = ai.idle && Math.random() < dt * 0.25 ? 1 + Math.floor(Math.random() * 3) : (p.emote ? p.input.emote : 0); p.input.flop = Math.random() < dt * 0.04;
   if (go) p.input.yaw = Math.atan2(dx, dz);
   if (Math.hypot(pp.x, pp.z) > 6.2) { p.input.mx = -pp.x / 6; p.input.mz = -pp.z / 6; }
 }
@@ -361,7 +424,7 @@ function hostMsg(conn, m) {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
     const f = v => (typeof v === 'number' && isFinite(v) ? v : 0);
     let mx = f(m.mx), mz = f(m.mz); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr };
+    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)) };
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
   }
@@ -398,8 +461,8 @@ function clientMsg(m) {
 function clientSendInput(dt) {
   const L = App.locals[0]; if (!L || !L.input || !App.hostConn) return;
   App.sendT -= dt; const i = L.input;
-  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0 };
-  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
+  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0 };
+  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
   if (App.sendT <= 0 || key !== App.lastSent) { App.hostConn.send(msg); App.lastSent = key; App.sendT = 0.1; }
 }
 function leaveNet() {
@@ -446,8 +509,8 @@ function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
   panel(`<h2>${esc(t('levels'))}</h2><div class="levels">${LEVELS.map((L, i) => {
-    const best = progress.best[L.id]; const lock = i >= unlocked;
-    return `<button class="lv${lock ? ' locked' : ''}" data-i="${i}" style="background:${LV_COLORS[i]}"><b>${i + 1}</b>${esc(t('lv_' + L.id))}<small>${best ? esc(t('best', { t: fmtTime(best) })) : '&nbsp;'}</small></button>`;
+    const best = progress.best[L.id]; const lock = i >= unlocked && !L.free;
+    return `<button class="lv${lock ? ' locked' : ''}" data-i="${i}" style="background:${LV_COLORS[i % LV_COLORS.length]}">${L.free ? `<span class="new">${esc(t('newTag'))}</span>` : ''}<b>${L.free ? '★' : i + 1}</b>${esc(t('lv_' + L.id))}<small>${best ? esc(t('best', { t: fmtTime(best) })) : '&nbsp;'}</small></button>`;
   }).join('')}</div>${btn('bBack', esc(t('back')))}`, { wide: true });
   on('.lv', (e, el) => {
     const n = +el.dataset.i;
@@ -539,7 +602,9 @@ function howScreen(back) {
   panel(`<h2>❔ ${esc(t('how'))}</h2><div class="keys">
     <kbd>W A S D</kbd><span>${esc(t('h_move'))}</span><kbd>🖱️</kbd><span>${esc(t('h_look'))}</span><kbd>Space</kbd><span>${esc(t('h_jump'))}</span>
     <kbd>🖱️ L · Q</kbd><span>${esc(t('h_grabL'))}</span><kbd>🖱️ R · E</kbd><span>${esc(t('h_grabR'))}</span><kbd>🖱️ ⇕</kbd><span>${esc(t('h_zoom'))}</span><kbd>Esc</kbd><span>${esc(t('h_pause'))}</span>
+    <kbd>F</kbd><span>${esc(t('h_flop'))}</span><kbd>T</kbd><span>${esc(t('h_shout'))}</span><kbd>1 · 2 · 3</kbd><span>${esc(t('h_emote'))}</span><kbd>H</kbd><span>${esc(t('h_guide'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
+    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span>
   </div><p class="small" style="text-align:left">🧗 ${esc(t('h_climb'))}<br>💡 ${esc(t('h_tip'))}</p>${btn('bBack', esc(t('back')), 'primary')}`);
   on('#bBack', () => back());
 }
@@ -591,7 +656,7 @@ function menuNav(dt) {
   const edges = padAnyEdge();
   for (const [pi, b] of edges) {
     audioInit();
-    if (App.screen === 'game') { if (b === 9) openPause(); continue; }
+    if (App.screen === 'game') { if (b === 9) openPause(); if (b === 8) App.guideToggle = true; continue; }
     if (App.screen === 'llobby') {
       if (b === 0 && !App.roster.some(r => r.dev === 'gp' + pi)) { localJoinPad(pi); continue; }
       if (b === 1 && App.roster.some(r => r.dev === 'gp' + pi)) { App.roster = App.roster.filter(r => r.dev !== 'gp' + pi); localLobby(true); continue; }
@@ -662,8 +727,18 @@ function shot(name) {
       const bar = w.sync.filter(o => o.body.isDynamic() && o.body.mass() > 15 && o.body.mass() < 30); bar[0].body.setTranslation({ x: -3.6, y: 1.0, z: 24.6 }, true);
       hold(ps, 200, w); ps[0].input.yaw = ps[0].facing = 0.6; ps[1].input.yaw = ps[1].facing = -0.6; face(ps[2], 0, 33); face(ps[3], 0, 33); ps[0].cheer = 5; ps[1].cheer = 5; hold(ps, 15, w);
       App.camOverride = { p: [0.5, 4.8, 13.2], t: [0, 2.0, 29], fov: 58, span: 26 };
+    } else if (name === 'park') {
+      const { w, ps } = shotSetup(4, BOTS);
+      ps[0].teleport(-4.6, 1.6, -2.6); ps[1].teleport(-1.6, 0.9, -0.2); ps[2].teleport(1.2, 0.9, -1.0); ps[3].teleport(0.0, 0.9, 1.4);
+      hold(ps, 30, w); [1, 2, 3].forEach(i => face(ps[i], 1.5, -9));
+      ps[1].input.emote = 2; ps[2].input.emote = 3; hold(ps, 3, w); ps[1].input.emote = 0; ps[2].input.emote = 0;
+      let k = 0; while (k++ < 240) { w.step(); const v = ps[0].vel.y; if (ps[0].cur.p.y > 3.2 && v < 1 && v > -1.5) break; }
+      ps[3].startFlop(3); hold(ps, 24, w);
+      const v0 = w.views.get(ps[0].id); if (v0) v0.say(t('wheeTxt0'), 5); const v2 = w.views.get(ps[2].id); if (v2) v2.say('😂', 5);
+      App.camOverride = { p: [2.6, 3.0, -9.8], t: [-1.2, 1.9, 0.2], fov: 56, span: 22 };
     } else return false;
     $('#toast').hidden = true; $('#done').hidden = true;
+    for (const p of App.world.players) { const v = App.world.views.get(p.id); if (v) v.yaw = p.flop > 0 ? p.flopYaw : p.facing; }
     for (let i = 0; i < 3; i++) window.__pk.renderNow(1 / 60);
     return true;
   } catch (e) { console.error('shot failed', name, e); return false; }

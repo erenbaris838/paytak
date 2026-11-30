@@ -51,6 +51,26 @@ function voice(t, pitch, dest, vowel = 0) {
   g.connect(dest); o.start(t); o.stop(t + 0.16);
 }
 const VOICE = [300, 380, 250, 440];
+// gibberish voice: formant-filtered syllables (a, e, i, o, u, ae, aw)
+const VOW = [[730, 1090], [530, 1840], [290, 2250], [570, 840], [320, 880], [660, 1720], [450, 1030]];
+function syl(t, f0, f1, dur, vowel, dest, vol = 0.5, cons = true, vib = 0.025) {
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(60, f1), t + dur);
+  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 5.5 + Math.random() * 2.5; lg.gain.value = f0 * vib; lfo.connect(lg); lg.connect(o.frequency);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.025, dur * 0.25)); g.gain.setValueAtTime(vol, t + dur * 0.72); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const [F1, F2] = VOW[vowel % VOW.length];
+  for (const [f, q, gn] of [[F1, 5, 1.4], [F2, 8, 0.9], [2700, 9, 0.3]]) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const gg = ctx.createGain(); gg.gain.value = gn; o.connect(bp); bp.connect(gg); gg.connect(g); }
+  g.connect(dest); o.start(t); o.stop(t + dur + 0.03); lfo.start(t); lfo.stop(t + dur + 0.03);
+  if (cons) noise(Math.max(ctx.currentTime, t - 0.004), 0.03, vol * 0.5, dest, 'bandpass', 2200 + Math.random() * 3000, 0, 2);
+}
+function babble(t, pitch, n, dest, o = {}) {
+  let tt = t;
+  for (let i = 0; i < n; i++) {
+    const d = (o.dur || 0.11) * (0.75 + Math.random() * 0.5), p = pitch * (o.rise ? 1 + i * 0.09 : o.fall ? 1 - i * 0.06 : 0.9 + Math.random() * 0.28);
+    syl(tt, p, p * (o.end && i === n - 1 ? o.end : 0.92 + Math.random() * 0.2), d, o.vowel ?? Math.floor(Math.random() * 7), dest, o.vol || 0.5, o.cons ?? Math.random() < 0.75);
+    tt += d + (o.gap ?? 0.025);
+  }
+  return tt;
+}
 export function sfx(type, pos, slot = 0, k = 1) {
   if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime;
@@ -74,6 +94,20 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'click': { const d = out(null, 0.5); osc('sine', 900, 700, t, 0.04, 0.2, d); break; }
     case 'join': { const d = out(null, 0.6); marimba(t, 784, 0.25, d); marimba(t + 0.09, 1175, 0.25, d); break; }
     case 'step': { const d = out(pos, 0.12); noise(t, 0.05, 0.3, d, 'lowpass', 700, 200); break; }
+    case 'flop': { const d = out(pos, 0.9), p = VOICE[slot % 4]; noise(t, 0.22, 0.6, d, 'lowpass', 700, 140); osc('sine', 170, 55, t, 0.22, 0.5, d); syl(t + 0.03, p * 0.85, p * 0.55, 0.24, 3, d, 0.55, false); break; }
+    case 'scream': { const d = out(pos, 1), p = VOICE[slot % 4]; syl(t, p * 1.7, p * 0.95, 1.25, 0, d, 0.5, false, 0.045); syl(t + 0.02, p * 1.72 * 1.5, p * 1.4, 1.1, 0, d, 0.12, false, 0.05); break; }
+    case 'whee': { const d = out(pos, 1), p = VOICE[slot % 4]; syl(t, p * 1.05, p * 2.2, 0.7, 2, d, 0.5, true, 0.03); break; }
+    case 'shout': { const d = out(pos, 1), p = VOICE[slot % 4]; babble(t, p * 1.18, 2 + (k % 3), d, { vol: 0.6, dur: 0.13, end: 1.25 }); break; }
+    case 'hug': { const d = out(pos, 0.8), p = VOICE[slot % 4]; syl(t, p * 1.35, p * 1.95, 0.2, 4, d, 0.5, false); break; }
+    case 'getup': { const d = out(pos, 0.5), p = VOICE[slot % 4]; syl(t, p, p * 1.25, 0.11, 5, d, 0.4); break; }
+    case 'emote': { const d = out(pos, 0.9), p = VOICE[slot % 4];
+      if (k === 1) babble(t, p * 1.1, 2, d, { rise: true, vol: 0.5, dur: 0.15, vowel: 1 });
+      else if (k === 2) { [0, 4, 7, 12, 7, 4].forEach((n, i) => { marimba(t + i * 0.12, 523 * Math.pow(2, n / 12), 0.16, d); }); babble(t + 0.05, p * 1.2, 3, d, { vol: 0.35, dur: 0.12, gap: 0.12, vowel: 0 }); }
+      else babble(t, p * 1.3, 5, d, { fall: true, vol: 0.5, dur: 0.085, gap: 0.045, vowel: 0 });
+      break; }
+    case 'boing': { const d = out(pos, 0.5 + 0.4 * Math.min(1, k)); osc('triangle', 140, 520, t, 0.28, 0.45, d); osc('sine', 290, 1100, t + 0.02, 0.22, 0.18, d, 'lin'); noise(t, 0.05, 0.25, d, 'bandpass', 900, 0, 3); break; }
+    case 'cannon': { const d = out(pos, 1); noise(t, 0.9, 0.9, d, 'lowpass', 500, 60); osc('sine', 80, 28, t, 0.6, 0.9, d); noise(t, 0.12, 0.5, d, 'highpass', 2500); break; }
+    case 'splash': { const d = out(pos, 0.5); noise(t, 0.3, 0.4, d, 'bandpass', 1400, 400, 1.5); break; }
   }
 }
 function marimba(t, f, vol, dest) { osc('sine', f, 0, t, 0.5, vol, dest); osc('sine', f * 3.98, 0, t, 0.08, vol * 0.25, dest); if (verb) { const g = ctx.createGain(); g.gain.value = 0.4; dest.connect && 0; osc('sine', f, 0, t, 0.5, vol * 0.4, verb); } }

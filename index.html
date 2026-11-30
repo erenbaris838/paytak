@@ -90,6 +90,16 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 #tJump{right:max(24px,env(safe-area-inset-right));bottom:max(30px,env(safe-area-inset-bottom))}
 #tGL{right:calc(max(24px,env(safe-area-inset-right)) + 170px);bottom:max(40px,env(safe-area-inset-bottom))}
 #tGR{right:calc(max(24px,env(safe-area-inset-right)) + 88px);bottom:max(110px,env(safe-area-inset-bottom))}
+#tFlop,#tShout{width:54px;height:54px;font-size:24px}
+#tFlop{right:max(30px,env(safe-area-inset-right));bottom:max(130px,env(safe-area-inset-bottom))}
+#tShout{right:max(30px,env(safe-area-inset-right));bottom:max(200px,env(safe-area-inset-bottom))}
+#awards{position:fixed;left:50%;top:62%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:6;pointer-events:none;width:min(92vw,520px)}
+#awards .aw{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.94);border-radius:18px;padding:10px 14px;box-shadow:0 6px 22px rgba(20,40,70,.25);font-weight:800;color:#26324a;animation:awIn .45s cubic-bezier(.2,1.6,.4,1) both}
+#awards .aw .ic{font-size:28px}#awards .aw .dot{width:14px;height:14px;border-radius:50%;flex:none}
+#awards .aw small{display:block;font-weight:700;opacity:.7;font-size:13px}
+@keyframes awIn{from{transform:scale(.6) translateY(20px);opacity:0}to{transform:none;opacity:1}}
+#guide{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(255,255,255,.9);border-radius:16px;padding:8px 14px;font-weight:800;color:#26324a;z-index:5;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.15)}
+.lv .new{position:absolute;right:10px;top:10px;background:#fff;color:#ff5f57;border-radius:10px;padding:2px 8px;font-size:12px}
 #tPause{position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:auto;height:auto;border-radius:12px;padding:6px 12px;font-size:18px}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;background:linear-gradient(#8fd0f6,#cdeefd);z-index:30;color:#2a4466;font-weight:900;font-size:22px;transition:opacity .4s}
 #loading .bean{width:64px;height:80px;border-radius:32px 32px 28px 28px;background:#ff8a65;box-shadow:inset -8px -10px 0 rgba(0,0,0,.12);animation:hop .7s ease-in-out infinite alternate;position:relative}
@@ -111,10 +121,12 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 </div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div>
+  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div>
   <div class="tb" id="tPause">☰</div>
 </div>
 <div id="done" hidden></div>
+<div id="awards" hidden></div>
+<div id="guide" hidden></div>
 <div id="ui"></div>
 <div id="toast" hidden></div>
 <script src="lang.js"></script>
