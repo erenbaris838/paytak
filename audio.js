@@ -108,6 +108,17 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'boing': { const d = out(pos, 0.5 + 0.4 * Math.min(1, k)); osc('triangle', 140, 520, t, 0.28, 0.45, d); osc('sine', 290, 1100, t + 0.02, 0.22, 0.18, d, 'lin'); noise(t, 0.05, 0.25, d, 'bandpass', 900, 0, 3); break; }
     case 'cannon': { const d = out(pos, 1); noise(t, 0.9, 0.9, d, 'lowpass', 500, 60); osc('sine', 80, 28, t, 0.6, 0.9, d); noise(t, 0.12, 0.5, d, 'highpass', 2500); break; }
     case 'splash': { const d = out(pos, 0.5); noise(t, 0.3, 0.4, d, 'bandpass', 1400, 400, 1.5); break; }
+    case 'narr': { const d = out(null, 0.8); babble(t, 175, Math.max(2, Math.min(9, k | 0)), d, { vol: 0.32, dur: 0.1, gap: 0.035 }); break; }
+    case 'villain': { const d = out(null, 0.9); babble(t, 92, Math.max(3, Math.min(9, k | 0)), d, { vol: 0.5, dur: 0.14, gap: 0.03, fall: true }); noise(t, 0.6, 0.2, d, 'lowpass', 300, 80); break; }
+    case 'warn': { const d = out(pos, 0.7); osc('sine', 600, 1400, t, 0.9, 0.12, d); osc('triangle', 900, 2100, t + 0.45, 0.5, 0.06, d); break; }
+    case 'zap': { const d = out(pos, 1); noise(t, 0.18, 1.0, d, 'highpass', 1500); noise(t + 0.02, 1.6, 0.8, d, 'lowpass', 900, 60); osc('sawtooth', 70, 30, t, 1.0, 0.25, d); break; }
+    case 'thunder': { const d = out(null, 0.7); noise(t, 2.4, 0.5, d, 'lowpass', 260, 50, 0.7); break; }
+    case 'crumble': { const d = out(pos, 0.8); noise(t, 0.5, 0.6, d, 'lowpass', 1200, 200); for (let i = 0; i < 4; i++) noise(t + 0.05 + i * 0.07, 0.05, 0.3, d, 'bandpass', 1800 + Math.random() * 900, 0, 3); break; }
+    case 'rumble': { const d = out(pos, 1); noise(t, 2.2, 0.8, d, 'lowpass', 180, 90, 0.8); osc('sine', 48, 38, t, 2.0, 0.35, d); break; }
+    case 'zip': { const d = out(pos, 0.7); noise(t, 1.4, 0.35, d, 'bandpass', 900, 2600, 6); osc('sawtooth', 220, 440, t, 1.4, 0.03, d); break; }
+    case 'wind': { const d = out(pos, 1); noise(t, 2.6, 0.7, d, 'bandpass', 300, 1400, 0.8); noise(t + 0.2, 2.2, 0.4, d, 'highpass', 2000); break; }
+    case 'chat': { const d = out(null, 0.5); osc('sine', 880, 1320, t, 0.08, 0.2, d); break; }
+    case 'save': { const d = out(null, 0.5); marimba(t, 1047, 0.18, d); marimba(t + 0.07, 1568, 0.16, d); break; }
   }
 }
 function marimba(t, f, vol, dest) { osc('sine', f, 0, t, 0.5, vol, dest); osc('sine', f * 3.98, 0, t, 0.08, vol * 0.25, dest); if (verb) { const g = ctx.createGain(); g.gain.value = 0.4; dest.connect && 0; osc('sine', f, 0, t, 0.5, vol * 0.4, verb); } }
@@ -118,7 +129,9 @@ const SONGS = [
   { bpm: 112, root: 55, prog: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], scale: [0, 2, 4, 5, 7, 9], lead: 'pluck', bass: 1 },
   { bpm: 96, root: 62, prog: [[0, 3, 7], [5, 9, 12], [3, 7, 10], [5, 9, 12]], scale: [0, 2, 3, 5, 7, 9, 10], lead: 'marimba', bass: 1 },
   { bpm: 84, root: 57, prog: [[0, 3, 7], [8, 12, 15], [5, 8, 12], [7, 11, 14]], scale: [0, 2, 3, 7, 8], lead: 'bell', bass: 0.7 },
-  { bpm: 92, root: 65, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'marimba', bass: 0.8 }
+  { bpm: 92, root: 65, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'marimba', bass: 0.8 },
+  { bpm: 132, root: 50, prog: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], scale: [0, 2, 3, 5, 7, 8, 10], lead: 'pluck', bass: 1.3 },
+  { bpm: 70, root: 60, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'bell', bass: 0.5 }
 ];
 let mus = null;
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);

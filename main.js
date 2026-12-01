@@ -1,27 +1,39 @@
-import { THREE, Gfx, HATS, FEET } from './gfx.js';
+import { THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh } from './gfx.js';
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge } from './input.js';
 import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop } from './audio.js';
-import { NET, genCode } from './net.js';
+import { NET, genCode, PROTO } from './net.js';
+import { openFaceEditor } from './custom.js';
+import { Cine, STORY, PROLOGUE, introShots, outroShots, prologueShots, finaleShots, rollCredits } from './story.js';
 
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '1.1.0';
+const VERSION = '2.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const settings = Object.assign({ quality: 'auto', autoQ: 'high', sens: 1, invertY: false, fov: 72, sfx: 0.8, music: 0.5, fps: false }, store.get('settings', {}));
-const profile = Object.assign({ name: '', color: '#ff8a5b', hat: 'none' }, store.get('profile', {}));
-const progress = Object.assign({ unlocked: 1, best: {}, last: 0 }, store.get('progress', {}));
+const profile = Object.assign({ name: '', color: '#ff8a5b', hat: 'none', eyes: 'round', acc: 'none', fit: 'none', shoe: '#2d3445' }, store.get('profile', {}));
+const progress = Object.assign({ unlocked: 1, best: {}, last: 0, cp: null, seen: false, done: false, ver: 1 }, store.get('progress', {}));
+let myFace = store.get('face', null); if (myFace && !FACE_RE.test(myFace)) myFace = null;
 if (QS.get('quality')) settings.quality = QS.get('quality');
 const saveSettings = () => store.set('settings', settings), saveProfile = () => store.set('profile', profile), saveProgress = () => store.set('progress', progress);
+// 2.0 inserted Storm Pass before the lighthouse: shift saved progress past it
+if (progress.ver !== 2) { if (progress.unlocked >= 4) progress.unlocked++; if (progress.last >= 3) progress.last++; progress.ver = 2; saveProgress(); }
+const myLook = () => normLook({ c: profile.color, hat: profile.hat, eyes: profile.eyes, acc: profile.acc, fit: profile.fit, shoe: profile.shoe });
+const lookPublic = l => { const n = normLook(l); delete n.face; return n; };
 const COLORS = ['#ff8a5b', '#4f9dff', '#ffd04d', '#3fcf86', '#b57bff', '#ff6fae', '#2fd6d0', '#f45b69', '#8bd450', '#f4f1ea'];
-const HAT_ICON = { none: '🙂', beanie: '🧶', cap: '🧢', party: '🎉', crown: '👑', flower: '🌼', bow: '🎀' };
-const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃' };
+const HAT_ICON = { none: '🙂', beanie: '🧶', cap: '🧢', party: '🎉', crown: '👑', flower: '🌼', bow: '🎀', viking: '⚔️', cowboy: '🤠', tophat: '🎩', chef: '🧑‍🍳', headphones: '🎧', bunny: '🐰', cat: '🐱', pirate: '🏴‍☠️', halo: '😇' };
+const EYE_ICON = { round: '👀', big: '😳', sleepy: '😪', angry: '😠', happy: '😊' };
+const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '🥸', beard: '🧔', bandaid: '🩹' };
+const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓' };
+const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
+const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈' };
+const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
 /* ---------------- i18n ---------------- */
@@ -40,7 +52,12 @@ const netName = () => (profile.name || '').trim().slice(0, 14);
 const fmtTime = s => { s = Math.max(0, s); const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + String(r).padStart(2, '0'); };
 
 /* ---------------- state ---------------- */
-const App = { screen: 'loading', mode: 'menu', world: null, level: -1, locals: [], roster: [], net: null, conns: new Map(), hostConn: null, code: '', myId: null, remoteIn: {}, levelTime: 0, done: false, doneT: 0, nextId: 1, acc: 0, netEv: [], stepN: 0, forceFull: false, paused: false, sendT: 0, lastSent: '' };
+const App = { screen: 'loading', mode: 'menu', world: null, level: -1, locals: [], roster: [], net: null, conns: new Map(), hostConn: null, code: '', myId: null, remoteIn: {}, levelTime: 0, done: false, doneT: 0, nextId: 1, acc: 0, netEv: [], stepN: 0, forceFull: false, paused: false, sendT: 0, lastSent: '', faces: {}, tfx: [], pub: false, rtt: 0 };
+const me = (dev = 'any') => ({ id: 1, name: myName(), color: profile.color, hat: profile.hat, look: myLook(), slot: 0, kind: 'local', dev });
+const infoOf = (r, many) => ({ id: r.id, name: r.name, color: r.color, hat: r.hat, look: r.look, face: App.faces[r.id] || null, showName: many });
+let cine = null; const env = { gfx: null, t: (k, p) => t(k, p), sfx: (a, b, c, d) => sfx(a, b, c, d), roster: () => App.roster.filter(r => !r.away), faces: () => App.faces, get cine() { return cine; } };
+if (!sessionStorage.getItem('pk-tok')) sessionStorage.setItem('pk-tok', Math.random().toString(36).slice(2, 12));
+const myTok = sessionStorage.getItem('pk-tok');
 let gfx, canvas, last = performance.now(), lastRaf = 0, fpsAcc = 0, fpsN = 0, fpsShow = 0, qT = 0, qSamples = [];
 const ui = $('#ui');
 
@@ -49,11 +66,14 @@ async function boot() {
   canvas = $('#view');
   $('#loadTxt').textContent = t('loading');
   try { gfx = new Gfx(canvas); } catch (e) { $('#loadTxt').textContent = 'WebGL is not available on this device.'; return; }
+  env.gfx = gfx; cine = new Cine(env);
+  $('#cine').addEventListener('pointerdown', () => skipCine());
+  initChat();
   resize(); addEventListener('resize', resize);
   applyQuality();
   await initPhysics();
   initInput(canvas, {
-    onPause: () => { if (App.screen === 'game') openPause(); },
+    onPause: () => { if (App.screen === 'game' && !App.chatting) openPause(); },
     onDevice: () => { if (App.world) App.world.refreshSigns(); },
     inGame: () => App.screen === 'game',
     wantLock: () => App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on
@@ -63,6 +83,7 @@ async function boot() {
   addEventListener('keydown', e => { audioInit(); onKey(e); }, { capture: true });
   $('#bPause').addEventListener('click', () => { audioInit(); sfx('click'); if (App.screen === 'game') openPause(); else if (App.screen === 'pause') resume(); });
   $('#bCode').addEventListener('click', () => copyInvite());
+  $('#tSelfie').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); App.selfieToggle = true; });
   goMenu();
   $('#loading').style.opacity = 0; setTimeout(() => $('#loading').remove(), 450);
   requestAnimationFrame(frame);
@@ -75,6 +96,7 @@ function applyQuality() { const q = settings.quality === 'auto' ? settings.autoQ
 /* ---------------- worlds ---------------- */
 function makeWorld(def, client) {
   if (App.world) App.world.destroy();
+  clearTfx(); $('#big').hidden = true;
   gfx.clearLevel(); gfx.setTheme(def.theme);
   const w = new World(gfx, { client, text: signText, onEvent: e => onWorldEvent(e) });
   def.build(w);
@@ -84,39 +106,93 @@ function makeWorld(def, client) {
   return w;
 }
 function goMenu() {
+  if (cine && cine.active) cine.finish(true);
+  const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; $('#credits').hidden = true; if (App.chatting) closeChat();
   leaveNet(); App.mode = 'menu'; App.level = -1; App.done = false; App.paused = false; $('#done').hidden = true;
   App.roster = []; App.locals = []; showTouch(false); $('#chip').hidden = true; exitLock();
   const w = makeWorld(MENU_LEVEL, false);
-  const bots = [{ id: 1, color: profile.color, hat: profile.hat }, { id: 2, color: '#4f9dff', hat: 'cap' }, { id: 3, color: '#ffd04d', hat: 'party' }, { id: 4, color: '#3fcf86', hat: 'flower' }];
-  bots.forEach((b, i) => { const p = w.addPlayer(i, { id: b.id, name: '', color: b.color, hat: b.hat }); p.bot = true; p.teleport(-2 + i * 1.4, 1.2, -0.5 + (i % 2)); });
+  App.faces = { 1: myFace };
+  const bots = [{ id: 1, color: profile.color, look: myLook() }, { id: 2, color: '#4f9dff', look: { hat: 'cap', eyes: 'big', acc: 'glasses', fit: 'overalls' } }, { id: 3, color: '#ffd04d', look: { hat: 'party', eyes: 'happy', fit: 'cape' } }, { id: 4, color: '#3fcf86', look: { hat: 'cowboy', eyes: 'sleepy', acc: 'mustache', fit: 'scarf', shoe: '#8a5c3b' } }];
+  bots.forEach((b, i) => { const p = w.addPlayer(i, { id: b.id, name: '', color: b.color, look: b.look, face: i === 0 ? myFace : null }); p.bot = true; p.teleport(-2 + i * 1.4, 1.2, -0.5 + (i % 2)); });
   App.menuCam = { a: 0.6 };
   musicPlay(4);
   menuScreen();
 }
 
 /* ---------------- level flow ---------------- */
-function rosterPublic() { return App.roster.map(r => ({ id: r.id, name: r.name, color: r.color, hat: r.hat, slot: r.slot })); }
-function startLevel(n) {
+function rosterPublic() { return App.roster.map(r => ({ id: r.id, name: r.name, color: r.color, hat: r.hat, look: r.look, slot: r.slot, ping: r.ping | 0, away: !!r.away })); }
+function startLevel(n, o = {}) {
   n = Math.max(0, Math.min(LEVELS.length - 1, n));
+  if (cine && cine.active) cine.finish(true);
   App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
+  if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
   const def = LEVELS[n], w = makeWorld(def, false);
+  const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
   const many = App.roster.length > 1;
-  for (const r of App.roster) w.addPlayer(r.slot, { id: r.id, name: r.name, color: r.color, hat: r.hat, showName: many });
+  for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
   setupLocals();
-  App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
-  if (App.mode === 'host') { broadcast({ t: 'lv', n, roster: rosterPublic() }); App.forceFull = true; }
-  progress.last = n; saveProgress();
-  if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock();
+  const intro = o.intro !== false && !cp && def.story && !App.shot && !QS.has('nocine');
+  App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
+  if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic() }); App.forceFull = true; }
+  progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
+  if (intro) playIntro(); else { showTitle(n); unfade(); grabMouse(); }
 }
-function clientStartLevel(n, roster) {
+function clientStartLevel(n, roster, cp = 0) {
+  if (cine && cine.active) cine.finish(true);
   App.level = n; App.done = false; $('#done').hidden = true; $('#awards').hidden = true; App.guide = { cp: 0, t: 0, on: false };
   App.roster = roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote' }));
-  const def = LEVELS[n], w = makeWorld(def, true);
-  for (const r of App.roster) w.addView({ id: r.id, name: r.name, color: r.color, hat: r.hat, showName: true });
+  const def = LEVELS[n], w = makeWorld(def, true); if (cp) w.cp = cp;
+  for (const r of App.roster) w.addView(infoOf(r, true));
   setupLocals();
-  App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music);
+  App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music); unfade();
   if (!touch.on) requestLock();
 }
+const grabMouse = () => { if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock(); };
+function unfade() { const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }
+/* ---------------- story flow: intros, outros, prologue, finale ---------------- */
+function cineStart(k) { App.screen = 'cine'; exitLock(); showTouch(false); $('#guide').hidden = true; if (App.mode === 'host') broadcast({ t: 'cine', k, n: App.level }); }
+function cineEnd() { if (App.mode === 'host') broadcast({ t: 'cineEnd' }); }
+function playIntro() {
+  const w = App.world, id = LEVELS[App.level].id, shots = introShots(env, w, id);
+  if (!shots.length) { showTitle(App.level); unfade(); return; }
+  cineStart('intro'); unfade(); musicPlay(6);
+  const lv = App.level;
+  cine.play(shots, {
+    onSkip: () => { for (const p of w.players) if (p.flop > 0) p.getUp(); },
+    onEnd: () => { shots.cleanup && shots.cleanup(); if (App.world !== w) return; cineEnd(); App.screen = 'game'; showTitle(lv); musicPlay(LEVELS[lv].music); showTouch(App.locals.length === 1 && touch.available); grabMouse(); }
+  });
+}
+function playOutro(then) {
+  const w = App.world, shots = outroShots(env, w, LEVELS[App.level].id);
+  if (!shots.length) { then(); return; }
+  cineStart('outro');
+  cine.play(shots, { onEnd: (skipped) => { shots.cleanup && shots.cleanup(); if (App.world !== w) return; if (skipped) cine.fade('#ffffff', 1, 0.3); then(); } });
+}
+function playPrologue(then) {
+  if (cine.active) cine.finish(true);
+  App.level = -2; App.locals = []; App.done = false; hideUI(); $('#chip').hidden = true;
+  const w = makeWorld(PROLOGUE, App.mode === 'client');
+  cineStart('prologue'); musicPlay(6); unfade();
+  if (App.mode !== 'client') { progress.seen = true; saveProgress(); }
+  cine.play(prologueShots(env, w), { onEnd: () => { if (App.world !== w) return; cineEnd(); if (then) then(); } });
+}
+function playFinale() {
+  const w = App.world, shots = finaleShots(env, w);
+  cineStart('finale'); musicPlay(6);
+  if (App.mode !== 'client') { progress.done = true; progress.cp = null; saveProgress(); }
+  cine.play(shots, { onEnd: () => { if (App.world !== w) return; cineEnd(); credits(); } });
+}
+async function credits() {
+  App.screen = 'credits';
+  await rollCredits(env, App.roster.filter(r => !r.away).map(r => r.name || t('player', { n: r.slot + 1 })));
+  finaleScreen();
+}
+function skipCine() {
+  if (App.screen === 'credits' && env.skipCredits) { env.skipCredits(); return; }
+  if (!cine || !cine.active) return;
+  cine.skip();
+}
+function nextStory(i) { for (let k = i + 1; k < LEVELS.length; k++) if (LEVELS[k].story) return k; return -1; }
 function setupLocals() {
   const w = App.world, locals = App.roster.filter(r => r.kind === 'local');
   App.locals = locals.map((r, i) => {
@@ -140,7 +216,7 @@ function levelDone(awards) {
     const id = LEVELS[App.level].id; if (!progress.best[id] || tm < progress.best[id]) progress.best[id] = Math.round(tm);
     saveProgress();
   }
-  const el = $('#done'); el.innerHTML = `${esc(App.level === LEVELS.length - 1 ? t('finale') : t('done'))}<small>${esc(t('time', { t: fmtTime(tm) }))}</small>`; el.hidden = false;
+  const el = $('#done'); el.innerHTML = `${esc(LEVELS[App.level].id === 'lighthouse' ? t('finale') : t('done'))}<small>${esc(t('time', { t: fmtTime(tm) }))}</small>`; el.hidden = false;
   el.style.top = awards && awards.length ? '32%' : ''; showAwards(awards);
 }
 function showAwards(list) {
@@ -152,9 +228,14 @@ function showAwards(list) {
 }
 function afterDone() {
   $('#done').hidden = true; $('#awards').hidden = true; $('#done').style.top = '';
-  if (App.level >= LEVELS.length - 1) { finaleScreen(); return; }
   if (App.mode === 'client') return;
-  startLevel(App.level + 1);
+  const def = LEVELS[App.level];
+  if (def.free) { levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'); return; }
+  if (def.id === 'lighthouse') { playFinale(); return; }
+  const nx = nextStory(App.level);
+  if (nx < 0) { finaleScreen(); return; }
+  progress.cp = { lv: nx, cp: 0 }; saveProgress();
+  playOutro(() => startLevel(nx));
 }
 
 /* ---------------- events ---------------- */
@@ -167,7 +248,8 @@ function playEvent(e) {
   const w = App.world; if (!w) return;
   const p = { x: e.x, y: e.y, z: e.z };
   const quiet = App.mode === 'menu';
-  if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(e.type, p, e.s || 0, typeof e.k === 'number' ? e.k : 1);
+  const snd = { charge: 'arm', blast: 'cannon' }[e.type] || e.type;
+  if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), typeof e.k === 'number' ? e.k : 1);
   const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
     case 'jump': fx.puff(v3.clone().setY(e.y - 0.65), 4, '#ffffff', 1.0, 0.09); fx.dust(v3.clone().setY(e.y - 0.66), 3, dustCol(), 0.8, 0.09); break;
@@ -183,13 +265,40 @@ function playEvent(e) {
     case 'boing': fx.dust(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1.2, 0.1); break;
     case 'cannon': fx.puff(v3, 26, '#d8d2c8', 4, 0.3); fx.confetti(v3, 25); shakeAll(0.35); break;
     case 'poof': fx.puff(v3, 12, '#ffffff', 2, 0.2); break;
-    case 'checkpoint': fx.sparkle(v3, 24, '#fff2a8'); if (!quiet && !App.shot) toast(t('checkpoint'), 1600); break;
+    case 'checkpoint': fx.sparkle(v3, 24, '#fff2a8'); if (!quiet && !App.shot) { const sv = App.mode !== 'client' && LEVELS[App.level] && LEVELS[App.level].story; if (sv) { progress.cp = { lv: App.level, cp: e.k | 0 }; saveProgress(); setTimeout(() => sfx('save'), 350); } toast(t('checkpoint') + (sv ? ' · 💾 ' + t('saved') : ''), 1800); } break;
+    case 'warn': ringWarn(v3, typeof e.k === 'number' ? e.k : 1.1); break;
+    case 'zap': strikeFx(v3); shakeAll(0.35); break;
+    case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
+    case 'rumble': shakeAll(0.7); break;
+    case 'run': if (!quiet) bigText(t('runTxt')); break;
+    case 'charge': w.charging = true; fx.sparkle(v3, 20, '#bfe8ff'); break;
+    case 'blast': w.blasted = true; gfx.lightning = 0.8; shakeAll(0.9); fx.confetti(v3.clone().setY(e.y + 4), 40); break;
+    case 'wind': fx.puff(v3, 40, '#e8f4ff', 7, 0.4); break;
     case 'press': fx.sparkle(v3, 8, '#9cffc8'); break;
     case 'launch': fx.puff(v3, 16, '#e8d9b0', 3, 0.2); break;
     case 'lit': fx.confetti(v3, 120); break;
     case 'finish': if (!quiet) levelDone(Array.isArray(e.k) ? e.k : null); break;
   }
 }
+// temporary effects (warning rings, lightning bolts) that live for a moment
+function addTfx(obj, life, upd) { gfx.scene.add(obj); App.tfx.push({ obj, t: 0, life, upd }); }
+function updateTfx(dt) { for (let i = App.tfx.length - 1; i >= 0; i--) { const f = App.tfx[i]; f.t += dt; if (f.upd) f.upd(f.t / f.life, f.obj); if (f.t >= f.life) { gfx.scene.remove(f.obj); f.obj.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); App.tfx.splice(i, 1); } } }
+function clearTfx() { for (const f of App.tfx) gfx.scene.remove(f.obj); App.tfx = []; }
+function ringWarn(p, life) {
+  const g = new THREE.Group(); g.position.set(p.x, p.y + 0.06, p.z);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.35, 1.7, 40), new THREE.MeshBasicMaterial({ color: '#ff4d3d', transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; g.add(ring);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.7, 40), new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.18, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.01; g.add(disc);
+  addTfx(g, life, (k) => { const s = 1 + Math.sin(k * 30) * 0.06; ring.scale.setScalar(s); disc.scale.setScalar(Math.max(0.05, k)); ring.material.opacity = 0.5 + 0.45 * Math.abs(Math.sin(k * 18)); });
+}
+function strikeFx(p) {
+  const b = boltMesh(new THREE.Vector3(p.x + (Math.random() - 0.5) * 6, p.y + 24, p.z + (Math.random() - 0.5) * 6), new THREE.Vector3(p.x, p.y, p.z));
+  addTfx(b, 0.22); gfx.lightning = 1;
+  const v = new THREE.Vector3(p.x, p.y + 0.2, p.z); gfx.fx.puff(v, 18, '#e8f4ff', 3.5, 0.2); gfx.fx.sparkle(v, 24, '#9fd4ff'); gfx.fx.dust(v, 12, '#5d5a5e', 2.6, 0.2);
+  const scorch = new THREE.Mesh(new THREE.CircleGeometry(1.1, 24), new THREE.MeshBasicMaterial({ color: '#1d1f26', transparent: true, opacity: 0.55, depthWrite: false })); scorch.rotation.x = -Math.PI / 2; scorch.position.set(p.x, p.y + 0.03, p.z);
+  addTfx(scorch, 5, k => { scorch.material.opacity = 0.55 * (1 - k); });
+}
+let bigT = 0;
+function bigText(s) { const el = $('#big'); el.textContent = s; el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); clearTimeout(bigT); bigT = setTimeout(() => { el.hidden = true; }, 2200); }
 function viewOfSlot(slot) { const w = App.world; if (!w || slot == null) return null; const r = App.roster.find(x => x.slot === slot); if (r) return w.views.get(r.id) || null; const p = w.players.find(q => q.slot === slot); return p ? w.views.get(p.id) : null; }
 function say(view, text, dur) { if (view && text && !App.shot) view.say(text, dur); }
 function pick(key, n) { return t(key + Math.floor(Math.random() * n)); }
@@ -235,8 +344,14 @@ function tick(now, dt, render) {
       clientSendInput(dt);
     } else if (render) w.render(1, dt);
     if (App.done) { App.doneT -= dt; if (App.doneT <= 0) { App.done = false; afterDone(); } }
-    if (render) { updateFeet(w); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000); }
+    if (render) {
+      if (cine.active) cine.update(dt);
+      updateTfx(dt);
+      if (gfx.themeName === 'storm' && App.screen === 'game' && Math.random() < dt / 9) { gfx.lightning = Math.max(gfx.lightning || 0, 0.35); setTimeout(() => sfx('thunder'), 400 + Math.random() * 900); }
+      updateFeet(w); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
+    }
   }
+  netTick(dt);
   endFrame();
   if (render) fpsTick(dt);
 }
@@ -267,9 +382,14 @@ function gatherInput(dt) {
     L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
     const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw);
     let mx = fx * o.my + rx * o.mx, mz = fz * o.my + rz * o.mx; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    L.input = { mx, mz, yaw: L.yaw, pitch: L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0 };
+    if (active && (keyEdge('KeyV') || (L.dev !== 'km' && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
+    if (!active) L.selfie = false;
+    const v = L.selfie && w.views.get(L.id);
+    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0 };
   }
+  App.selfieToggle = false;
 }
+function padSelfie(L) { const ps = L.dev === 'any' ? pads() : pads().filter(p => 'gp' + p.index === L.dev); for (const p of ps) { const now = !!(p.buttons[11] && p.buttons[11].pressed), k = 'sf' + p.index; const was = App[k]; App[k] = now; if (now && !was) return true; } return false; }
 function applyInputs() {
   const w = App.world;
   for (const p of w.players) {
@@ -284,12 +404,13 @@ const _t = new THREE.Vector3(), _d = new THREE.Vector3();
 function updateCameras(dt) {
   const w = App.world;
   if (App.camOverride) { const o = App.camOverride, cam = App.locals[0] ? App.locals[0].cam : gfx.camera; cam.fov = o.fov || 55; cam.position.set(...o.p); cam.lookAt(...o.t); gfx.focusShadow(new THREE.Vector3(...o.t), o.span || 28); return; }
+  if (cine && cine.active) { setListener(cine.cam.position, 0); return; }
   if (App.mode === 'menu' || !App.locals.length) {
     const mc = App.menuCam || (App.menuCam = { a: 0 }); mc.a += dt * 0.05;
     const focusMe = App.screen === 'custom';
     const me = w.views.get(1);
     const cam = gfx.camera; cam.fov = 50;
-    if (focusMe && me) { const p = me.root.position; _t.set(p.x, p.y + 0.4, p.z); const a = mc.a * 3; cam.position.lerp(new THREE.Vector3(p.x + Math.sin(a) * 1.0 + 1.6, p.y + 1.3, p.z + 4.2), Math.min(1, dt * 3)); cam.lookAt(_t.x - 0.9, _t.y, _t.z); }
+    if (focusMe && me) { const p = me.root.position; const close = App.camFace; _t.set(p.x, p.y + (close ? 0.32 : 0.4), p.z); const a = mc.a * 3; cam.position.lerp(close ? new THREE.Vector3(p.x + 1.0, p.y + 0.5, p.z + 3.1) : new THREE.Vector3(p.x + Math.sin(a) * 1.0 + 1.6, p.y + 1.3, p.z + 4.2), Math.min(1, dt * 3)); cam.lookAt(_t.x - (close ? 0.75 : 0.9), _t.y, _t.z); }
     else { const r = 13.5; cam.position.lerp(new THREE.Vector3(Math.sin(mc.a) * r, 6.2 + Math.sin(mc.a * 0.7), Math.cos(mc.a) * r), Math.min(1, dt * 2)); cam.lookAt(-2.0 * Math.cos(mc.a), 1.2, 2.0 * Math.sin(mc.a)); }
     gfx.focusShadow(new THREE.Vector3(0, 0, 0), 16);
     setListener(cam.position, mc.a);
@@ -306,9 +427,13 @@ function updateCameras(dt) {
     L.tgt.x += (p.x - L.tgt.x) * kx; L.tgt.z += (p.z - L.tgt.z) * kx; L.tgt.y += (p.y - L.tgt.y) * ky;
     if (L.tgt.distanceToSquared(p) > 36) L.tgt.copy(p);
     _t.set(L.tgt.x, L.tgt.y + 0.85, L.tgt.z);
-    _d.set(Math.sin(L.yaw) * Math.cos(L.pitch), Math.sin(L.pitch), Math.cos(L.yaw) * Math.cos(L.pitch));
+    // selfie: swing round to look at your own face
+    L.sb = Math.max(0, Math.min(1, (L.sb || 0) + (L.selfie ? dt : -dt) * 2.5)); const sb = L.sb * L.sb * (3 - 2 * L.sb);
+    let cyaw = L.yaw, cpitch = L.pitch, cdist = L.dist;
+    if (sb > 0) { let fy = v.yaw + Math.PI - L.yaw; fy = Math.atan2(Math.sin(fy), Math.cos(fy)); cyaw = L.yaw + fy * sb; cpitch = L.pitch + (-0.12 - L.pitch) * sb; cdist = L.dist + (2.3 - L.dist) * sb; _t.y -= 0.25 * sb; }
+    _d.set(Math.sin(cyaw) * Math.cos(cpitch), Math.sin(cpitch), Math.cos(cyaw) * Math.cos(cpitch));
     // camera collision with static world
-    let dist = L.dist;
+    let dist = cdist;
     const ray = new w.RAY({ x: _t.x, y: _t.y, z: _t.z }, { x: -_d.x, y: -_d.y, z: -_d.z });
     const hit = w.pw.castRay(ray, dist + 0.3, true, w.QF.EXCLUDE_SENSORS, undefined, undefined, undefined, c => { const b = c.parent(); return b && b.isFixed(); });
     if (hit) dist = Math.max(0.6, Math.min(dist, (hit.timeOfImpact ?? hit.toi) - 0.3));
@@ -351,6 +476,7 @@ function updateGuide(dt) {
   const d = Math.round(Math.hypot(goal.x - p.x, goal.z - p.z)); el.textContent = '➜ ' + t('guide', { m: d }); el.hidden = false;
 }
 function views() {
+  if (cine && cine.active) return [{ camera: cine.cam, x: 0, y: 0, w: 1, h: 1 }];
   if (App.mode === 'menu' || !App.locals.length) return [{ camera: gfx.camera, x: 0, y: 0, w: 1, h: 1 }];
   const n = App.locals.length, wide = innerWidth / innerHeight > 1.15;
   if (n === 1) return [{ camera: App.locals[0].cam, x: 0, y: 0, w: 1, h: 1 }];
@@ -361,7 +487,9 @@ function views() {
 
 /* ---------------- menu bots ---------------- */
 function botThink(p, dt) {
+  if (p.id === 1 && App.screen === 'custom') { const c = gfx.camera.position, a = Math.atan2(c.x - p.cur.p.x, c.z - p.cur.p.z); Object.assign(p.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, emote: 0, yaw: a, pitch: 0 }); p.facing += Math.atan2(Math.sin(a - p.facing), Math.cos(a - p.facing)) * Math.min(1, dt * 4); const pp = p.cur.p; if (Math.hypot(pp.x + 1, pp.z) > 1.2) { p.input.mx = (-1 - pp.x) * 0.4; p.input.mz = -pp.z * 0.4; } return; }
   const ai = p.ai || (p.ai = { t: 0, tx: 0, tz: 0, grab: 0, idle: false });
+  if (App.screen === 'custom' && ai.tx < 1.8) { ai.tx = 2.2 + Math.random() * 3; ai.tz = -3 + Math.random() * 2; ai.idle = false; ai.t = 3; }
   ai.t -= dt; ai.grab -= dt;
   if (ai.t <= 0) { ai.t = 1.5 + Math.random() * 3; const a = Math.random() * 6.28, r = Math.random() * 4.2; ai.tx = Math.cos(a) * r; ai.tz = Math.sin(a) * r * 0.8; ai.idle = Math.random() < 0.35; if (Math.random() < 0.25) ai.grab = 0.8 + Math.random() * 1.5; }
   const pp = p.cur.p, dx = ai.tx - pp.x, dz = ai.tz - pp.z, d = Math.hypot(dx, dz);
@@ -383,42 +511,57 @@ function sendSnapshot() {
 }
 function freeSlot() { for (let s = 0; s < MAXP; s++) if (!App.roster.some(r => r.slot === s)) return s; return -1; }
 function freeColor(c) { if (c && !App.roster.some(r => r.color === c)) return c; return COLORS.find(x => !App.roster.some(r => r.color === x)) || c; }
-async function hostRoom(retry) {
+async function hostRoom(o = {}) {
   leaveNet();
-  App.mode = 'host'; App.code = genCode(); App.conns = new Map(); App.nextId = 2; App.remoteIn = {};
-  App.roster = [{ id: 1, name: myName(), color: profile.color, hat: profile.hat, slot: 0, kind: 'local', dev: 'any' }];
+  App.mode = 'host'; App.code = genCode(); App.conns = new Map(); App.nextId = 2; App.remoteIn = {}; App.pub = o.pub !== false; App.slot = 0;
+  App.roster = [me()]; App.faces = { 1: myFace };
   App.screen = 'connecting'; connectingScreen();
   try {
     App.net = await NET.host(App.code, {
-      ready: () => { App.screen = 'lobby'; lobbyScreen(); },
-      error: type => { if (type === 'unavailable-id' && !retry) hostRoom(true); else if (App.mode === 'host' && App.screen === 'connecting') { leaveNet(); onlineScreen(t('netErr')); } },
+      ready: slot => { App.slot = slot || 0; if (App.pub && !slot) toast(t('pubFull'), 2600); if (App.screen === 'connecting') { App.screen = 'lobby'; lobbyScreen(); } if (o.then) o.then(); },
+      error: type => { if (type === 'unavailable-id' && !o.retry) hostRoom(Object.assign({}, o, { retry: true })); else if (App.mode === 'host' && App.screen === 'connecting') { leaveNet(); onlineScreen(t('netErr')); } },
       conn: conn => {
         conn.onmsg = m => hostMsg(conn, m);
         conn.onclose = () => {
           App.conns.delete(conn.id);
           const r = App.roster.find(x => x.conn === conn);
-          if (r) { App.roster = App.roster.filter(x => x !== r); if (App.world && App.level >= 0) App.world.removePlayer(r.id); delete App.remoteIn[r.id]; toast(t('left', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
+          if (r && !r.away) { r.away = true; r.conn = null; r.awayAt = performance.now(); delete App.remoteIn[r.id]; const pl = App.world && App.world.players.find(q => q.id === r.id); if (pl) Object.assign(pl.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0 }); toast(t('lost2', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
         };
       }
-    });
+    }, { pub: App.pub });
   } catch (e) { leaveNet(); onlineScreen(t('netErr')); }
 }
+function dropAway(r) { App.roster = App.roster.filter(x => x !== r); if (App.world && App.level >= 0) App.world.removePlayer(r.id); delete App.remoteIn[r.id]; delete App.faces[r.id]; toast(t('left', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
 function hostMsg(conn, m) {
   if (!m || typeof m !== 'object') return;
+  if (m.t === 'info?') { conn.send({ t: 'info', n: App.roster.filter(r => !r.away).length, max: MAXP, lv: App.level, name: myName(), v: PROTO, open: App.pub }); setTimeout(() => conn.close(), 1500); return; }
   if (m.t === 'hello') {
+    if (m.v !== PROTO) { conn.send({ t: 'ver' }); setTimeout(() => conn.close(), 300); return; }
+    const face = typeof m.face === 'string' && m.face.length < 60000 && FACE_RE.test(m.face) ? m.face : null;
+    const tok = typeof m.tok === 'string' ? m.tok.slice(0, 16) : '';
+    // a player coming back after a dropped connection keeps their slot
+    const back = tok && App.roster.find(r => r.away && r.tok === tok);
+    if (back) {
+      back.away = false; back.conn = conn; App.conns.set(conn.id, conn); if (face) App.faces[back.id] = face;
+      conn.send({ t: 'welcome', id: back.id, code: App.code }); conn.send({ t: 'faces', f: App.faces });
+      toast(t('back2', { name: back.name }), 2200); syncLobby();
+      if (App.world && App.level >= 0) { conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic() }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true; const p = App.world.players.find(q => q.id === back.id); if (p) App.world.respawnPlayer(p); }
+      return;
+    }
     if (App.roster.length >= MAXP) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
     const id = App.nextId++, slot = freeSlot();
     const name = String(m.name || '').trim().slice(0, 14) || t('player', { n: slot + 1 });
-    const hat = HATS.includes(m.hat) ? m.hat : 'none';
-    const color = freeColor(/^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : null);
-    const r = { id, name, color, hat, slot, kind: 'remote', conn }; App.roster.push(r); App.conns.set(conn.id, conn);
-    conn.send({ t: 'welcome', id, code: App.code });
+    const look = lookPublic(m.look || { hat: m.hat });
+    const color = freeColor(/^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : null); look.c = color;
+    const r = { id, name, color, hat: look.hat, look, slot, kind: 'remote', conn, tok }; App.roster.push(r); App.conns.set(conn.id, conn);
+    if (face) App.faces[id] = face;
+    conn.send({ t: 'welcome', id, code: App.code }); conn.send({ t: 'faces', f: App.faces });
+    if (face) for (const c of App.conns.values()) if (c !== conn) c.send({ t: 'face', id, f: face });
     toast(t('joined', { name }), 2500); sfx('join');
     syncLobby();
     if (App.world && App.level >= 0) {
-      App.world.addPlayer(slot, { id, name, color, hat, showName: true });
-      for (const v of App.world.views.values()) if (!v.label) { /* labels appear once there are multiple players */ }
-      conn.send({ t: 'lv', n: App.level, roster: rosterPublic() }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true;
+      App.world.addPlayer(slot, infoOf(r, true));
+      conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic() }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true;
     }
   } else if (m.t === 'in') {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
@@ -427,37 +570,65 @@ function hostMsg(conn, m) {
     App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)) };
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
+  } else if (m.t === 'ping') {
+    const r = App.roster.find(x => x.conn === conn); if (r) { const was = r.ping; r.ping = Math.max(0, Math.min(9999, m.rtt | 0)); if (App.screen === 'lobby' && Math.abs((was | 0) - r.ping) > 15) lobbyScreen(); }
+    conn.send({ t: 'pong', c: m.c });
+  } else if (m.t === 'chat') {
+    const r = App.roster.find(x => x.conn === conn); if (!r) return;
+    const txt = String(m.s || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80); if (!txt) return;
+    broadcast({ t: 'chat', id: r.id, s: txt }); showChat(r.id, txt);
   }
 }
-function syncLobby() { broadcast({ t: 'lobby', roster: rosterPublic(), level: App.lobbyLevel || 0 }); if (App.screen === 'lobby') lobbyScreen(); }
-async function joinRoom(code) {
-  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
-  if (code.length !== 5) { onlineScreen(t('notFound')); return; }
-  leaveNet();
-  App.mode = 'client'; App.code = code; App.roster = []; App.myId = null;
-  App.screen = 'connecting'; connectingScreen();
+function syncLobby() { broadcast({ t: 'lobby', roster: rosterPublic(), level: App.lobbyLevel || 0, pub: App.pub, slot: App.slot }); if (App.screen === 'lobby') lobbyScreen(); }
+async function joinRoom(code, o = {}) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9#]/g, '').slice(0, 5);
+  if (!/^#\d$/.test(code) && code.length !== 5) { onlineScreen(t('notFound')); return; }
+  if (!o.re) { leaveNet(); App.mode = 'client'; App.code = code; App.roster = []; App.myId = null; App.faces = {}; App.screen = 'connecting'; connectingScreen(); }
+  else { if (App.net) { try { App.net.close(); } catch (e) {} } App.net = null; App.hostConn = null; }
+  App.bye = false;
   try {
     App.net = await NET.join(code, {
       open: conn => {
-        App.hostConn = conn;
+        App.hostConn = conn; App.reTries = 0;
         conn.onmsg = m => clientMsg(m);
-        conn.onclose = () => { if (App.mode === 'client') { toast(t('hostLeft'), 3000); goMenu(); } };
-        conn.send({ t: 'hello', name: netName(), color: profile.color, hat: profile.hat });
+        conn.onclose = () => { if (App.mode !== 'client' || App.hostConn !== conn) return; App.hostConn = null; if (App.bye) { toast(t('hostLeft'), 3000); goMenu(); } else reconnect(); };
+        conn.send({ t: 'hello', v: PROTO, tok: myTok, name: netName(), color: profile.color, hat: profile.hat, look: lookPublic(myLook()), face: myFace || null });
+        if (o.re) toast(t('reconnOk'), 1800);
       },
-      error: type => { if (App.mode !== 'client') return; leaveNet(); App.mode = 'menu'; onlineScreen(type === 'peer-unavailable' ? t('notFound') : t('netErr')); }
+      error: type => { if (App.mode !== 'client') return; if (o.re) { reconnect(); return; } leaveNet(); App.mode = 'menu'; if (o.qm) { quickMatch(true); return; } onlineScreen(type === 'peer-unavailable' ? t('notFound') : t('netErr')); }
     });
-  } catch (e) { leaveNet(); onlineScreen(t('netErr')); }
+  } catch (e) { if (o.re) reconnect(); else { leaveNet(); onlineScreen(t('netErr')); } }
+}
+// the connection to the host dropped without a goodbye: try to get back in
+function reconnect() {
+  if (App.mode !== 'client') return;
+  App.reTries = (App.reTries || 0) + 1;
+  if (App.reTries > 6) { toast(t('hostLeft'), 3000); goMenu(); return; }
+  toast(t('reconn'), 2600);
+  clearTimeout(App.reT); App.reT = setTimeout(() => { if (App.mode === 'client' && !App.hostConn) joinRoom(App.code, { re: true }); }, 1500 + App.reTries * 800);
 }
 function clientMsg(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'welcome') App.myId = m.id;
-  else if (m.t === 'lobby') { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); App.lobbyLevel = m.level; if (App.screen === 'connecting' || App.screen === 'lobby') { App.screen = 'lobby'; lobbyScreen(); } }
-  else if (m.t === 'lv') clientStartLevel(m.n, m.roster.map(r => ({ ...r, dev: 'any' })));
-  else if (m.t === 'ro' && App.world && App.level >= 0) { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); const ids = new Set(m.roster.map(r => r.id)); for (const id of [...App.world.views.keys()]) if (!ids.has(id)) App.world.removePlayer(id); for (const r of m.roster) App.world.addView({ ...r, showName: true }); }
+  if (m.t === 'welcome') { App.myId = m.id; if (/^#\d$/.test(App.code) && m.code) App.code = m.code; App.faces[m.id] = myFace; }
+  else if (m.t === 'lobby') { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); App.lobbyLevel = m.level; App.pub = !!m.pub; if (App.screen === 'connecting' || App.screen === 'lobby') { App.screen = 'lobby'; lobbyScreen(); } }
+  else if (m.t === 'lv') clientStartLevel(m.n, m.roster.map(r => ({ ...r, dev: 'any' })), m.cp | 0);
+  else if (m.t === 'ro' && App.world && App.level >= 0) { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); const ids = new Set(m.roster.filter(r => !r.away).map(r => r.id)); for (const id of [...App.world.views.keys()]) if (!ids.has(id)) App.world.removePlayer(id); for (const r of m.roster) if (!r.away) App.world.addView(infoOf(r, true)); }
   else if (m.t === 's' && App.world && App.level >= 0) { App.world.applySnapshot(m, performance.now() / 1000); if (m.ev) for (const e of m.ev) playEvent(e); if (typeof m.lt === 'number' && Math.abs(m.lt - App.levelTime) > 1) App.levelTime = m.lt; }
-  else if (m.t === 'menu') { App.level = -1; App.locals = []; makeWorld(MENU_LEVEL, true); App.screen = 'lobby'; showTouch(false); $('#chip').hidden = true; exitLock(); lobbyScreen(); }
+  else if (m.t === 'menu') { App.level = -1; App.locals = []; if (cine.active) cine.finish(true); makeWorld(MENU_LEVEL, true); App.screen = 'lobby'; showTouch(false); $('#chip').hidden = true; exitLock(); lobbyScreen(); }
   else if (m.t === 'full') { leaveNet(); App.mode = 'menu'; onlineScreen(t('full')); }
+  else if (m.t === 'ver') { leaveNet(); App.mode = 'menu'; onlineScreen(t('verErr')); }
+  else if (m.t === 'bye') { App.bye = true; }
+  else if (m.t === 'faces' && m.f && typeof m.f === 'object') { for (const k in m.f) setFace(+k, m.f[k]); }
+  else if (m.t === 'face') setFace(m.id, m.f);
+  else if (m.t === 'pong') { App.rtt = Math.round(performance.now() - m.c); showNet(); }
+  else if (m.t === 'chat') showChat(m.id, String(m.s || '').slice(0, 80));
+  else if (m.t === 'cine') {
+    if (m.k === 'prologue') playPrologue(null);
+    else if (App.world && App.level === m.n) { if (m.k === 'intro') playIntro(); else if (m.k === 'outro') playOutro(() => {}); else if (m.k === 'finale') playFinale(); }
+  }
+  else if (m.t === 'cineEnd') { if (cine.active) cine.finish(false); }
 }
+function setFace(id, f) { if (f !== null && !(typeof f === 'string' && f.length < 60000 && FACE_RE.test(f))) return; App.faces[id] = f; const v = App.world && App.world.views.get(id); if (v) v.setFace(f); }
 function clientSendInput(dt) {
   const L = App.locals[0]; if (!L || !L.input || !App.hostConn) return;
   App.sendT -= dt; const i = L.input;
@@ -465,9 +636,75 @@ function clientSendInput(dt) {
   const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
   if (App.sendT <= 0 || key !== App.lastSent) { App.hostConn.send(msg); App.lastSent = key; App.sendT = 0.1; }
 }
+// ping the host every 2 s; drop players who stay disconnected for 30 s
+let pingT = 0;
+function netTick(dt) {
+  pingT -= dt;
+  if (pingT > 0) return; pingT = 2;
+  if (App.mode === 'client' && App.hostConn) App.hostConn.send({ t: 'ping', c: performance.now(), rtt: App.rtt | 0 });
+  if (App.mode === 'host') { const now = performance.now(); for (const r of App.roster.filter(x => x.away && now - x.awayAt > 30000)) dropAway(r); showNet(); }
+}
+function showNet() {
+  const el = $('#bNet'); if (!el) return;
+  const on = App.mode === 'client' || (App.mode === 'host' && App.roster.length > 1);
+  el.hidden = !on || App.screen === 'menu'; if (!on) return;
+  if (App.mode === 'client') { const r = App.rtt; el.textContent = (r < 90 ? '🟢' : r < 200 ? '🟡' : '🔴') + ' ' + r + ' ms'; }
+  else { const ps = App.roster.filter(x => x.kind === 'remote' && !x.away).map(x => x.ping | 0); el.textContent = '👥 ' + App.roster.filter(x => !x.away).length + (ps.length ? ' · ' + Math.max(...ps) + ' ms' : ''); }
+}
 function leaveNet() {
-  if (App.net) { try { App.net.close(); } catch (e) {} }
-  App.net = null; App.conns = new Map(); App.hostConn = null; App.remoteIn = {};
+  if (App.mode === 'host') broadcast({ t: 'bye' });
+  clearTimeout(App.reT);
+  const n = App.net; App.net = null;
+  if (n) setTimeout(() => { try { n.close(); } catch (e) {} }, App.mode === 'host' ? 150 : 0);
+  App.conns = new Map(); App.hostConn = null; App.remoteIn = {}; App.slot = 0;
+  const el = $('#bNet'); if (el) el.hidden = true;
+}
+/* ---------------- quick match + open rooms ---------------- */
+async function quickMatch(again) {
+  App.screen = 'qm'; panel(`<h2>⚡ ${esc(t('quick'))}</h2><div class="small">${esc(t('searching'))}</div><div class="spinner"></div>${btn('bBack', esc(t('back')))}`); on('#bBack', () => { App.screen = 'online'; onlineScreen(); });
+  let rooms = [];
+  try { rooms = await NET.scan(); } catch (e) {}
+  if (App.screen !== 'qm') return;
+  const ok = rooms.filter(r => r.v === PROTO && r.open && r.n < r.max).sort((a, b) => b.n - a.n);
+  if (ok.length && !again) { joinRoom('#' + ok[0].slot, { qm: true }); return; }
+  hostRoom({ pub: true, then: () => toast(t('qmHost'), 3500) });
+}
+async function roomsScreen() {
+  App.screen = 'rooms'; panel(`<h2>📋 ${esc(t('rooms'))}</h2><div class="small">${esc(t('searching'))}</div><div class="spinner"></div>${btn('bBack', esc(t('back')))}`); on('#bBack', () => onlineScreen());
+  let rooms = []; try { rooms = await NET.scan(); } catch (e) {}
+  if (App.screen !== 'rooms') return;
+  rooms = rooms.filter(r => r.v === PROTO && r.open).sort((a, b) => a.slot - b.slot);
+  const lvName = n => n >= 0 && LEVELS[n] ? t('lv_' + LEVELS[n].id) : t('inLobby');
+  panel(`<h2>📋 ${esc(t('rooms'))}</h2>${rooms.length ? `<div class="plist">${rooms.map(r => `<div class="pl room">🏠 <span><b>${esc(String(r.name || '?').slice(0, 14))}</b><small>${esc(lvName(r.lv))} · ${r.n}/${r.max}</small></span>${r.n < r.max ? `<button class="btn blue sm" data-s="${r.slot}">${esc(t('join'))}</button>` : `<span class="dev">${esc(t('fullShort'))}</span>`}</div>`).join('')}</div>` : `<div class="small">${esc(t('noRooms'))}</div>`}
+    ${btn('bRef', '🔄 ' + esc(t('refresh')))}${btn('bHostPub', '✨ ' + esc(t('hostPub')), 'primary')}${btn('bBack', esc(t('back')))}`);
+  on('[data-s]', (e, el) => joinRoom('#' + el.dataset.s)); on('#bRef', () => roomsScreen()); on('#bHostPub', () => hostRoom({ pub: true })); on('#bBack', () => onlineScreen());
+}
+/* ---------------- chat ---------------- */
+function initChat() {
+  const inp = $('#chatin');
+  inp.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { const s = inp.value.trim().slice(0, 80); inp.value = ''; closeChat(); if (s) sendChat(s); e.preventDefault(); }
+    else if (e.key === 'Escape') { inp.value = ''; closeChat(); e.preventDefault(); }
+  });
+  inp.addEventListener('blur', () => { if (App.chatting) closeChat(); });
+}
+function openChat() { App.chatting = true; const box = $('#chat'); box.classList.add('open'); const inp = $('#chatin'); inp.hidden = false; exitLock(); setTimeout(() => inp.focus(), 0); }
+function closeChat() { const inp = $('#chatin'); inp.hidden = true; $('#chat').classList.remove('open'); setTimeout(() => { App.chatting = false; }, 50); if (App.screen === 'game') grabMouse(); }
+function sendChat(s) {
+  if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'chat', s }); return; }
+  const id = App.locals[0] ? App.locals[0].id : 1;
+  if (App.mode === 'host') broadcast({ t: 'chat', id, s });
+  showChat(id, s);
+}
+function showChat(id, s) {
+  const r = App.roster.find(x => x.id === id); const name = r ? r.name : '?';
+  const log = $('#chatlog'), line = document.createElement('div'); line.className = 'cl';
+  const b = document.createElement('b'); b.textContent = name + ': '; b.style.color = r ? r.color : '#fff'; line.appendChild(b); line.appendChild(document.createTextNode(s));
+  log.appendChild(line); while (log.children.length > 6) log.firstChild.remove();
+  setTimeout(() => { line.classList.add('old'); setTimeout(() => line.remove(), 900); }, 9000);
+  const v = App.world && App.world.views.get(id); if (v) v.say(s, Math.min(6, 2 + s.length * 0.06));
+  sfx('chat');
 }
 function copyInvite() {
   const url = location.origin + location.pathname + '?join=' + App.code;
@@ -485,17 +722,18 @@ const btn = (id, label, cls = '', attr = '') => `<button class="btn ${cls}" id="
 
 /* ---------------- screens ---------------- */
 function menuScreen() {
-  App.screen = 'menu'; App.mode = 'menu';
-  const canCont = progress.last > 0 || progress.unlocked > 1;
+  App.screen = 'menu'; App.mode = 'menu'; App.camFace = false;
+  const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
+  const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
   panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>
-    ${canCont ? btn('bCont', '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[Math.min(progress.last, LEVELS.length - 1)].id)), 'primary', 'data-focus') : btn('bPlay', '▶ ' + esc(t('play')), 'primary', 'data-focus')}
-    ${canCont ? btn('bPlay', esc(t('levels'))) : ''}
+    ${btn('bStory', contLabel, 'primary', 'data-focus')}
+    ${btn('bPlay', '🗺️ ' + esc(t('map')))}
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
     <div class="row">${btn('bCustom', '🎨 ' + esc(t('customize')))}${btn('bSet', '⚙️ ' + esc(t('settings')))}</div>
     <div class="row">${btn('bHow', '❔ ' + esc(t('how')))}${btn('bAbout', 'ℹ️ ' + esc(t('about')))}</div>
     ${window.pkDesktop ? btn('bQuit', esc(t('quit'))) : ''}
-    <div class="small">${esc(t('free'))} · © 2026 Miava</div>`, { left: true, dim: false });
-  on('#bCont', () => { App.mode = 'solo'; App.roster = [{ id: 1, name: myName(), color: profile.color, hat: profile.hat, slot: 0, kind: 'local', dev: 'any' }]; startLevel(Math.min(progress.last, progress.unlocked - 1)); });
+    <div class="small">${esc(t('free'))} · © 2026 Miava · v${VERSION}</div>`, { left: true, dim: false });
+  on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
   on('#bPlay', () => levelsScreen('solo'));
   on('#bOnline', () => onlineScreen());
   on('#bLocal', () => localLobby());
@@ -505,47 +743,60 @@ function menuScreen() {
   on('#bAbout', () => aboutScreen());
   on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
 }
+// world map: the islands are connected by the balloon route; the park floats off to the side
+const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82] };
 function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
-  panel(`<h2>${esc(t('levels'))}</h2><div class="levels">${LEVELS.map((L, i) => {
-    const best = progress.best[L.id]; const lock = i >= unlocked && !L.free;
-    return `<button class="lv${lock ? ' locked' : ''}" data-i="${i}" style="background:${LV_COLORS[i % LV_COLORS.length]}">${L.free ? `<span class="new">${esc(t('newTag'))}</span>` : ''}<b>${L.free ? '★' : i + 1}</b>${esc(t('lv_' + L.id))}<small>${best ? esc(t('best', { t: fmtTime(best) })) : '&nbsp;'}</small></button>`;
-  }).join('')}</div>${btn('bBack', esc(t('back')))}`, { wide: true });
-  on('.lv', (e, el) => {
+  const story = LEVELS.map((L, i) => [L, i]).filter(([L]) => L.story);
+  const seg = story.slice(1).map(([L, i], k) => { const a = MAP_POS[story[k][0].id], b = MAP_POS[L.id]; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 12; return `<path d="M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}" class="${i < unlocked ? 'on' : ''}"/>`; }).join('');
+  const node = (L, i) => { const best = progress.best[L.id], lock = i >= unlocked && !L.free, here = progress.cp && progress.cp.lv === i; const [x, y] = MAP_POS[L.id] || [50, 50];
+    return `<button class="node${lock ? ' locked' : ''}${here ? ' here' : ''}" data-i="${i}" style="left:${x}%;top:${y}%;--c:${LV_COLORS[i % LV_COLORS.length]}"><span class="isl">${LV_ICON[L.id] || '🏝️'}</span><b>${L.free ? '★' : LEVELS.slice(0, i + 1).filter(q => q.story).length + '.'} ${esc(t('lv_' + L.id))}</b><small>${best ? esc(t('best', { t: fmtTime(best) })) : L.free ? esc(t('bonus')) : '&nbsp;'}</small>${here ? '<i>📍</i>' : ''}</button>`; };
+  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${seg}</svg>${LEVELS.map(node).join('')}</div>
+    <div class="row">${mode !== 'local' ? btn('bPro', '🎬 ' + esc(t('prologue'))) : ''}${btn('bBack', esc(t('back')))}</div>`, { wide: true });
+  on('.node', (e, el) => {
     const n = +el.dataset.i;
-    if (mode === 'solo') { App.mode = 'solo'; App.roster = [{ id: 1, name: myName(), color: profile.color, hat: profile.hat, slot: 0, kind: 'local', dev: 'any' }]; startLevel(n); }
+    if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; startLevel(n); }
     else if (mode === 'local') { startLevel(n); }
     else if (mode === 'host') { App.lobbyLevel = n; startLevel(n); }
   });
+  on('#bPro', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } playPrologue(() => startLevel(0)); });
   on('#bBack', () => { if (mode === 'local') localLobby(true); else if (mode === 'host') { if (App.level >= 0) openPause(); else lobbyScreen(); } else menuScreen(); });
 }
 function onlineScreen(err) {
   App.screen = 'online'; if (App.mode !== 'menu') { leaveNet(); App.mode = 'menu'; }
+  const pub = store.get('pubRoom', true);
   panel(`<h2>🌐 ${esc(t('online'))}</h2>${err ? `<div class="small" style="color:#d9443a;font-weight:800;margin:0 0 8px">${esc(err)}</div>` : ''}
-    ${btn('bHost', '✨ ' + esc(t('host')), 'primary', 'data-focus')}
+    ${btn('bQuick', '⚡ ' + esc(t('quick')), 'primary', 'data-focus')}
+    <div class="row">${btn('bRooms', '📋 ' + esc(t('rooms')))}${btn('bHost', '✨ ' + esc(t('host')), 'blue')}</div>
+    <div class="field">${esc(t('pubRoom'))}<button class="toggle${pub ? ' on' : ''}" id="tPub" aria-pressed="${pub}"></button></div>
     <h3>${esc(t('join'))}</h3><input class="codein" id="code" maxlength="5" placeholder="${esc(t('code'))}" autocomplete="off" spellcheck="false">
-    ${btn('bJoin', esc(t('join')), 'blue')}${btn('bBack', esc(t('back')))}`);
+    ${btn('bJoin', esc(t('join')), 'green')}${btn('bBack', esc(t('back')))}
+    <div class="small">${esc(t('netTip'))}</div>`);
   const inp = $('#code'); inp.addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(inp.value); e.stopPropagation(); });
-  on('#bHost', () => hostRoom()); on('#bJoin', () => joinRoom(inp.value)); on('#bBack', () => goMenu());
+  on('#bQuick', () => quickMatch()); on('#bRooms', () => roomsScreen());
+  on('#tPub', (e, el) => { const v = !store.get('pubRoom', true); store.set('pubRoom', v); el.classList.toggle('on', v); });
+  on('#bHost', () => hostRoom({ pub: store.get('pubRoom', true) })); on('#bJoin', () => joinRoom(inp.value)); on('#bBack', () => goMenu());
 }
-function connectingScreen() { panel(`<h2>${esc(t('connecting'))}</h2><div class="code">${esc(App.code)}</div>${btn('bBack', esc(t('back')))}`); on('#bBack', () => goMenu()); }
+function connectingScreen() { panel(`<h2>${esc(t('connecting'))}</h2><div class="code">${esc(App.code)}</div><div class="spinner"></div>${btn('bBack', esc(t('back')))}`); on('#bBack', () => goMenu()); }
 function plist() {
-  return `<div class="plist">${App.roster.map(r => `<div class="pl"><span class="dot" style="background:${r.color}"></span>${HAT_ICON[r.hat] || ''} ${esc(r.name)}${(r.id === App.myId || (App.mode !== 'client' && r.kind === 'local')) ? ` <span class="dev">(${esc(t('you'))})</span>` : ''}${App.mode === 'local' ? `<span class="dev">${esc(r.dev === 'km' ? t('kbm') : t('gamepad', { n: (+String(r.dev).slice(2)) + 1 }))}</span>` : ''}</div>`).join('')}</div>`;
+  return `<div class="plist">${App.roster.map(r => `<div class="pl${r.away ? ' away' : ''}"><span class="dot" style="background:${r.color}"></span>${HAT_ICON[(r.look && r.look.hat) || r.hat] || ''} ${esc(r.name)}${(r.id === App.myId || (App.mode !== 'client' && r.kind === 'local')) ? ` <span class="dev">(${esc(t('you'))})</span>` : ''}${App.mode === 'local' ? `<span class="dev">${esc(r.dev === 'km' ? t('kbm') : t('gamepad', { n: (+String(r.dev).slice(2)) + 1 }))}</span>` : ''}${r.away ? `<span class="dev">⏳ ${esc(t('away'))}</span>` : (App.mode === 'host' || App.mode === 'client') && r.ping ? `<span class="dev">${r.ping} ms</span>` : ''}</div>`).join('')}</div>`;
 }
 function lobbyScreen() {
   App.screen = 'lobby';
   const host = App.mode === 'host';
   panel(`<h2>${esc(t('room'))}</h2><div class="small" style="margin:0">${esc(t('shareCode'))}</div><div class="code">${esc(App.code)}</div>
+    <div class="small" style="margin:0 0 4px">${App.pub ? '🌍 ' + esc(t('pubOn')) : '🔒 ' + esc(t('pubOff'))}</div>
     ${btn('bCopy', '🔗 ' + esc(t('copyLink')))}
-    <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
-    ${host ? btn('bStart', '▶ ' + esc(t('chooseLevel')), 'primary', 'data-focus') : `<div class="small">${esc(t('waitHost'))}</div>`}
-    ${btn('bBack', esc(t('back')))}`);
+    <h3>${esc(t('players'))} · ${App.roster.filter(r => !r.away).length}/${MAXP}</h3>${plist()}
+    ${host ? btn('bStart', '▶ ' + esc(t('chooseLevel')), 'primary', 'data-focus') + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
+    ${btn('bBack', esc(t('back')))}<div class="small">💬 ${esc(t('chatTip'))}</div>`);
   on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu());
+  on('#bStoryOn', () => { const cp = progress.cp; if (cp && LEVELS[cp.lv]) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
 }
 function localLobby(keep) {
   App.screen = 'llobby'; App.mode = 'local';
-  if (!keep || !App.roster.length) App.roster = [{ id: 1, name: myName(), color: profile.color, hat: profile.hat, slot: 0, kind: 'local', dev: 'km' }];
+  if (!keep || !App.roster.length) App.roster = [me('km')];
   panel(`<h2>🎮 ${esc(t('local'))}</h2><div class="small" style="margin:0 0 6px">${esc(t('localJoin'))}</div>
     <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
     ${btn('bStart', '▶ ' + esc(t('chooseLevel')), 'primary', 'data-focus')}${btn('bBack', esc(t('back')))}`);
@@ -555,20 +806,45 @@ function localJoinPad(i) {
   const dev = 'gp' + i; if (App.roster.some(r => r.dev === dev)) return;
   if (App.roster.length >= MAXP) return;
   const slot = freeSlot(), n = App.roster.length + 1;
-  App.roster.push({ id: 10 + i, name: t('player', { n }), color: COLORS[(COLORS.indexOf(profile.color) + n * 3) % COLORS.length] === profile.color ? COLORS[n] : COLORS[(COLORS.indexOf(profile.color) + n * 3) % COLORS.length], hat: HATS[(n * 2) % HATS.length], slot, kind: 'local', dev });
+  const color = COLORS[(COLORS.indexOf(profile.color) + n * 3) % COLORS.length] === profile.color ? COLORS[n] : COLORS[(COLORS.indexOf(profile.color) + n * 3) % COLORS.length], hat = HATS[(n * 2) % HATS.length];
+  App.roster.push({ id: 10 + i, name: t('player', { n }), color, hat, look: normLook({ c: color, hat, eyes: EYES[n % EYES.length], fit: FITS[(n * 3) % FITS.length] }), slot, kind: 'local', dev });
   sfx('join'); localLobby(true);
 }
-function customScreen() {
-  App.screen = 'custom';
+// character creator: colour, hat, face, outfit and a photo face
+function customScreen(tab = 'color') {
+  App.screen = 'custom'; App.camFace = tab === 'photo' || tab === 'face';
+  const meView = () => App.world && App.world.views.get(1);
+  const apply = () => { saveProfile(); const v = meView(); if (v) v.setLook(Object.assign(myLook(), { face: myFace })); };
+  const tabs = [['color', '🎨'], ['hat', '🎩'], ['face', '👀'], ['fit', '👕'], ['photo', '📸']];
+  const pick = (cls, list, icons, cur, key) => `<div class="picks">${list.map(x => `<button class="pk ${cls}${x === cur ? ' sel' : ''}" data-v="${x}" data-k="${key}" title="${esc(x)}">${icons[x] || x}</button>`).join('')}</div>`;
+  let body = '';
+  if (tab === 'color') body = `<h3>${esc(t('color'))}</h3><div class="swatches">${COLORS.concat(['#8d6e63', '#607d8b', '#1e2433', '#ffb4a2']).map(c => `<button class="sw${c === profile.color ? ' sel' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}<label class="sw cpick" title="${esc(t('ownColor'))}">🎨<input type="color" id="ccol" value="${profile.color}"></label></div>
+      <h3>${esc(t('shoes'))}</h3><div class="swatches">${SHOES.map(c => `<button class="sw shoe${c === profile.shoe ? ' sel' : ''}" data-s="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>`;
+  else if (tab === 'hat') body = `<h3>${esc(t('hat'))}</h3>${pick('hat', HATS, HAT_ICON, profile.hat, 'hat')}`;
+  else if (tab === 'face') body = `<h3>${esc(t('eyes'))}</h3>${pick('', EYES, EYE_ICON, profile.eyes, 'eyes')}<h3>${esc(t('acc'))}</h3>${pick('', ACCS, ACC_ICON, profile.acc, 'acc')}`;
+  else if (tab === 'fit') body = `<h3>${esc(t('outfit'))}</h3>${pick('', FITS, FIT_ICON, profile.fit, 'fit')}`;
+  else body = `<div class="photo">${myFace ? `<img src="${myFace}" alt="">` : '<div class="ph">🙂</div>'}<div class="small" style="text-align:left;margin:0">${esc(t('photoTip'))}</div></div>
+      ${btn('bPhoto', '📸 ' + esc(myFace ? t('photoChange') : t('photoAdd')), 'blue')}${myFace ? btn('bPhotoDel', '🗑️ ' + esc(t('faceRemove'))) : ''}`;
   panel(`<h2>🎨 ${esc(t('customize'))}</h2>
     <div class="field">${esc(t('name'))}<input type="text" id="pname" maxlength="14" value="${esc(profile.name)}" placeholder="${esc(t('player', { n: 1 }))}"></div>
-    <div class="field">${esc(t('color'))}<div class="swatches">${COLORS.map(c => `<button class="sw${c === profile.color ? ' sel' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div></div>
-    <div class="field">${esc(t('hat'))}<div class="hats">${HATS.map(h => `<button class="hat${h === profile.hat ? ' sel' : ''}" data-h="${h}">${HAT_ICON[h]}</button>`).join('')}</div></div>
-    ${btn('bBack', esc(t('back')), 'primary')}`, { left: true, dim: false });
+    <div class="tabs">${tabs.map(([k, ic]) => `<button class="tab${k === tab ? ' sel' : ''}" data-t="${k}" aria-label="${k}">${ic}</button>`).join('')}</div>
+    <div class="tabbody">${body}</div>
+    <div class="row">${btn('bRand', '🎲 ' + esc(t('random')))}${btn('bBack', esc(t('back')), 'primary')}</div>`, { left: true, dim: false });
   const inp = $('#pname'); inp.addEventListener('input', () => { profile.name = inp.value.slice(0, 14); saveProfile(); }); inp.addEventListener('keydown', e => e.stopPropagation());
-  const me = App.world && App.world.views.get(1);
-  on('.sw', (e, el) => { profile.color = el.dataset.c; saveProfile(); if (me) me.setColor(profile.color); ui.querySelectorAll('.sw').forEach(s => s.classList.toggle('sel', s === el)); });
-  on('.hat', (e, el) => { profile.hat = el.dataset.h; saveProfile(); if (me) me.setHat(profile.hat); ui.querySelectorAll('.hat').forEach(s => s.classList.toggle('sel', s === el)); });
+  on('.tab', (e, el) => customScreen(el.dataset.t));
+  on('.sw[data-c]', (e, el) => { profile.color = el.dataset.c; apply(); ui.querySelectorAll('.sw[data-c]').forEach(x => x.classList.toggle('sel', x === el)); });
+  on('.sw[data-s]', (e, el) => { profile.shoe = el.dataset.s; apply(); ui.querySelectorAll('.sw[data-s]').forEach(x => x.classList.toggle('sel', x === el)); });
+  const cc = $('#ccol'); if (cc) cc.addEventListener('input', () => { profile.color = cc.value; apply(); });
+  on('.pk', (e, el) => { profile[el.dataset.k] = el.dataset.v; apply(); ui.querySelectorAll(`.pk[data-k="${el.dataset.k}"]`).forEach(x => x.classList.toggle('sel', x === el)); });
+  on('#bRand', () => { const r = a => a[Math.floor(Math.random() * a.length)]; profile.color = r(COLORS); profile.hat = r(HATS); profile.eyes = r(EYES); profile.acc = Math.random() < 0.5 ? 'none' : r(ACCS); profile.fit = r(FITS); profile.shoe = r(SHOES); apply(); customScreen(tab); });
+  on('#bPhoto', () => {
+    hideUI(); App.camFace = true;
+    openFaceEditor({ t, initial: myFace,
+      onPreview: url => { const v = meView(); if (v) v.setFace(url); },
+      onSave: url => { myFace = url; if (url) store.set('face', url); else { try { localStorage.removeItem('paytak:face'); } catch (e) {} } App.faces[1] = url; },
+      onClose: res => { const v = meView(); if (v) v.setFace(myFace); customScreen('photo'); } });
+  });
+  on('#bPhotoDel', () => { myFace = null; try { localStorage.removeItem('paytak:face'); } catch (e) {} App.faces[1] = null; const v = meView(); if (v) v.setFace(null); customScreen('photo'); });
   on('#bBack', () => menuScreen());
 }
 function settingsScreen(back) {
@@ -603,8 +879,9 @@ function howScreen(back) {
     <kbd>W A S D</kbd><span>${esc(t('h_move'))}</span><kbd>🖱️</kbd><span>${esc(t('h_look'))}</span><kbd>Space</kbd><span>${esc(t('h_jump'))}</span>
     <kbd>🖱️ L · Q</kbd><span>${esc(t('h_grabL'))}</span><kbd>🖱️ R · E</kbd><span>${esc(t('h_grabR'))}</span><kbd>🖱️ ⇕</kbd><span>${esc(t('h_zoom'))}</span><kbd>Esc</kbd><span>${esc(t('h_pause'))}</span>
     <kbd>F</kbd><span>${esc(t('h_flop'))}</span><kbd>T</kbd><span>${esc(t('h_shout'))}</span><kbd>1 · 2 · 3</kbd><span>${esc(t('h_emote'))}</span><kbd>H</kbd><span>${esc(t('h_guide'))}</span>
+    <kbd>V</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
-    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span>
+    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span>
   </div><p class="small" style="text-align:left">🧗 ${esc(t('h_climb'))}<br>💡 ${esc(t('h_tip'))}</p>${btn('bBack', esc(t('back')), 'primary')}`);
   on('#bBack', () => back());
 }
@@ -635,13 +912,16 @@ function resume() { App.screen = 'game'; App.paused = false; hideUI(); if (App.l
 function finaleScreen() {
   App.screen = 'finale'; exitLock();
   panel(`<h1 class="logo" style="font-size:56px">🎉</h1><h2 style="text-align:center">${esc(t('finale'))}</h2><p class="tag">${esc(t('thanks'))} — ${esc(t('credits'))}</p>
-    ${App.mode !== 'client' ? btn('bLevels', esc(t('levels')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
+    ${App.mode !== 'client' ? btn('bLevels', '🗺️ ' + esc(t('map')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
   on('#bLevels', () => levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'));
   on('#bMenu', () => { if (App.mode === 'host') broadcast({ t: 'menu' }); goMenu(); });
 }
 
 /* ---------------- keyboard + gamepad menu navigation ---------------- */
 function onKey(e) {
+  if ((cine && cine.active) || App.screen === 'credits') { if (['Escape', 'Enter', 'Space', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); e.stopPropagation(); skipCine(); if (App.screen === 'game') grabMouse(); } return; }
+  if (App.chatting) return;
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && App.screen === 'game' && App.locals.length === 1) { e.preventDefault(); openChat(); return; }
   if (e.code === 'Escape') {
     if (App.screen === 'game') { openPause(); e.preventDefault(); }
     else if (App.screen === 'pause') { resume(); e.preventDefault(); }
@@ -656,6 +936,7 @@ function menuNav(dt) {
   const edges = padAnyEdge();
   for (const [pi, b] of edges) {
     audioInit();
+    if ((cine && cine.active) || App.screen === 'credits') { if (b === 0 || b === 1 || b === 9) skipCine(); continue; }
     if (App.screen === 'game') { if (b === 9) openPause(); if (b === 8) App.guideToggle = true; continue; }
     if (App.screen === 'llobby') {
       if (b === 0 && !App.roster.some(r => r.dev === 'gp' + pi)) { localJoinPad(pi); continue; }
@@ -711,7 +992,7 @@ function shot(name) {
       hold(ps, 26, w); ps[2].cheer = 5; ps[3].cheer = 5;
       App.camOverride = { p: [9.5, 4.2, 43.5], t: [0, 5.6, 50.5], fov: 58, span: 34 };
     } else if (name === 'lighthouse') {
-      const { w, ps } = shotSetup(3, BOTS);
+      const { w, ps } = shotSetup(4, BOTS);
       const pts = [[1.2, 18.4, 90.6], [-1.4, 18.4, 90.8], [2.6, 18.4, 92.4], [-2.6, 18.4, 92.0]];
       ps.forEach((p, i) => p.teleport(...pts[i])); hold(ps, 30, w);
       w.sparkObj.body.setTranslation({ x: 0, y: 19.0, z: 93 }, true); w.sparkObj.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -728,7 +1009,7 @@ function shot(name) {
       hold(ps, 200, w); ps[0].input.yaw = ps[0].facing = 0.6; ps[1].input.yaw = ps[1].facing = -0.6; face(ps[2], 0, 33); face(ps[3], 0, 33); ps[0].cheer = 5; ps[1].cheer = 5; hold(ps, 15, w);
       App.camOverride = { p: [0.5, 4.8, 13.2], t: [0, 2.0, 29], fov: 58, span: 26 };
     } else if (name === 'park') {
-      const { w, ps } = shotSetup(4, BOTS);
+      const { w, ps } = shotSetup(5, BOTS);
       ps[0].teleport(-4.6, 1.6, -2.6); ps[1].teleport(-1.6, 0.9, -0.2); ps[2].teleport(1.2, 0.9, -1.0); ps[3].teleport(0.0, 0.9, 1.4);
       hold(ps, 30, w); [1, 2, 3].forEach(i => face(ps[i], 1.5, -9));
       ps[1].input.emote = 2; ps[2].input.emote = 3; hold(ps, 3, w); ps[1].input.emote = 0; ps[2].input.emote = 0;
@@ -736,6 +1017,21 @@ function shot(name) {
       ps[3].startFlop(3); hold(ps, 24, w);
       const v0 = w.views.get(ps[0].id); if (v0) v0.say(t('wheeTxt0'), 5); const v2 = w.views.get(ps[2].id); if (v2) v2.say('😂', 5);
       App.camOverride = { p: [2.6, 3.0, -9.8], t: [-1.2, 1.9, 0.2], fov: 56, span: 22 };
+    } else if (name === 'storm') {
+      const { w, ps } = shotSetup(3, BOTS);
+      ps[0].teleport(0.4, 0.9, 24); ps[1].teleport(-2.2, 0.9, 21.5); ps[2].teleport(2.6, 0.9, 20.6); ps[3].teleport(-0.8, 0.9, 18.4);
+      hold(ps, 40, w); ps.forEach((p, i) => face(p, 2 + i, 6)); ps[0].startFlop(3);
+      w.villain.position.set(-2, 15, 33); hold(ps, 20, w);
+      strikeFx({ x: 0.6, y: 0, z: 25 }); ringWarn({ x: -3.6, y: 0, z: 17.6 }, 3); gfx.lightning = 0.7;
+      w.views.get(ps[1].id).say('AAAAA!', 5); w.views.get(ps[2].id).say(t('shout4'), 5);
+      App.camOverride = { p: [4.8, 2.4, 14.6], t: [-0.6, 2.4, 23], fov: 58, span: 26 };
+    } else if (name === 'style') {
+      App.shot = true; App.freeze = true; App.mode = 'menu'; hideUI();
+      const w = App.world, ps = w.players, looks = [{ c: '#ff8a5b', hat: 'crown', eyes: 'happy', fit: 'cape' }, { c: '#4f9dff', hat: 'headphones', eyes: 'big', acc: 'shades', fit: 'suit' }, { c: '#ffd04d', hat: 'viking', eyes: 'angry', acc: 'beard', fit: 'overalls' }, { c: '#b57bff', hat: 'bunny', eyes: 'round', acc: 'glasses', fit: 'scarf', shoe: '#ff5f57' }];
+      for (const o of w.sync) if (o.body.isDynamic() && o.body.mass() < 30) o.body.setTranslation({ x: o.cur.p.x + 6, y: o.cur.p.y, z: o.cur.p.z - 6 }, true);
+      ps.forEach((p, i) => { if (p.flop > 0) p.getUp(); const vv = w.views.get(p.id); if (vv && vv.bubble) vv.bubble.userData.t = 99; Object.assign(p.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0, pitch: 0 }); p.teleport(-2.7 + i * 1.8, 1.0, 1.0 + (i % 2) * 0.6); const v = w.views.get(p.id); v.setLook(looks[i]); });
+      hold(ps, 40, w); ps.forEach(p => face(p, 0.2, 9)); ps[0].cheer = 5; ps[2].input.emote = 2; hold(ps, 2, w); ps[2].input.emote = 0; hold(ps, 20, w);
+      ps.forEach(p => { p.input.yaw = p.facing; }); App.locals = []; App.camOverride = { p: [0.3, 1.8, 7.6], t: [0, 1.25, 1.3], fov: 48, span: 12 };
     } else return false;
     $('#toast').hidden = true; $('#done').hidden = true;
     for (const p of App.world.players) { const v = App.world.views.get(p.id); if (v) v.yaw = p.flop > 0 ? p.flopYaw : p.facing; }
@@ -746,7 +1042,8 @@ function shot(name) {
 
 /* ---------------- test & screenshot hooks ---------------- */
 window.__pk = {
-  App, gfx: () => gfx, world: () => App.world, startLevel: (n, mode = 'solo') => { App.mode = mode; if (!App.roster.length || mode === 'solo') App.roster = [{ id: 1, name: myName(), color: profile.color, hat: profile.hat, slot: 0, kind: 'local', dev: 'any' }]; startLevel(n); },
+  App, gfx: () => gfx, world: () => App.world, cine: () => cine, startLevel: (n, mode = 'solo', o = {}) => { App.mode = mode; if (!App.roster.length || mode === 'solo') App.roster = [me()]; startLevel(n, Object.assign({ intro: false }, o)); },
+  playPrologue, playIntro, playOutro, playFinale, skipCine, customScreen, levelsScreen, onlineScreen, quickMatch, roomsScreen, sendChat, openChat, profile, setFace,
   addBot: (color, hat) => { const w = App.world, id = 50 + w.players.length, slot = w.players.length; App.roster.push({ id, name: 'Bot', color, hat, slot, kind: 'bot' }); const p = w.addPlayer(slot, { id, name: 'Bot', color, hat }); return p; },
   input: (id, inp) => { const p = App.world.players.find(q => q.id === id); Object.assign(p.input, inp); const L = App.locals.find(l => l.id === id); if (L) { L.input = Object.assign({}, p.input); if (inp.yaw != null) L.yaw = inp.yaw; if (inp.pitch != null) L.pitch = inp.pitch; } },
   step: (n = 1) => { for (let i = 0; i < n; i++) { applyInputs(); App.world.step(); } },

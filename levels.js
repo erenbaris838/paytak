@@ -1,13 +1,14 @@
 // Level definitions. Coordinates in meters; players travel toward +Z.
 // Player: walk 4.6 m/s, jump lifts ~1.6 m, comfortable gaps <= 3 m, grab reach ~3.3 m when jumping.
-import { THREE } from './gfx.js';
+import { THREE, stormCloudMesh } from './gfx.js';
 const PI = Math.PI;
 
 export const LEVELS = [
-  { id: 'meadow', theme: 'morning', music: 0, build: meadow },
-  { id: 'windmill', theme: 'noon', music: 1, build: windmill },
-  { id: 'castle', theme: 'sunset', music: 2, build: castle },
-  { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse },
+  { id: 'meadow', theme: 'morning', music: 0, build: meadow, story: true },
+  { id: 'windmill', theme: 'noon', music: 1, build: windmill, story: true },
+  { id: 'castle', theme: 'sunset', music: 2, build: castle, story: true },
+  { id: 'storm', theme: 'storm', music: 5, build: storm, story: true },
+  { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse, story: true },
   { id: 'park', theme: 'noon', music: 0, build: park, free: true }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
@@ -78,6 +79,7 @@ function meadow(B) {
   // scenery
   B.scenery(0, 45, 60, 26, -4);
   B.decoIsland(-18, 2, 20, 8, 7); B.decoIsland(19, -2, 38, 10, 8); B.decoIsland(-20, 6, 62, 9, 9); B.decoIsland(17, 9, 78, 7, 7);
+  landmark(B, 'windmill', 34, 20, 250, 2);
 }
 
 /* ---------------- 2. Windmill Hill ---------------- */
@@ -127,6 +129,7 @@ function windmill(B) {
   B.balloon(-18.5, 16, 56.4, '#ff6b6b'); B.balloon(-11, 16, 56.8, '#ffd04d'); B.tree(-19.5, 16, 61.8, 1); B.tree(-10, 16, 62, 0.9, 'pine');
   B.scenery(-6, 32, 62, 26, 0);
   B.decoIsland(16, -2, 10, 10, 9); B.decoIsland(14, 6, 40, 9, 8); B.decoIsland(-32, 12, 48, 10, 9);
+  landmark(B, 'castle', -30, 26, 250, 2); landmark(B, 'meadow', 20, -6, -170, 2);
 }
 function windmillCap(B) {
   const g = new THREE.Group();
@@ -195,6 +198,7 @@ function castle(B) {
   B.add(flagPole(B), 1.8, 14, 69.2);
   B.scenery(0, 36, 64, 26, -2);
   B.decoIsland(-22, 4, 4, 9, 8); B.decoIsland(24, -4, 30, 10, 10); B.decoIsland(-24, 10, 60, 9, 8); B.decoIsland(20, 12, 72, 8, 8);
+  landmark(B, 'storm', 20, 24, 270, 2); landmark(B, 'windmill', -26, 0, -160, 2);
 }
 function coneRoof(B, r, h) { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 16), B.M.get('roof')); m.position.y = h / 2; m.castShadow = true; return m; }
 function crenels(B, r) { const g = new THREE.Group(); for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.4), B.M.get('stone')); m.position.set(Math.cos(a) * (r - 0.2), 0.3, Math.sin(a) * (r - 0.2)); m.rotation.y = -a; m.castShadow = true; g.add(m); } return g; }
@@ -249,6 +253,7 @@ function lighthouse(B) {
   B.sign(5.2, 5, 88.8, PI - 0.4, 'sLight');
   B.scenery(0, 50, 70, 30, -2);
   B.decoIsland(-22, 3, 14, 9, 8); B.decoIsland(22, 6, 30, 9, 9); B.decoIsland(-24, 9, 66, 10, 8); B.decoIsland(22, -2, 82, 10, 10);
+  landmark(B, 'storm', -24, -2, -150, 2); landmark(B, 'castle', 40, 4, -110, 1.6);
 }
 function pedestal(B) { const g = new THREE.Group(); const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 28), B.M.get('glow')); ring.rotation.x = PI / 2; ring.position.y = 0.05; g.add(ring); return g; }
 function barrelDrop(B, at, n, every) {
@@ -262,7 +267,7 @@ function barrelDrop(B, at, n, every) {
   } });
   pool.forEach((o, i) => { o.respawn = false; park(o, i); });
 }
-function lighthouseTower(B, x, y, z) {
+export function lighthouseTower(B, x, y, z) {
   // tower body: alternating stripes
   const h = 12, r = 2.4, seg = 6;
   for (let i = 0; i < seg; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r - i * 0.06 - 0.06, r - i * 0.06, h / seg, 32), B.M.get(i % 2 ? 'red' : 'white')); m.position.set(x, y + h / seg * (i + 0.5), z); m.castShadow = true; m.receiveShadow = true; B.root.add(m); }
@@ -297,6 +302,124 @@ function lighthouseTower(B, x, y, z) {
   let fw = 0; B.anim.push((t, dt) => { if (!B.finished) return; fw -= dt; if (fw <= 0) { fw = 0.5 + Math.random() * 0.5; B.gfx.fx.confetti({ x: x + (Math.random() - 0.5) * 30, y: y + 18 + Math.random() * 10, z: z + (Math.random() - 0.5) * 30 }, 40); } });
 }
 function colCyl(B, hh, r) { return B.cylDesc(hh, r); }
+
+/* ---------------- 4. Storm Pass: lightning, a crumbling bridge, a co-op lift, a zipline and a boulder chase ---------------- */
+function storm(B) {
+  B.killY = -25;
+  // A: start
+  B.island(0, 0, 0, 16, 14, { h: 2.2 });
+  B.checkpoint(0, 0, -1, 0, { w: 12, d: 8, hidden: true });
+  B.sign(-4.6, 0, 3.6, PI + 0.3, 'sStorm');
+  B.tree(-6.2, 0, -4.6, 1.1, 'pine'); B.tree(6.0, 0, -5.2, 0.9, 'pine'); B.rock(5.8, 0, 3.8, 1.3); B.rock(-6.4, 0, 0.6, 0.9); B.lamp(-2.2, 0, 6); B.lamp(2.2, 0, 6);
+  // B: lightning field (gap 7..9)
+  B.island(0, 0, 25, 14, 32, { h: 2.0 });
+  B.sign(4.2, 0, 11.2, PI - 0.3, 'sLightning');
+  B.rock(-4.5, 0, 17, 1.4); B.rock(4.8, 0, 27, 1.1); B.rock(-3.2, 0, 34.5, 1.0); B.tree(5.6, 0, 20.5, 0.9, 'pine'); B.tree(-5.8, 0, 29, 1.0, 'pine');
+  B.crate(2.2, 0, 15, 1); B.crate(-2.0, 0, 24, 1); B.crate(3.0, 0, 31.5, 0.8); B.barrel(-4.6, 0, 22);
+  B.checkpoint(0, 0, 38, 1, { w: 12, d: 5, flag: [-5.6, 39.2] });
+  // C: crumbling bridge
+  B.sign(4.6, 0, 39.4, PI - 0.4, 'sCrumble');
+  for (const [x, z, y] of [[0, 43.0, 0], [1.3, 45.6, 0], [-0.6, 48.2, 0], [0.9, 50.8, 0]]) B.crumble(x, y, z, 2.2, 2.2, { delay: 0.85 });
+  B.block(0, -0.25, 53.9, 3, 0.5, 3, { mat: 'stone' });
+  for (const [x, z, y] of [[-0.5, 56.8, 0.45], [0.4, 59.4, 0.9], [-0.3, 62.0, 1.35]]) B.crumble(x, y, z, 2.4, 2.4, { delay: 1.0 });
+  // D: lift canyon (top 2) under a 7 m cliff
+  B.island(0, 2, 70, 14, 12, { h: 4 });
+  B.checkpoint(0, 2, 67, 2, { w: 12, d: 5, flag: [5.6, 64.8] });
+  B.button(-3.2, 2, 71.2, 'plate', { r: 1.25, need: 95, color: '#ffb347' });
+  B.crate(-5.2, 2, 66.6, 1, { density: 64 }); B.crate(-1.2, 2, 66.2, 1, { density: 64 });
+  B.sign(-5.6, 2, 69.2, PI + 0.45, 'sLift');
+  B.mover(4.4, 2, 74.55, 2.8, 0.3, 2.8, { path: [[0, 0, 0], [0, 7, 0]], speed: 1.5, wait: 1.4, sig: ['plate', 'liftUp'] });
+  B.lamp(-6, 2, 74.5, 2.4); B.rock(6.2, 2, 66, 1);
+  // E: cliff top with a sweeper, then the zipline
+  B.island(0, 9, 84, 14, 16, { h: 11, depth: 12 });
+  B.checkpoint(0, 9, 79, 3, { w: 12, d: 5, flag: [-5.6, 77] });
+  B.lever(2.2, 9, 77.4, PI / 2, 'liftUp', { color: '#ffb347' });
+  B.sign(-2.0, 9, 77.0, PI, 'sHelpUp');
+  B.sweeper(0, 9, 86, 4.6, 1.2, { arms: 2, h: 0.5 });
+  B.sign(4.4, 9, 90.6, PI - 0.5, 'sZip');
+  B.zipline([0, 10.55, 91.0], [0, 8.3, 119.0], { baseA: 9, baseC: 5.5, speed: 7 });
+  // F: landing + boulder chase down a long ramp
+  B.island(0, 5.5, 124, 14, 14, { h: 3 });
+  B.checkpoint(0, 5.5, 122, 4, { w: 12, d: 7, flag: [5.6, 118.6] });
+  B.sign(-4.4, 5.5, 128.4, PI + 0.3, 'sRun');
+  B.ramp(0, 0, 151, 5, 40, 5.5, PI, { mat: 'stone' });
+  for (const s of [-1, 1]) B.ramp(s * 2.75, 0.9, 151, 0.5, 40, 5.5, PI, { mat: 'darkwood' });
+  B.island(-7.5, 8.5, 133.5, 5, 5, { h: 2.4, flowers: 0 });
+  B.ramp(-3.9, 5.05, 133.5, 3, 2.6, 3.4, -PI / 2, { mat: 'stone' });
+  B.boulder(-7.6, 8.5, 133.5, { r: 1.5, trigger: [-3, 139, 3, 150, 1], push: [4.5, 0, 0.6], max: 5.6, density: 30 });
+  // G: bottom island, step aside!
+  B.island(0, 0, 179, 16, 16, { h: 2.4 });
+  B.checkpoint(-4.5, 0, 176, 5, { w: 16, d: 8, flag: [-7.4, 172] });
+  B.rock(-6, 0, 183, 1.2); B.tree(-6.4, 0, 177.5, 0.9, 'pine');
+  // H: the wind cannon. Pull both levers to blow the storm cloud away
+  B.island(17, 0, 179, 12, 16, { h: 2.4 });
+  B.sign(11.8, 0, 173.2, -PI / 2 - 0.3, 'sLevers');
+  B.lever(12.2, 0, 184.6, 0, 'L1', { color: '#6fd0ff' }); B.lever(21.8, 0, 173.6, 0, 'L2', { color: '#6fd0ff' });
+  windCannon(B, 17, 0, 178);
+  B.block(13.2, 1.6, 186.6, 0.6, 3.2, 3.6, { mat: 'stone' }); B.block(20.8, 1.6, 186.6, 0.6, 3.2, 3.6, { mat: 'stone' }); B.block(17, 1.6, 188.2, 8.2, 3.2, 0.6, { mat: 'stone' }); B.block(17, 3.35, 186.6, 8.2, 0.3, 3.8, { mat: 'stone' });
+  B.gate(17, 0, 184.9, 7.0, 3.2, 0.3, { sig: ['L1', 'L2'], style: 'bars', move: [0, 3.3, 0], speed: 2.2, nograb: true });
+  B.exit(17, 0, 186.6);
+  B.storm({ zones: [[-7, 9, 7, 41], [-7, 81, 7, 88.5, 8, 14], [-8, 171, 23, 187, -1, 4]], off: 'blast', every: 2.0 });
+  // the villain + scenery
+  const cloud = stormCloudMesh(1.6); cloud.userData.noBatch = true; B.root.add(cloud); B.villain = cloud; cloud.position.set(0, 22, 40);
+  let gone = 0;
+  B.anim.push((t, dt) => {
+    cloud.userData.tick(t);
+    const blast = B.blasted || B.finished; let sz = 0, n = 0; for (const v of B.views.values()) { sz += v.root.position.z; n++; }
+    if (!blast) { const want = Math.min(200, Math.max(30, (n ? sz / n : 18) + 22)); cloud.position.z += (want - cloud.position.z) * Math.min(1, dt * 0.35); cloud.position.x += ((want > 168 ? 17 : 0) - cloud.position.x) * Math.min(1, dt * 0.3); cloud.position.y = 20 + (want > 168 ? -2 : 0) + Math.sin(t * 0.5) * 0.8; cloud.rotation.y = Math.sin(t * 0.3) * 0.15 + Math.PI; }
+    else { gone = Math.min(1, gone + dt * 0.25); cloud.position.y += dt * (4 + gone * 18); cloud.position.z += dt * 10; cloud.scale.setScalar(1.6 * (1 - gone * 0.85)); cloud.rotation.z += dt * 2 * gone; cloud.visible = gone < 1; }
+  });
+  B.decoIsland(-22, 2, 20, 9, 8); B.decoIsland(20, 6, 50, 10, 9); B.decoIsland(-24, 12, 92, 9, 8); B.decoIsland(24, 4, 130, 10, 10); B.decoIsland(-20, -4, 165, 9, 9);
+  B.scenery(0, 90, 120, 34, -4);
+  landmark(B, 'lighthouse', 40, 18, 340, 2); landmark(B, 'castle', -34, 10, -150, 1.8);
+}
+// the wind cannon: when both levers are pulled it charges and blasts the cloud away
+function windCannon(B, x, y, z) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 0.8, 24), B.M.get('stoneplain')); base.position.y = 0.4; g.add(base);
+  const piv = new THREE.Group(); piv.position.y = 1.6; piv.rotation.x = -0.75; g.add(piv);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.55, 4.2, 28, 1, true), new THREE.MeshStandardMaterial({ color: '#5a6b85', roughness: 0.35, metalness: 0.7, side: THREE.DoubleSide })); barrel.position.y = 1.6; piv.add(barrel);
+  for (const yy of [0.3, 1.6, 2.9]) { const band = new THREE.Mesh(new THREE.TorusGeometry(1.42 - yy * 0.05, 0.09, 8, 28), B.M.get('yellow')); band.rotation.x = Math.PI / 2; band.position.y = yy; piv.add(band); }
+  const fan = new THREE.Group(); fan.position.y = 0.4; piv.add(fan);
+  for (let i = 0; i < 6; i++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.35), B.M.get('fan')); bl.position.x = 0.55; bl.rotation.x = 0.5; const p = new THREE.Group(); p.rotation.y = i / 6 * Math.PI * 2; p.add(bl); fan.add(p); }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.userData.noBatch = true; B.add(g, x, y, z);
+  B.staticCol(B.cylDesc(0.4, 2.2), x, y + 0.4, z);
+  B.block(x, y + 1.9, z + 0.4, 2.4, 2.2, 2.0, { mat: 'metal' });
+  let st = 0, t0 = 0, spin = 0;
+  B.devices.push({ kind: 'windcannon', step: (dt) => {
+    const on = B.sig(['L1', 'L2']) >= 0.5;
+    if (st === 0 && on) { st = 1; t0 = 0; B.charging = true; B.ev('charge', { x, y: y + 2, z }, -1); }
+    if (st === 1) { t0 += dt; if (t0 > 1.6) { st = 2; B.blasted = true; B.ev('wind', { x, y: y + 4, z: z + 3 }, -1); B.ev('blast', { x, y: y + 4, z }, -1); } }
+    if (st === 2) B.setSig('blast', 1);
+  } });
+  B.anim.push((t, dt) => { const on = B.charging || B.blasted; spin += dt * (on ? 30 : 1.5); fan.rotation.y = spin; if (on && Math.random() < 0.7) B.gfx.fx.emit({ p: new THREE.Vector3(x + (Math.random() - 0.5) * 2, y + 3.5, z + 1.5), v: new THREE.Vector3((Math.random() - 0.5) * 2, 14 + Math.random() * 6, 10 + Math.random() * 4), life: 1.2, size: 0.08, col: '#e8f4ff', drag: 0.3 }); });
+}
+// far-away silhouettes of the other islands, so the world feels connected
+function landmark(B, kind, x, y, z, s = 1) {
+  B.decoIsland(x, y, z, 16 * s, 14 * s, { h: 2 * s });
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); g.userData.noBatch = true; B.root.add(g);
+  const M = n => B.M.get(n);
+  if (kind === 'windmill') {
+    const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.9, 7, 14), M('stone')); tw.position.y = 3.5; g.add(tw);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 14), M('roof')); roof.position.y = 8.1; g.add(roof);
+    const sails = new THREE.Group(); sails.position.set(0, 7, 1.9); g.add(sails);
+    for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.rotation.z = i * PI / 2; const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 0.12), M('white')); b.position.y = 2.8; p.add(b); sails.add(p); }
+    B.anim.push(t => { sails.rotation.z = t * 0.5; });
+  } else if (kind === 'castle') {
+    for (const [tx, tz, th] of [[-3.5, 0, 7], [3.5, 0, 7], [0, -2.5, 10]]) { const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.3, th, 14), M('stone')); tw.position.set(tx, th / 2, tz); g.add(tw); const rf = new THREE.Mesh(new THREE.ConeGeometry(1.6, 2.2, 14), M('roof')); rf.position.set(tx, th + 1.1, tz); g.add(rf); }
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(7, 4, 1), M('stone')); wall.position.set(0, 2, 0.4); g.add(wall);
+  } else if (kind === 'lighthouse') {
+    for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1.5 - i * 0.08 - 0.08, 1.5 - i * 0.08, 2, 16), M(i % 2 ? 'red' : 'white')); m.position.y = 1 + i * 2; g.add(m); }
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.8, 14, 10), new THREE.MeshStandardMaterial({ color: '#fff4d0', emissive: '#ffcf66', emissiveIntensity: 0.15 })); lamp.position.y = 10.8; g.add(lamp); B.farLamp = lamp;
+    const rf = new THREE.Mesh(new THREE.ConeGeometry(1.2, 1.2, 14), M('red')); rf.position.y = 12; g.add(rf);
+  } else if (kind === 'storm') {
+    for (let i = 0; i < 5; i++) { const r = new THREE.Mesh(new THREE.ConeGeometry(0.8 + i * 0.2, 4 + (i % 3) * 2, 5), M('rock')); r.position.set((i - 2) * 2.4, 2, (i % 2) * 2 - 1); g.add(r); }
+    const c = stormCloudMesh(0.9); c.position.y = 12; g.add(c); B.anim.push(t => c.userData.tick(t));
+  } else if (kind === 'meadow') {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 2.6), M('white')); h.position.set(-2, 1.2, 0); g.add(h); const rf = new THREE.Mesh(new THREE.ConeGeometry(2.4, 1.6, 4), M('roof')); rf.position.set(-2, 3.2, 0); rf.rotation.y = PI / 4; g.add(rf);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+}
 
 /* ---------------- 5. Bouncy Park (bonus playground) ---------------- */
 function park(B) {

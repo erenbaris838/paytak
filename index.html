@@ -107,7 +107,63 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 #loading .bean::before{left:16px}#loading .bean::after{right:16px}
 @keyframes hop{from{transform:translateY(0) scale(1.05,.95)}to{transform:translateY(-22px) scale(.96,1.04)}}
 .split-label{position:fixed;font:900 14px var(--font);color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5}
-@media (max-width:520px){.panel{padding:20px 18px 18px;border-radius:24px}.btn{padding:12px 14px;font-size:16px}.btn.primary{font-size:18px}}
+/* 2.0: cutscenes, map, character creator, chat */
+#cine{position:fixed;inset:0;z-index:12;pointer-events:auto;cursor:pointer}
+#cine::before,#cine::after{content:"";position:absolute;left:0;right:0;height:0;background:#0b0f1c;transition:height .5s ease}
+#cine::before{top:0}#cine::after{bottom:0}
+#cine.on::before,#cine.on::after{height:11vh}
+#cine .skipc{position:absolute;right:18px;bottom:calc(11vh + 10px);color:rgba(255,255,255,.75);font:800 13px var(--font);opacity:0;transition:opacity .6s .8s}
+#cine.on .skipc{opacity:1}
+#sub{position:fixed;left:50%;bottom:calc(11vh + 22px);transform:translateX(-50%) translateY(10px);max-width:min(860px,92vw);text-align:center;color:#fff;font:800 clamp(17px,2.4vw,26px)/1.35 var(--font);text-shadow:0 2px 0 #1a2340,0 3px 12px rgba(0,0,0,.6);z-index:13;opacity:0;transition:opacity .35s,transform .35s;pointer-events:none}
+#sub.show{opacity:1;transform:translateX(-50%)}
+#sub b{display:block;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;color:#ffd23a;margin-bottom:2px}
+#sub.villain span{color:#d9e4ff;font-style:italic}
+#fade{position:fixed;inset:0;z-index:14;opacity:0;pointer-events:none;background:#fff}
+#credits{position:fixed;inset:0;z-index:15;background:radial-gradient(ellipse at center,#22305a,#0b1020);overflow:hidden;color:#fff;text-align:center;cursor:pointer}
+#credits .roll{position:absolute;left:0;right:0;top:100%;animation:roll 22s linear forwards;font-weight:800}
+#credits h1{font-size:64px;margin:0 0 6px;-webkit-text-stroke:2px #2a4466;paint-order:stroke fill}
+#credits h2{font-size:42px;margin:60px 0 6px}#credits h3{margin:40px 0 6px;color:#ffd23a;letter-spacing:.12em;text-transform:uppercase;font-size:14px}
+#credits p{margin:6px 0;font-size:20px}
+#credits .skipc{position:absolute;right:18px;bottom:16px;opacity:.7;font:800 13px var(--font)}
+@keyframes roll{to{transform:translateY(calc(-100% - 100vh))}}
+#big{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);font:900 clamp(56px,12vw,140px) var(--font);color:#fff;-webkit-text-stroke:4px #c0392b;paint-order:stroke fill;text-shadow:0 8px 0 #7a1f17,0 14px 40px rgba(0,0,0,.4);z-index:7;pointer-events:none}
+#big.go{animation:bigin 2.1s cubic-bezier(.2,1.6,.4,1) forwards}
+@keyframes bigin{0%{transform:translate(-50%,-50%) scale(.3) rotate(-8deg);opacity:0}15%{transform:translate(-50%,-50%) scale(1.15) rotate(3deg);opacity:1}25%{transform:translate(-50%,-50%) scale(1) rotate(-2deg)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%) scale(1.05)}}
+#chat{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(90px,env(safe-area-inset-bottom));width:min(420px,70vw);z-index:8;pointer-events:none}
+#chatlog .cl{background:rgba(15,25,45,.55);color:#fff;border-radius:12px;padding:5px 10px;margin-top:4px;font:700 14px var(--font);width:max-content;max-width:100%;transition:opacity .8s}
+#chatlog .cl.old{opacity:0}
+#chatin{width:100%;margin-top:6px;font:700 15px var(--font);padding:9px 12px;border-radius:12px;border:2px solid rgba(255,255,255,.7);background:rgba(15,25,45,.8);color:#fff;pointer-events:auto;outline:none}
+.spinner{width:42px;height:42px;margin:16px auto;border-radius:50%;border:5px solid #dfe7f1;border-top-color:var(--accent);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pl.away{opacity:.55}.pl.room span{display:flex;flex-direction:column;flex:1}.pl.room small{font-weight:700;color:var(--soft);font-size:12px}
+.btn.sm{width:auto;margin:0;padding:8px 14px;font-size:14px}
+.map{position:relative;height:min(52vh,380px);border-radius:22px;background:radial-gradient(ellipse at 30% 30%,#d9f1ff,#9fd3f5 60%,#7ab9e6);overflow:hidden;margin:4px 0 10px;box-shadow:inset 0 0 0 3px rgba(255,255,255,.6)}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.map path{fill:none;stroke:rgba(255,255,255,.55);stroke-width:1.1;stroke-dasharray:2 2;vector-effect:non-scaling-stroke}
+.map path.on{stroke:#fff;stroke-dasharray:none;stroke-width:4}
+.node{position:absolute;transform:translate(-50%,-50%);border:0;background:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;font:800 13px var(--font);color:#21324a;padding:0;width:120px}
+.node .isl{width:64px;height:48px;border-radius:50% 50% 46% 46%;background:var(--c);display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 6px 0 rgba(0,0,0,.18),0 10px 20px rgba(20,40,80,.25);transition:transform .15s}
+.node:hover .isl,.node:focus-visible .isl{transform:translateY(-3px) scale(1.08)}
+.node b{margin-top:6px;background:rgba(255,255,255,.9);border-radius:10px;padding:2px 8px;white-space:nowrap}
+.node small{font-weight:700;color:#3d5170;font-size:11px;margin-top:2px}
+.node i{position:absolute;top:-22px;font-style:normal;font-size:22px;animation:wob 1.4s ease-in-out infinite}
+.node.locked{filter:grayscale(.9) brightness(.9);pointer-events:none}.node.locked .isl::after{content:"🔒";position:absolute;font-size:16px;margin:-30px 0 0 44px}
+.node:focus-visible{outline:none}.node:focus-visible b{outline:3px solid #fff}
+.tabs{display:flex;gap:6px;margin:10px 0 4px}.tab{flex:1;border:2px solid var(--line);background:#fff;border-radius:14px;padding:8px 0;font-size:22px;cursor:pointer}
+.tab.sel{border-color:var(--ink);background:#eef3fa}
+.tabbody{min-height:150px}
+.picks{display:flex;flex-wrap:wrap;gap:6px}.pk{border:2px solid var(--line);background:#fff;border-radius:12px;padding:6px 9px;font-size:22px;cursor:pointer;min-width:46px}
+.pk.sel{border-color:var(--ink);background:#eef3fa;box-shadow:0 0 0 2px var(--ink)}
+.swatches .cpick{display:flex;align-items:center;justify-content:center;font-size:15px;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);position:relative;overflow:hidden}
+.swatches .cpick input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.photo{display:flex;gap:12px;align-items:center;margin:6px 0}.photo img,.photo .ph{width:84px;height:96px;border-radius:50%;object-fit:cover;flex:none;background:#eef3fa;display:flex;align-items:center;justify-content:center;font-size:40px;box-shadow:0 0 0 3px #fff,0 0 0 5px var(--line)}
+#faceEd{position:fixed;inset:0;z-index:16;display:flex;align-items:center;justify-content:flex-start;padding:16px;padding-left:max(4vw,16px);pointer-events:none}
+#faceEd .panel{pointer-events:auto;width:min(380px,100%)}
+.fstage{position:relative;width:min(256px,70vw);aspect-ratio:1;margin:4px auto;border-radius:20px;overflow:hidden;background:#dfe7f1;touch-action:none}
+.fstage canvas{position:absolute;inset:0;width:100%;height:100%}
+.fstage #feG{cursor:grab}
+#tSelfie{width:54px;height:54px;font-size:24px;right:max(100px,env(safe-area-inset-right));bottom:max(200px,env(safe-area-inset-bottom))}
+@media (max-width:520px){.panel{padding:20px 18px 18px;border-radius:24px}.btn{padding:12px 14px;font-size:16px}.btn.primary{font-size:18px}.node{width:90px}.node .isl{width:48px;height:38px;font-size:20px}}
 </style>
 </head>
 <body>
@@ -116,20 +172,27 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 <div id="hud">
   <div id="title"></div>
   <div id="hint"></div>
-  <div id="chip" hidden><button class="chipb" id="bCode"></button><button class="chipb" id="bPause" aria-label="Menu">☰</button></div>
+  <div id="chip" hidden><button class="chipb" id="bNet" hidden></button><button class="chipb" id="bCode"></button><button class="chipb" id="bPause" aria-label="Menu">☰</button></div>
   <div id="fps"></div>
 </div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div>
+  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div>
   <div class="tb" id="tPause">☰</div>
 </div>
 <div id="done" hidden></div>
 <div id="awards" hidden></div>
 <div id="guide" hidden></div>
+<div id="big" hidden></div>
+<div id="chat"><div id="chatlog"></div><input id="chatin" maxlength="80" autocomplete="off" spellcheck="false" hidden></div>
 <div id="ui"></div>
+<div id="cine" hidden><div class="skipc">⏭</div></div>
+<div id="sub"></div>
+<div id="fade" hidden></div>
+<div id="credits" hidden></div>
 <div id="toast" hidden></div>
 <script src="lang.js"></script>
+<script src="lang2.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

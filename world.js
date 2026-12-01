@@ -43,7 +43,7 @@ export class Player {
     this.gvel = new V3(); this.dizzy = 0; this.launched = 0; this.cheer = 0; this.walk = 0; this.lastVy = 0; this.airT = 0;
     // fun state: ragdoll flop, emotes, shouts, screams + stats for the end-of-level awards
     this.flop = 0; this.flopT = 0; this.flopYaw = 0; this.flopHeld = false; this.shoutHeld = false; this.emoteHeld = 0; this.emote = 0; this.emoteT = 0; this.shoutCD = 0; this.screamed = false; this.bounceCD = 0;
-    this.stats = { falls: 0, flops: 0, jumps: 0, air: 0, hugs: 0, shouts: 0, emotes: 0, dist: 0 };
+    this.stats = { falls: 0, flops: 0, jumps: 0, air: 0, hugs: 0, shouts: 0, emotes: 0, dist: 0, zaps: 0 };
     this.prev = { p: new V3(sp.x, sp.y, sp.z), h: [new V3(), new V3()] }; this.cur = { p: new V3(sp.x, sp.y, sp.z), h: [new V3(), new V3()] };
     this.readCur(); this.prev.p.copy(this.cur.p); this.prev.h[0].copy(this.cur.h[0]); this.prev.h[1].copy(this.cur.h[1]);
     this.vel = new V3();
@@ -273,7 +273,7 @@ export class Player {
   state(alpha) {
     const a = alpha;
     const q = this.flop > 0 ? this.body.rotation() : null;
-    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0 };
+    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0 };
   }
 }
 
@@ -379,7 +379,7 @@ export class World {
     g.userData.noBatch = true; this.anim.push(t => { g.rotation.z = Math.sin(t * 1.3 + x) * 0.08; g.rotation.x = Math.cos(t * 1.1 + z) * 0.06; }); return g;
   }
   cloud(x, y, z, s = 3) { const c = cloudMesh(this.M, s, Math.floor(x * 3 + z * 7 + y)); this.add(c, x, y, z); c.castShadow = false; c.userData.noBatch = true; const sp = 0.15 + this.rng() * 0.2; this.anim.push(t => { c.position.x = x + Math.sin(t * 0.03 * sp + z) * 6; }); return c; }
-  decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, o); this.add(g, x, y, z); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); t.position.set(x + (r() - 0.5) * w * 0.7, y, z + (r() - 0.5) * d * 0.7); this.root.add(t); } return g; }
+  decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, o); this.add(g, x, y, z); g.userData.noBatch = true; (this.decos || (this.decos = [])).push(g); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); t.position.set(x + (r() - 0.5) * w * 0.7, y, z + (r() - 0.5) * d * 0.7); this.root.add(t); } return g; }
   scenery(cx, cz, rad, n, y0 = -6) { const r = this.rng; for (let i = 0; i < n; i++) { const a = r() * 6.28, d = rad * (0.75 + r() * 0.6); const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 1.3; if (r() > 0.45) this.decoIsland(x, y0 + (r() - 0.5) * 22, z, 5 + r() * 9, 5 + r() * 9); else this.cloud(x, y0 - 14 + (r() - 0.5) * 30, z, 3 + r() * 5); } }
   sign(x, y, z, yaw, key, o = {}) {
     const g = new THREE.Group(); const w = o.w || 2.6, h = o.h || 1.3;
@@ -537,7 +537,7 @@ export class World {
     const spd = o.speed || 2, wait = o.wait ?? 1.2;
     const dv = { kind: 'mover', s: o.offset ? o.offset * total : 0, dir: 1, pause: 0, active: !o.sig, tr,
       step: (dt) => {
-        if (o.sig) { const on = this.sig(o.sig) >= 0.5; if (o.latch) { if (on) dv.active = true; } else dv.active = on; }
+        if (o.sig) { const on = Array.isArray(o.sig) ? o.sig.some(n => this.sig(n) >= 0.5) : this.sig(o.sig) >= 0.5; if (o.latch) { if (on) dv.active = true; } else dv.active = on; }
         if (dv.active) { if (dv.pause > 0) dv.pause -= dt; else { dv.s += dv.dir * spd * dt; if (dv.s >= total) { dv.s = total; dv.dir = -1; dv.pause = wait; } else if (dv.s <= 0) { dv.s = 0; dv.dir = 1; dv.pause = wait; } } }
         else if (o.sig && !o.latch) { dv.s = Math.max(0, dv.s - spd * dt); dv.dir = 1; }
         let s = dv.s, i = 0; while (i < segL.length - 1 && s > segL[i]) { s -= segL[i]; i++; }
@@ -703,6 +703,124 @@ export class World {
       const pl = this.players.find(q => q.body.handle === b.handle); if (pl) { pl.launched = T + 0.1; pl.hands.forEach(h => h.setLinvel({ x: vx, y: vy, z: vz }, true)); this.ev('whee', p, pl.slot); }
     }
     this.ev('launch', bp);
+  }
+  /* ---------- storm pass: action devices ---------- */
+  // stone slab that shakes, then drops away a moment after someone stands on it, and comes back later
+  crumble(x, y, z, w = 2.2, d = 2.2, o = {}) {
+    const h = 0.45, b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y - h / 2, z);
+    const col = this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(1).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const top = new THREE.Mesh(rbox(w, h, d, 0.08), this.M.get('stone')); g.add(top);
+    const crack = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.8, d * 0.8), new THREE.MeshBasicMaterial({ map: crackTex(), transparent: true, depthWrite: false })); crack.rotation.x = -Math.PI / 2; crack.position.y = h / 2 + 0.005; g.add(crack);
+    const under = new THREE.Mesh(new THREE.ConeGeometry(Math.min(w, d) * 0.5, 1.1, 6), this.M.get('rock')); under.rotation.x = Math.PI; under.position.y = -h / 2 - 0.5; g.add(under);
+    this.shadow(g); const tr = this.track(b, g, { respawn: false });
+    const y0 = y - h / 2, wait = o.delay ?? 0.6;
+    const dv = { kind: 'crumble', st: 'idle', t: 0, vy: 0, yy: y0, tr,
+      step: (dt) => {
+        if (dv.st === 'idle') { if (this.players.some(p => p.groundCol === col.handle)) { dv.st = 'shake'; dv.t = 0; this.ev('crumble', { x, y, z }, -1, 0); } b.setNextKinematicTranslation({ x, y: y0, z }); }
+        else if (dv.st === 'shake') { dv.t += dt; const j = 0.05 * Math.min(1, dv.t / wait + 0.3); b.setNextKinematicTranslation({ x: x + (this.rng() - 0.5) * j, y: y0 + (this.rng() - 0.5) * j, z: z + (this.rng() - 0.5) * j }); if (dv.t > wait) { dv.st = 'fall'; dv.t = 0; dv.vy = 0; dv.yy = y0; this.ev('crumble', { x, y, z }, -1, 1); } }
+        else if (dv.st === 'fall') { dv.t += dt; dv.vy += GRAV * 0.8 * dt; dv.yy += dv.vy * dt; b.setNextKinematicTranslation({ x, y: dv.yy, z }); if (dv.t > 1.4) { dv.st = 'gone'; dv.t = 0; col.setEnabled(false); b.setNextKinematicTranslation({ x, y: y0 - 80, z }); } }
+        else if (dv.st === 'gone') { dv.t += dt; if (dv.t > (o.back ?? 3.5) && !this.players.some(p => Math.abs(p.cur.p.x - x) < w / 2 + 0.6 && Math.abs(p.cur.p.z - z) < d / 2 + 0.6 && Math.abs(p.cur.p.y - y) < 2)) { col.setEnabled(true); dv.st = 'idle'; b.setNextKinematicTranslation({ x, y: y0, z }); this.ev('poof', { x, y, z }); } }
+      } };
+    this.devices.push(dv); return dv;
+  }
+  // thunder strikes: a warning ring appears under a player, then lightning hits it
+  storm(o = {}) {
+    const every = o.every || 1.9, warn = o.warn || 1.15, rad = o.r || 1.7, strikes = [];
+    const d = { kind: 'storm', t: 2, strikes,
+      step: (dt) => {
+        d.t -= dt;
+        for (let i = strikes.length - 1; i >= 0; i--) { const s = strikes[i]; s.t -= dt; if (s.t <= 0) { strikes.splice(i, 1); this.zap(s.p, rad); } }
+        if (d.t > 0) return;
+        d.t = every * (0.7 + this.rng() * 0.6);
+        if (this.finished || (o.off && this.sig(o.off) >= 0.5)) return;
+        const cand = this.players.filter(p => p.flop <= 0 && !p.grab.some(g => g && g.fixed) && o.zones.some(z => p.cur.p.x > z[0] && p.cur.p.x < z[2] && p.cur.p.z > z[1] && p.cur.p.z < z[3] && p.cur.p.y > (z[4] ?? -9) && p.cur.p.y < (z[5] ?? 99)));
+        if (!cand.length) return;
+        const p = cand[Math.floor(this.rng() * cand.length)], v = p.vel;
+        const tx = p.cur.p.x + v.x * 0.8 + (this.rng() - 0.5) * 2.4, tz = p.cur.p.z + v.z * 0.8 + (this.rng() - 0.5) * 2.4;
+        const hit = this.pw.castRay(new R.Ray({ x: tx, y: p.cur.p.y + 5, z: tz }, { x: 0, y: -1, z: 0 }), 12, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, c => { const bb = c.parent(); return !bb || bb.isFixed() || bb.isKinematic(); });
+        if (!hit) return;
+        const gp = { x: r3(tx), y: r3(p.cur.p.y + 5 - hit.timeOfImpact), z: r3(tz) }; strikes.push({ p: gp, t: warn }); this.ev('warn', gp, -1, warn);
+      } };
+    this.devices.push(d); return d;
+  }
+  zap(p, rad = 1.7) {
+    this.ev('zap', p, -1);
+    for (const pl of this.players) {
+      const dx = pl.cur.p.x - p.x, dz = pl.cur.p.z - p.z, dd = Math.hypot(dx, dz);
+      if (dd < rad && Math.abs(pl.cur.p.y - p.y) < 2.6) { const k = 1 - dd / rad * 0.5, nx = dd > 0.05 ? dx / dd : 1, nz = dd > 0.05 ? dz / dd : 0; pl.releaseAll(); pl.body.setLinvel({ x: nx * 6.5 * k, y: 6 * k + 2, z: nz * 6.5 * k }, true); pl.startFlop(1.3); pl.stats.zaps++; this.ev('scream', pl.cur.p, pl.slot); }
+    }
+    for (const b of this.bodiesIn(p.x, p.y + 0.8, p.z, rad, 1, rad)) if (!this.isPlayerPart(b)) b.applyImpulse({ x: 0, y: b.mass() * 5, z: 0 }, true);
+  }
+  // a huge rock that waits behind a ledge and rolls after the players once someone crosses the trigger line
+  boulder(x, y, z, o = {}) {
+    const r = o.r || 1.6, home = { x, y: y + r, z }, trig = o.trigger, push = o.push || [0, 0, 4], vmax = o.max || 5.4;
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.02).setAngularDamping(0.05).setCcdEnabled(true), home.x, home.y, home.z);
+    this.pw.createCollider(R.ColliderDesc.ball(r).setDensity(o.density || 30).setFriction(1).setRestitution(0.05).setCollisionGroups(G_WORLD), b);
+    const geo = new THREE.IcosahedronGeometry(r, 3), pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const v = new V3(pa.getX(i), pa.getY(i), pa.getZ(i)); const n = 1 + Math.sin(v.x * 3.1) * Math.cos(v.z * 2.7) * 0.05 + Math.sin(v.y * 4.3 + v.x) * 0.04; v.multiplyScalar(n); pa.setXYZ(i, v.x, v.y, v.z); } geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: this.M.get('stone').map, normalMap: this.M.get('stone').normalMap, roughness: 0.9, color: '#b9b0a4', flatShading: false }));
+    const tr = this.track(b, m, { respawn: false, meta: { nograb: true } });
+    b.setEnabled(false);
+    const hitCD = new Map();
+    const d = { kind: 'boulder', st: 'armed', t: 0, tr,
+      park: () => { b.setEnabled(false); b.setTranslation(home, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); tr.cur.p.set(home.x, home.y, home.z); tr.prev.p.copy(tr.cur.p); d.st = 'armed'; d.t = 0; },
+      step: (dt) => {
+        if (d.st === 'armed') {
+          if (this.players.some(p => p.cur.p.x > trig[0] && p.cur.p.x < trig[2] && p.cur.p.z > trig[1] && p.cur.p.z < trig[3] && p.cur.p.y > (trig[4] ?? -9))) { d.st = 'roll'; d.t = 0; b.setEnabled(true); b.setLinvel({ x: push[0], y: push[1], z: push[2] }, true); b.wakeUp(); this.ev('rumble', home, -1); this.ev('run', home, -1); }
+          return;
+        }
+        d.t += dt; const p = b.translation(), v = b.linvel(), hs = Math.hypot(v.x, v.z);
+        if (hs > vmax) b.setLinvel({ x: v.x * vmax / hs, y: v.y, z: v.z * vmax / hs }, true);
+        for (const pl of this.players) {
+          const dx = pl.cur.p.x - p.x, dy = pl.cur.p.y - p.y, dz = pl.cur.p.z - p.z, dd = Math.hypot(dx, dy, dz);
+          if (dd < r + 0.55 && (hitCD.get(pl) || 0) < this.time) { hitCD.set(pl, this.time + 1); const hl = Math.hypot(dx, dz) || 1; pl.releaseAll(); pl.body.setLinvel({ x: v.x * 1.3 + dx / hl * 3, y: 6.5, z: v.z * 1.3 + dz / hl * 3 }, true); pl.startFlop(1.6); this.ev('bonk', pl.cur.p, pl.slot); }
+        }
+        if (p.y < this.killY || d.t > (o.life || 30)) { this.ev('poof', p); d.park(); }
+      } };
+    this.devices.push(d); return d;
+  }
+  // grab the bar and ride the cable across the gap; it returns once nobody holds it
+  zipline(a, c, o = {}) {
+    const A = new V3(...a), C = new V3(...c), L = A.distanceTo(C), dir = C.clone().sub(A).normalize(), yaw = Math.atan2(dir.x, dir.z);
+    const ropeMat = this.M.get('rubber');
+    const cab = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, L + 2, 6), ropeMat); cab.position.copy(A).add(C).multiplyScalar(0.5).add(new V3(0, 0.62, 0)); cab.lookAt(C.clone().add(new V3(0, 0.62, 0))); cab.rotateX(Math.PI / 2); this.root.add(cab);
+    for (const [P, yb] of [[A.clone().addScaledVector(dir, -1), o.baseA ?? A.y - 3], [C.clone().addScaledVector(dir, 1), o.baseC ?? C.y - 3]]) {
+      const hgt = P.y + 1.4 - yb; this.block(P.x, yb + hgt / 2, P.z, 0.35, hgt, 0.35, { mat: 'darkwood' });
+      const cap = new THREE.Mesh(rbox(1.0, 0.25, 0.5, 0.06), this.M.get('darkwood')); cap.position.set(P.x, P.y + 0.75, P.z); cap.rotation.y = yaw; this.shadow(cap); this.root.add(cap);
+    }
+    const hb = this.body(R.RigidBodyDesc.kinematicPositionBased(), A.x, A.y, A.z, qAxis(0, 1, 0, yaw));
+    this.pw.createCollider(R.ColliderDesc.capsule(0.62, 0.075).setRotation(qAxis(0, 0, 1, Math.PI / 2)).setCollisionGroups(G_WORLD), hb);
+    const g = new THREE.Group(); const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.4, 10), this.M.get('yellow')); bar.rotation.z = Math.PI / 2; g.add(bar);
+    for (const s of [-1, 1]) { const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.3, 10), this.M.get('rubber')); grip.rotation.z = Math.PI / 2; grip.position.x = s * 0.5; g.add(grip); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 5), this.M.get('metal')); st.position.set(s * 0.25, 0.31, 0); st.rotation.z = s * 0.38; g.add(st); }
+    const trol = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14), this.M.get('metal')); trol.rotation.z = Math.PI / 2; trol.position.y = 0.62; g.add(trol);
+    this.shadow(g); const tr = this.track(hb, g, { respawn: false });
+    const d = { kind: 'zip', s: 0, v: 0, st: 'wait', t: 0, tr,
+      step: (dt) => {
+        const riders = this.players.filter(p => p.grab.some(gg => gg && gg.body.handle === hb.handle));
+        if (d.st === 'wait') { if (riders.length) { d.t += dt; if (d.t > 0.25) { d.st = 'go'; this.ev('zip', A, riders[0].slot); } } else d.t = 0; }
+        else if (d.st === 'go') { d.v = Math.min(o.speed || 7, d.v + 4.2 * dt); d.s += d.v * dt; if (d.s >= L) { d.s = L; d.v = 0; d.st = 'end'; d.t = 0; } }
+        else if (d.st === 'end') { if (!riders.length) { d.t += dt; if (d.t > 1.0) d.st = 'back'; } else { d.t += dt; if (d.t > 6) { riders.forEach(p => p.releaseAll()); } } }
+        else if (d.st === 'back') { d.s = Math.max(0, d.s - 5 * dt); if (d.s <= 0) { d.st = 'wait'; d.t = 0; } }
+        const p = A.clone().addScaledVector(dir, d.s); hb.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z });
+      } };
+    this.devices.push(d); return d;
+  }
+  // spinning padded arms at knee height: jump over them
+  sweeper(x, y, z, len = 5, speed = 1.3, o = {}) {
+    const arms = o.arms || 2, h = o.h ?? 0.5;
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z);
+    this.pw.createCollider(R.ColliderDesc.cylinder(0.7, 0.4).setTranslation(0, 0.7, 0).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(); const post = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 1.4, 18), this.M.get('metal')); post.position.y = 0.7; g.add(post);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.M.get('red')); cap.position.y = 1.4; g.add(cap);
+    for (let i = 0; i < arms; i++) {
+      const a = i / arms * Math.PI * 2, cx = Math.cos(a), cz = -Math.sin(a);
+      this.pw.createCollider(R.ColliderDesc.capsule(len / 2, 0.2).setTranslation(cx * (len / 2 + 0.4), h, cz * (len / 2 + 0.4)).setRotation(qMul(qAxis(0, 1, 0, a), qAxis(0, 0, 1, Math.PI / 2))).setFriction(0.5).setCollisionGroups(G_WORLD), b);
+      const piv = new THREE.Group(); piv.rotation.y = a; g.add(piv);
+      for (let k = 0; k < 5; k++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, len / 5, 14), this.M.get(k % 2 ? 'white' : 'red')); seg.rotation.z = Math.PI / 2; seg.position.set(0.4 + len / 10 + k * len / 5, h, 0); piv.add(seg); }
+      const end = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), this.M.get('red')); end.position.set(len + 0.4, h, 0); piv.add(end);
+    }
+    this.shadow(g); const tr = this.track(b, g, { meta: { nograb: true } });
+    const d = { kind: 'sweeper', a: o.phase || 0, tr, step: (dt) => { if (!o.sig || this.sig(o.sig) < 0.5) d.a += speed * dt; b.setNextKinematicRotation(qAxis(0, 1, 0, d.a)); } };
+    this.devices.push(d); return d;
   }
   cylDesc(hh, r) { return R.ColliderDesc.cylinder(hh, r); }
   isPlayerPart(b) { for (const p of this.players) if (p.parts.has(b.handle)) return true; return false; }
@@ -894,7 +1012,8 @@ export class World {
   }
   addView(info) {
     if (this.views.has(info.id)) return this.views.get(info.id);
-    const v = new CharacterView(this.gfx.scene, info.color, info.hat, info.showName ? info.name : null); this.views.set(info.id, v); return v;
+    const look = Object.assign({ c: info.color, hat: info.hat }, info.look || {}); if (info.color) look.c = info.color; if (info.face) look.face = info.face;
+    const v = new CharacterView(this.gfx.scene, look, info.showName ? info.name : null); this.views.set(info.id, v); return v;
   }
   removePlayer(id) {
     const p = this.players.find(q => q.id === id); if (p) { for (const o of this.players) for (let i = 0; i < 2; i++) if (o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i); p.destroy(); this.players = this.players.filter(q => q !== p); }
@@ -954,7 +1073,7 @@ export class World {
       if (best && (ps.length === 1 || !used.has(best.slot) || out.length >= ps.length)) { out.push([best.slot, award, fmt(best.stats[key])]); used.add(best.slot); }
     };
     pick('falls', 'falls', 1); pick('flops', 'flops', 1); pick('air', 'air', 1.2, v => Math.round(v * 10) / 10); pick('hugs', 'hugs', 1);
-    pick('emotes', 'dance', 1); pick('shouts', 'shouts', 2); pick('jumps', 'jumps', 5); pick('dist', 'dist', 1);
+    pick('zaps', 'zaps', 1); pick('emotes', 'dance', 1); pick('shouts', 'shouts', 2); pick('jumps', 'jumps', 5); pick('dist', 'dist', 1);
     return out.slice(0, Math.max(3, ps.length + 1));
   }
 
@@ -973,7 +1092,7 @@ export class World {
 
   /* ---------- networking ---------- */
   snapshot(full) {
-    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } return a; });
+    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } return a; });
     const os = [];
     for (const o of this.sync) {
       const c = o.cur; const s = o.sent;
@@ -992,7 +1111,7 @@ export class World {
     for (const a of s.p) {
       seen.add(a[0]); let g = this.ghosts.get(a[0]);
       if (!g) { g = { buf: [] }; this.ghosts.set(a[0], g); }
-      g.buf.push({ t: now, p: new V3(a[1], a[2], a[3]), yaw: a[4], h: [new V3(a[5], a[6], a[7]), new V3(a[8], a[9], a[10])], f: a[11], v: new V3(a[12], a[13], a[14]), look: a[15], gv: new V3(a[16], 0, a[17]), q: a.length > 21 ? new Q(a[18], a[19], a[20], a[21]) : null }); if (g.buf.length > 8) g.buf.shift();
+      g.buf.push({ t: now, p: new V3(a[1], a[2], a[3]), yaw: a[4], h: [new V3(a[5], a[6], a[7]), new V3(a[8], a[9], a[10])], f: a[11], v: new V3(a[12], a[13], a[14]), look: a[15], gv: new V3(a[16], 0, a[17]), ly: a[18], q: a.length > 22 ? new Q(a[19], a[20], a[21], a[22]) : null }); if (g.buf.length > 8) g.buf.shift();
     }
     for (const id of [...this.ghosts.keys()]) if (!seen.has(id)) this.ghosts.delete(id);
   }
@@ -1003,7 +1122,7 @@ export class World {
     for (const [id, g] of this.ghosts) {
       const v = this.views.get(id); if (!v) continue; const r = pick(g.buf); if (!r) continue; const [a, b, k] = r;
       let rot = null; if (b.q) { const qq = a.q ? new Q().slerpQuaternions(a.q, b.q, k) : b.q; rot = [qq.x, qq.y, qq.z, qq.w]; }
-      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256) };
+      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256) };
       v.update(st, dt); g.state = st;
     }
     this.visuals(dt);
@@ -1016,3 +1135,11 @@ export class World {
   }
 }
 function tex2(w, name) { return w.M.get(name).map; }
+let CRACK = null;
+function crackTex() {
+  if (CRACK) return CRACK;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = mulberry(4);
+  g.strokeStyle = 'rgba(40,35,40,.75)'; g.lineWidth = 2.2; g.lineCap = 'round';
+  for (let k = 0; k < 4; k++) { let x = 64, y = 64; g.beginPath(); g.moveTo(x, y); const a0 = k * 1.6 + r(); for (let i = 0; i < 6; i++) { x += Math.cos(a0 + (r() - 0.5) * 1.2) * 11; y += Math.sin(a0 + (r() - 0.5) * 1.2) * 11; g.lineTo(x, y); } g.stroke(); }
+  CRACK = new THREE.CanvasTexture(c); CRACK.colorSpace = THREE.SRGBColorSpace; return CRACK;
+}
