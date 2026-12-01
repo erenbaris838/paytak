@@ -5,7 +5,7 @@ APP = os.environ.get('APP', 'http://localhost:8765/')
 OUT = os.environ.get('OUT', 'shots')
 LANGS = os.environ.get('LANGS', 'en,tr').split(',')
 SIZE = tuple(int(x) for x in os.environ.get('SIZE', '1920x1080').split('x'))
-SCENES = [('1-meadow', 'meadow'), ('2-windmill', 'windmill'), ('3-castle', 'castle'), ('4-lighthouse', 'lighthouse'), ('5-coop', 'coop'), ('6-menu', 'menu'), ('7-park', 'park')]
+SCENES = [('1-meadow', 'meadow'), ('2-windmill', 'windmill'), ('3-castle', 'castle'), ('4-lighthouse', 'lighthouse'), ('5-coop', 'coop'), ('6-menu', 'menu'), ('7-park', 'park'), ('8-storm', 'storm'), ('9-style', 'style')]
 ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
 async def main():
     os.makedirs(OUT, exist_ok=True)
