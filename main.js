@@ -13,7 +13,7 @@ const WORLD_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -35,7 +35,7 @@ const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', world: '🌍' };
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', world: '🌍' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -212,6 +212,7 @@ function setupLocals() {
 function showTitle(n) {
   const el = $('#title'); el.innerHTML = `<small>${esc(LEVELS[n].world ? t('worldTag') : LEVELS[n].free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + LEVELS[n].id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
+  if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
 function levelDone(awards) {
   if (App.done || App.shot) return; App.done = true; App.doneT = awards && awards.length ? 9 : 6;
@@ -274,7 +275,7 @@ let hudT = 0, wposT = 0, miniBase = null;
 function updateWorldHud(dt) {
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
-  if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } $('#tUse').hidden = true; $('#touch').classList.remove('drive'); return; }
+  if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && w.magnetic && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? '🧲' : '🚗'; } $('#touch').classList.remove('drive'); return; }
   const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
   const me = v.root.position, seat = mySeat(L);
   if (w.npcs) updateNpcs(w, dt, me, view => say(view, pick('npc', 6), 2.4));
@@ -367,6 +368,12 @@ function playEvent(e) {
     case 'zap': strikeFx(v3); shakeAll(0.35); break;
     case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
     case 'rumble': shakeAll(0.7); break;
+    case 'roar': shakeAll(1.0); if (w.monsterObj) w.monsterObj.roarVis = 1.8; bigText(t('roarTxt')); fx.puff(v3.clone().setY(e.y + 1), 20, '#ffffff', 3, 0.3); break;
+    case 'dig': fx.dust(v3, 30, dustCol(), 4, 0.3); fx.puff(v3, 16, '#d8c9a8', 3, 0.3); if (w.monsterObj) w.monsterObj.roarVis = 1.2; break;
+    case 'caught': fx.puff(v3, 26, '#b38cff', 3.2, 0.25); fx.stars(v3.clone().setY(e.y + 1), 8); if (isLocalSlot(e.s)) { shake(e.s, 1); toast(t('caughtTxt'), 1800); } if (w.monsterObj) w.monsterObj.roarVis = 0.9; break;
+    case 'magpol': if (isLocalSlot(e.s)) toast(t(e.k > 0 ? 'magRed' : 'magBlue'), 1100); fx.sparkle(v3, 14, e.k > 0 ? '#ff6b78' : '#6fb0ff'); break;
+    case 'magpull': case 'magpush': { const c = e.k > 0 ? '#ff6b78' : '#6fb0ff'; fx.sparkle(v3, 12, c); break; }
+    case 'handle': fx.sparkle(v3, 30, e.k > 0 ? '#ff6b78' : '#6fb0ff'); fx.confetti(v3.clone().setY(e.y + 1), 24); break;
     case 'run': if (!quiet) bigText(t('runTxt')); break;
     case 'charge': w.charging = true; fx.sparkle(v3, 20, '#bfe8ff'); break;
     case 'blast': w.blasted = true; gfx.lightning = 0.8; shakeAll(0.9); fx.confetti(v3.clone().setY(e.y + 4), 40); break;
@@ -857,7 +864,7 @@ function menuScreen() {
   on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
 }
 // world map: the islands are connected by the balloon route; the park floats off to the side
-const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82] };
+const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [60, 86], magnet: [80, 84] };
 function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
@@ -1142,6 +1149,18 @@ function shot(name) {
       strikeFx({ x: 0.6, y: 0, z: 25 }); ringWarn({ x: -3.6, y: 0, z: 17.6 }, 3); gfx.lightning = 0.7;
       w.views.get(ps[1].id).say('AAAAA!', 5); w.views.get(ps[2].id).say(t('shout4'), 5);
       App.camOverride = { p: [4.8, 2.4, 14.6], t: [-0.6, 2.4, 23], fov: 58, span: 26 };
+    } else if (name === 'chase') {
+      const { w, ps } = shotSetup(LEVELS.findIndex(L => L.id === 'chase'), BOTS);
+      ps[0].teleport(0.4, 0.9, 31); ps[1].teleport(-2.4, 0.9, 29.4); ps[2].teleport(2.5, 0.9, 28.6); ps[3].teleport(-0.6, 0.9, 27.2);
+      const M = w.monsterObj; M.awake = true; M.s = 19.5; M.wait = 999; hold(ps, 40, w); ps.forEach((p, i) => face(p, (i - 1.5) * 2, 60)); ps[2].startFlop(3); hold(ps, 6, w); M.roarVis = 999; M.moved = true;
+      w.views.get(ps[0].id).say('AAAAA!', 5); w.views.get(ps[1].id).say(t('roarTxt'), 5);
+      App.camOverride = { p: [4.6, 3.4, 41], t: [-0.4, 2.0, 24.5], fov: 55, span: 26 };
+    } else if (name === 'magnet') {
+      const { w, ps } = shotSetup(LEVELS.findIndex(L => L.id === 'magnet'), BOTS);
+      ps[1].teleport(-1.6, 8.6, 60.5); ps[0].teleport(1.6, 8.6, 67); ps[2].teleport(-1.2, 6.8, 55.2); ps[3].teleport(2.2, 6.8, 54.4);
+      ps[0].input.use = true; ps[1].input.use = true; ps[2].input.use = true; hold(ps, 90, w); face(ps[3], 0, 70); ps[3].cheer = 5;
+      w.views.get(ps[3].id).say('🧲!', 5);
+      App.camOverride = { p: [-2.6, 9.9, 53.2], t: [0.6, 8.5, 66], fov: 58, span: 26 };
     } else if (name === 'world' || name === 'drive') {
       const { w, ps } = shotSetup(WORLD_N, BOTS); $('#ow').hidden = true;
       if (name === 'world') {

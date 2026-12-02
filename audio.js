@@ -114,6 +114,14 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'zap': { const d = out(pos, 1); noise(t, 0.18, 1.0, d, 'highpass', 1500); noise(t + 0.02, 1.6, 0.8, d, 'lowpass', 900, 60); osc('sawtooth', 70, 30, t, 1.0, 0.25, d); break; }
     case 'thunder': { const d = out(null, 0.7); noise(t, 2.4, 0.5, d, 'lowpass', 260, 50, 0.7); break; }
     case 'crumble': { const d = out(pos, 0.8); noise(t, 0.5, 0.6, d, 'lowpass', 1200, 200); for (let i = 0; i < 4; i++) noise(t + 0.05 + i * 0.07, 0.05, 0.3, d, 'bandpass', 1800 + Math.random() * 900, 0, 3); break; }
+    case 'roar': { const d = out(pos, 1); noise(t, 1.6, 0.9, d, 'lowpass', 420, 90, 0.6); osc('sawtooth', 110, 52, t, 1.5, 0.32, d); osc('sawtooth', 83, 40, t + 0.05, 1.5, 0.22, d); osc('square', 55, 34, t, 1.6, 0.12, d); break; }
+    case 'caught': { const d = out(pos, 1); osc('square', 240, 70, t, 0.18, 0.3, d); noise(t, 0.2, 0.7, d, 'lowpass', 1200, 200); osc('sawtooth', 95, 50, t + 0.12, 0.6, 0.25, d); break; }
+    case 'dig': { const d = out(pos, 0.8); noise(t, 0.9, 0.6, d, 'lowpass', 260, 80, 0.7); osc('sine', 60, 40, t, 0.8, 0.3, d); break; }
+    case 'magon': { const d = out(pos, 0.5); osc('sine', k > 0 ? 330 : 247, k > 0 ? 660 : 494, t, 0.25, 0.18, d); osc('triangle', k > 0 ? 990 : 740, k > 0 ? 1320 : 990, t + 0.05, 0.2, 0.06, d); break; }
+    case 'magpull': { const d = out(pos, 0.6); noise(t, 0.45, 0.35, d, 'bandpass', 900, 2400); osc('sine', 220, 880, t, 0.4, 0.12, d); break; }
+    case 'magpush': { const d = out(pos, 0.7); noise(t, 0.35, 0.45, d, 'bandpass', 2200, 600); osc('sine', 700, 180, t, 0.35, 0.16, d); break; }
+    case 'magpol': { const d = out(pos, 0.5); osc('triangle', k > 0 ? 520 : 390, k > 0 ? 780 : 260, t, 0.16, 0.18, d); break; }
+    case 'handle': { const d = out(pos, 0.8); osc('square', 180, 90, t, 0.12, 0.25, d); osc('sine', 660, 990, t + 0.1, 0.3, 0.15, d); osc('sine', 990, 1320, t + 0.25, 0.3, 0.12, d); break; }
     case 'rumble': { const d = out(pos, 1); noise(t, 2.2, 0.8, d, 'lowpass', 180, 90, 0.8); osc('sine', 48, 38, t, 2.0, 0.35, d); break; }
     case 'zip': { const d = out(pos, 0.7); noise(t, 1.4, 0.35, d, 'bandpass', 900, 2600, 6); osc('sawtooth', 220, 440, t, 1.4, 0.03, d); break; }
     case 'wind': { const d = out(pos, 1); noise(t, 2.6, 0.7, d, 'bandpass', 300, 1400, 0.8); noise(t + 0.2, 2.2, 0.4, d, 'highpass', 2000); break; }

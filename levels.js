@@ -9,7 +9,9 @@ export const LEVELS = [
   { id: 'castle', theme: 'sunset', music: 2, build: castle, story: true },
   { id: 'storm', theme: 'storm', music: 5, build: storm, story: true },
   { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse, story: true },
-  { id: 'park', theme: 'noon', music: 0, build: park, free: true }
+  { id: 'park', theme: 'noon', music: 0, build: park, free: true },
+  { id: 'chase', theme: 'jungle', music: 5, build: chase, free: true },
+  { id: 'magnet', theme: 'noon', music: 2, build: magnet, free: true }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
 
@@ -461,4 +463,116 @@ function park(B) {
   // scenery
   B.decoIsland(-24, 2, 10, 10, 9); B.decoIsland(26, 6, 30, 11, 10); B.decoIsland(-20, 12, 50, 9, 9); B.decoIsland(18, -6, -12, 10, 8);
   B.scenery(0, 25, 60, 22);
+}
+
+/* ---------------- 7. Monster Chase: wake the furry giant, then run for your life through the jungle ---------------- */
+function chase(B) {
+  B.killY = -25;
+  // A: the den. The monster sleeps behind you; walking up to the gem wakes it
+  B.island(0, 0, -6, 18, 30, { h: 2.6 });
+  B.checkpoint(0, 0, 0, 0, { w: 12, d: 6, hidden: true });
+  for (const [x, z, k] of [[-6.4, -17.5, 2.3], [6.2, -18, 2.5], [-7.6, -11.5, 1.8], [7.7, -12, 2.0], [0, -20.6, 2.6], [-3.6, -20.2, 2.1], [3.7, -20.3, 2.2], [-8, -5, 1.2], [8, -4, 1.1]]) B.rock(x, 0, z, k);
+  B.sign(-4.8, 0, 3.4, PI + 0.3, 'sChase', { w: 3.2, h: 1.5 });
+  B.cyl(0, 0.45, 7.2, 0.7, 0.9, { mat: 'stone' });
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), B.M.get('glowblue')); gem.position.set(0, 1.5, 7.2); gem.userData.noBatch = true; B.root.add(gem);
+  B.anim.push(t => { gem.rotation.y = t * 1.5; gem.position.y = 1.5 + Math.sin(t * 2) * 0.12; });
+  B.tree(-7, 0, 4, 1.3); B.tree(7.2, 0, 2, 1.2); B.tree(-7.4, 0, -1, 1.1, 'pine'); B.bush(6.4, 0, 6.5, 1.2); B.bush(-6.2, 0, 7.6, 1);
+  // B: a crumbling plank bridge
+  B.sign(5.2, 0, 8.2, PI - 0.3, 'sRunM');
+  for (const [x, z] of [[0, 11.4], [0.9, 13.8], [-0.5, 16.2], [0.6, 18.6], [0, 21.0]]) B.crumble(x, 0, z, 2.3, 2.3, { delay: 0.7 });
+  // C: barricades and a swinging log
+  B.island(0, 0, 32, 14, 18, { h: 2.6 });
+  B.checkpoint(0, 0, 25.5, 1, { w: 12, d: 4, flag: [-5.6, 24] });
+  B.block(-2.6, 0.35, 28.6, 5.6, 0.7, 0.6, { mat: 'darkwood' }); B.block(2.8, 0.35, 32.2, 5.2, 0.7, 0.6, { mat: 'darkwood' });
+  for (const [x, z] of [[-5.2, 30.5], [-4.2, 30.6], [-4.7, 31.5]]) B.crate(x, 0, z, 0.9);
+  B.sweeper(0, 0, 37, 5.4, 1.35, { arms: 2, h: 0.5 });
+  B.tree(-6, 0, 39.5, 1.1); B.tree(6.2, 0, 26, 1.2, 'pine'); B.rock(6, 0, 39.8, 1.1);
+  // D: platforms gliding over the chasm
+  B.sign(-5.4, 0, 40.2, PI + 0.3, 'sJumpM');
+  B.mover(0, 0, 44.6, 3, 0.5, 3, { path: [[-3.2, 0, 0], [3.2, 0, 0]], speed: 2.4, wait: 0.35, mat: 'wood' });
+  B.mover(0, 0, 49.0, 3, 0.5, 3, { path: [[3.2, 0, 0], [-3.2, 0, 0]], speed: 2.4, wait: 0.35, mat: 'wood' });
+  B.mover(0, 0, 53.4, 3, 0.5, 3, { path: [[-3.2, 0, 0], [3.2, 0, 0]], speed: 2.4, wait: 0.35, offset: 0.5, mat: 'wood' });
+  // E: steps up the cliff
+  B.island(0, 0, 66, 14, 18, { h: 2.6 });
+  B.checkpoint(0, 0, 59.5, 2, { w: 12, d: 4, flag: [5.6, 58] });
+  for (const [x, z, top] of [[-2.6, 63, 0.9], [-0.4, 65.2, 1.8], [1.9, 67.4, 2.7], [0.1, 69.6, 3.6], [-2.1, 71.8, 4.5]]) B.block(x, top / 2, z, 3, top, 2.4, { mat: 'stone' });
+  B.block(0, 4.1, 77.5, 7, 0.8, 7.2, { mat: 'stone' });
+  B.tree(5.8, 0, 63, 1.2); B.tree(-6, 0, 61, 1.1, 'pine'); B.bush(5.5, 0, 72, 1.2);
+  // F: a narrow beam under a spinning paddle
+  B.block(0, 4.1, 89, 2.4, 0.8, 16, { mat: 'wood' });
+  B.spinner(0, 5.6, 89, { axis: [0, 0, 1], arms: 3, len: 2.7, w: 0.75, th: 0.35, speed: 0.55 });
+  // G: zipline down to the temple island
+  B.block(0, 4.1, 99.5, 6.5, 0.8, 5.5, { mat: 'stone' });
+  B.checkpoint(0, 4.5, 99, 3, { w: 6, d: 4, flag: [-2.8, 97.4] });
+  B.sign(2.4, 4.5, 97.6, PI - 0.4, 'sZip');
+  B.zipline([0, 6.05, 101.6], [0, 2.8, 127.2], { baseA: 4.5, baseC: 0, speed: 7.5 });
+  // H: the old temple: get inside and the monster is locked out
+  B.island(0, 0, 139, 18, 24, { h: 2.6 });
+  B.checkpoint(0, 0, 131, 4, { w: 14, d: 5, flag: [6.6, 129] });
+  for (const s of [-1, 1]) { B.block(s * 3.2, 2.2, 146, 1.2, 4.4, 1.2, { mat: 'stone' }); B.block(s * 5.6, 1.6, 147, 1.2, 3.2, 3, { mat: 'stone' }); B.tree(s * 7, 0, 136, 1.3); }
+  B.block(0, 4.75, 146, 8, 0.7, 1.6, { mat: 'stone' }); B.block(0, 2.6, 149.5, 12, 5.2, 0.8, { mat: 'stone' });
+  B.exit(0, 0, 147.8);
+  B.monster({ path: [[0, 0, -16], [0, 0, 10], [0, 0, 22], [0, 0, 41], [0, 0, 57], [0, 0, 61.5], [0, 4.5, 72.5], [0, 4.5, 101], [0, 0, 128], [0, 0, 150]], start: -15.5, wake: 5.6, end: 143, speed: 4.2, slow: 3.6 });
+  // jungle all around
+  B.decoIsland(-22, 3, 18, 10, 9); B.decoIsland(23, -2, 46, 11, 10); B.decoIsland(-24, 8, 84, 9, 9); B.decoIsland(22, 5, 112, 10, 9); B.decoIsland(-20, -3, 140, 10, 10);
+  B.scenery(0, 70, 110, 30, -5);
+  landmark(B, 'castle', -40, 8, -120, 1.6); landmark(B, 'lighthouse', 50, 14, 300, 1.8);
+}
+
+/* ---------------- 8. Magnet Workshop: red and blue magnet powers (It Takes Two style) ---------------- */
+function magnet(B) {
+  B.killY = -25;
+  // A: tutorial island
+  B.island(0, 0, 3, 16, 18, { h: 2.4 });
+  B.checkpoint(0, 0, 0, 0, { w: 12, d: 6, hidden: true });
+  B.sign(-4.4, 0, 4.6, PI + 0.3, 'sMag', { w: 3.4, h: 1.6 });
+  B.magPad(-5.4, 0, 5.5, 1, { lift: 9, push: 3 }); B.magPad(5.4, 0, 5.5, -1, { lift: 9, push: 3 });
+  B.lamp(-6.6, 0, -4); B.lamp(6.6, 0, -4); gear(B, 6.4, 0, 3, 1.4); gear(B, -6.6, 0, 1, 1.1);
+  // B: fly across the gap to a pad of the other colour
+  B.sign(4.4, 0, 10.6, PI - 0.3, 'sMagPull');
+  B.island(0, 0, 29.5, 16, 16, { h: 2.6 });
+  B.magPad(-3, 0, 24, -1, { range: 12.8 }); B.magPad(3, 0, 24, 1, { range: 12.8 });
+  B.checkpoint(0, 0, 27, 1, { w: 12, d: 4, flag: [-6.2, 25.6] });
+  // C: your own colour launches you up the cliff
+  B.sign(-5.6, 0, 31.5, PI + 0.4, 'sMagJump');
+  B.magPad(-3, 0, 35.2, 1, { n: [0, 1, 0.6], lift: 18, push: 4 }); B.magPad(3, 0, 35.2, -1, { n: [0, 1, 0.6], lift: 18, push: 4 });
+  B.island(0, 6, 46, 16, 12, { h: 8.6, depth: 10 });
+  B.checkpoint(0, 6, 42, 2, { w: 12, d: 3.5, flag: [6.4, 40.8] });
+  // D: pull (or push) the magnet box onto the plate to open the gate
+  B.sign(-5.8, 6, 43.6, PI / 2 + 0.3, 'sMagBox');
+  B.island(-15, 6, 46, 5, 5, { h: 3, flowers: 0 });
+  B.magCrate(-15, 6, 46, 1, { s: 1.1, density: 75 });
+  B.button(3.5, 6, 46, 'mgPlate', { r: 1.1, need: 68, color: '#ff4a5a' });
+  B.gate(0, 6, 51.6, 16, 3.4, 0.4, { sig: 'mgPlate', style: 'bars', move: [0, 3.5, 0], speed: 2.4, nograb: true });
+  // E: a chain of ceiling pads over a long pit
+  B.block(0, 5.6, 54.5, 8, 0.8, 5, { mat: 'metal' });
+  B.checkpoint(0, 6, 54.2, 3, { w: 7, d: 4, flag: [3.6, 52.6] });
+  B.sign(-3.2, 6, 56.6, PI + 0.2, 'sMagChain');
+  for (const [z, k] of [[61, 0], [67.5, 1], [74, 2], [80.5, 3]]) {
+    B.block(0, 10.6, z, 6.4, 0.6, 1.6, { mat: 'metal' });
+    B.magPad(-1.6, 10.3, z, 1, { n: [0, -1, 0], range: 8.6, r: 0.75, push: 0.01 }); B.magPad(1.6, 10.3, z, -1, { n: [0, -1, 0], range: 8.6, r: 0.75, push: 0.01 });
+    for (const s of [-1, 1]) B.cyl(s * 4.2, -2, z, 0.25, 25, { mat: 'metal' });
+    B.block(0, 10.6, z, 8.6, 0.3, 0.3, { mat: 'metal' });
+  }
+  // F: both magnets switch the big door
+  B.island(0, 6, 87, 16, 20, { h: 8.6, depth: 10 });
+  B.checkpoint(0, 6, 81.5, 4, { w: 12, d: 3.5, flag: [-6.4, 80] });
+  B.sign(5.8, 6, 83, PI - 0.4, 'sMagDoor');
+  B.magHandle(-4.5, 6, 88, 0, 1, 'mgH1'); B.magHandle(4.5, 6, 88, 0, -1, 'mgH2');
+  B.gate(0, 6, 92.5, 9, 3.6, 0.4, { sig: ['mgH1', 'mgH2'], style: 'bars', move: [0, 3.7, 0], speed: 2.2, nograb: true });
+  for (const s of [-1, 1]) B.block(s * 6.2, 7.8, 92.5, 3.4, 3.6, 0.6, { mat: 'metal' });
+  B.exit(0, 6, 95);
+  gear(B, -7, 6, 95.5, 1.6); gear(B, 7.2, 6, 85, 1.2);
+  B.decoIsland(-22, 2, 20, 9, 8); B.decoIsland(22, 8, 52, 10, 9); B.decoIsland(-23, 9, 80, 9, 8); B.decoIsland(21, 4, 100, 9, 9);
+  B.scenery(0, 50, 100, 28, -5);
+  landmark(B, 'windmill', -45, 6, -110, 1.6);
+}
+// a big decorative cog that slowly turns
+function gear(B, x, y, z, r) {
+  const g = new THREE.Group(), m = B.M.get('metal'), disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.35, 28), m); disc.rotation.x = PI / 2; g.add(disc);
+  for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2, t = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.35), m); t.position.set(Math.cos(a) * (r + 0.15), Math.sin(a) * (r + 0.15), 0); t.rotation.z = a; g.add(t); }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.3, r * 0.3, 0.5, 16), B.M.get('red')); hub.rotation.x = PI / 2; g.add(hub);
+  g.position.set(x, y + r + 0.4, z); g.rotation.y = x > 0 ? -0.6 : 0.6; B.shadow(g); g.userData.noBatch = true; B.root.add(g);
+  B.cyl(x, y + (r + 0.4) / 2, z, 0.18, r + 0.4, { mat: 'rubber' });
+  B.anim.push((t, dt) => { g.children.forEach(() => {}); g.rotateZ(dt * 0.4); });
 }

@@ -1,7 +1,7 @@
 import R from './vendor/rapier.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, Ferry } from './vehicle.js';
-import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField } from './gfx.js';
+import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh } from './gfx.js';
 
 export async function initPhysics() { await R.init(); }
 export const DT = 1 / 60, GRAV = -18;
@@ -300,7 +300,7 @@ export class Player {
   state(alpha) {
     const a = alpha;
     const q = this.flop > 0 ? this.body.rotation() : null;
-    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0, sit: !!this.seat, swim: this.swim && !this.seat };
+    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0, sit: !!this.seat, swim: this.swim && !this.seat, mag: this.magOn ? (this.pol || 1) : 0 };
   }
 }
 
@@ -386,11 +386,27 @@ export class World {
     this.staticCol(R.ColliderDesc.cuboid(0.08, 0.55, L / 2), (x1 + x2) / 2, y + 0.55, (z1 + z2) / 2, qAxis(0, 1, 0, yaw));
   }
   house(x, y, z, w, d, h, yaw = 0, o = {}) {
-    const g = new THREE.Group();
-    const wall = new THREE.Mesh(rbox(w, h, d, 0.08), this.M.get(o.wall || 'white')); wall.position.y = h / 2; g.add(wall);
-    const roofH = Math.min(w, d) * 0.45; const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, roofH, 4, 1), this.M.get('roof')); roof.position.y = h + roofH / 2; roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d)); g.add(roof);
-    const door = new THREE.Mesh(rbox(0.9, 1.5, 0.1, 0.04), this.M.get('darkwood')); door.position.set(0, 0.75, d / 2 + 0.02); g.add(door);
-    for (const s of [-1, 1]) { const wi = new THREE.Mesh(rbox(0.6, 0.6, 0.08, 0.03), this.M.get('glowblue')); wi.material = new THREE.MeshStandardMaterial({ color: '#bfe6ff', emissive: '#ffd27a', emissiveIntensity: this.gfx.theme.lamps * 1.4, roughness: 0.2 }); wi.position.set(s * w * 0.3, h * 0.6, d / 2 + 0.03); g.add(wi); }
+    const g = new THREE.Group(), M = this.M, add = (geo, mat, px, py, pz, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.y = ry; g.add(m); return m; };
+    add(rbox(w, h, d, 0.08), M.get('plaster' + (o.wall || '#f4f1ea')), 0, h / 2, 0);
+    add(new THREE.BoxGeometry(w + 0.12, 0.42, d + 0.12), M.get('stone'), 0, 0.21, 0);
+    const roofH = Math.min(w, d) * 0.45; const roof = add(new THREE.ConeGeometry(Math.max(w, d) * 0.8, roofH, 4, 1), M.get('roof'), 0, h + roofH / 2, 0); roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+    if ((Math.abs(x * 13 + z * 7) | 0) % 3 === 0) add(new THREE.BoxGeometry(0.55, roofH * 0.9, 0.55), M.get('stone'), w * 0.22, h + roofH * 0.55, -d * 0.12);
+    // door with frame, step and knob
+    add(rbox(1.15, 1.85, 0.08, 0.03), M.get('white'), 0, 1.0, d / 2 + 0.02); add(rbox(0.9, 1.65, 0.1, 0.03), M.get('darkwood'), 0, 0.95, d / 2 + 0.04);
+    add(new THREE.SphereGeometry(0.05, 8, 6), M.get('#d8b04a'), 0.3, 0.95, d / 2 + 0.11); add(new THREE.BoxGeometry(1.3, 0.14, 0.45), M.get('stone'), 0, 0.07, d / 2 + 0.24);
+    // windows on every side, one row per floor
+    const glass = M.get('windowglass' + this.gfx.theme.lamps), frame = M.get('white'), floors = h > 5.2 ? 2 : 1;
+    const side = (len, nx, nz, ry, off) => {
+      const n = Math.max(1, Math.floor(len / 2.3));
+      for (let f = 0; f < floors; f++) for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n * len - len / 2; if (ry === 0 && f === 0 && Math.abs(u) < 1.0) continue;
+        const wy = floors === 2 ? h * (f ? 0.72 : 0.33) : h * 0.55, cx = nx * off + Math.cos(ry) * u, cz = nz * off - Math.sin(ry) * u;
+        add(rbox(0.86, 1.02, 0.06, 0.02), frame, cx, wy, cz, ry); add(new THREE.BoxGeometry(0.7, 0.86, 0.04), glass, cx + nx * 0.025, wy, cz + nz * 0.025, ry);
+        add(new THREE.BoxGeometry(0.05, 0.86, 0.03), frame, cx + nx * 0.05, wy, cz + nz * 0.05, ry); add(new THREE.BoxGeometry(0.7, 0.05, 0.03), frame, cx + nx * 0.05, wy + 0.05, cz + nz * 0.05, ry);
+        add(new THREE.BoxGeometry(1.0, 0.07, 0.16), frame, cx + nx * 0.06, wy - 0.53, cz + nz * 0.06, ry);
+      }
+    };
+    side(w, 0, 1, 0, d / 2 + 0.02); side(w, 0, -1, Math.PI, d / 2 + 0.02); side(d, 1, 0, Math.PI / 2, w / 2 + 0.02); side(d, -1, 0, -Math.PI / 2, w / 2 + 0.02);
     this.shadow(g); g.rotation.y = yaw; this.add(g, x, y, z);
     this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2), x, y + h / 2, z, qAxis(0, 1, 0, yaw));
     return g;
@@ -806,6 +822,137 @@ export class World {
       } };
     this.devices.push(d); return d;
   }
+  /* ---------- the chase monster: follows a path (by z) behind the slowest player and catches stragglers ---------- */
+  monster(o) {
+    const P = o.path.map(p => new V3(p[0], p[1], p[2]));
+    const at = z => { if (z <= P[0].z) return P[0].clone(); for (let i = 1; i < P.length; i++) if (z <= P[i].z) { const a = P[i - 1], b = P[i]; return a.clone().lerp(b, (z - a.z) / ((b.z - a.z) || 1)); } return P[P.length - 1].clone(); };
+    const H = o.h ?? 2.45, s0 = o.start ?? P[0].z, end = o.end ?? P[P.length - 1].z, p0 = at(s0);
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), p0.x, p0.y + H, p0.z);
+    this.pw.createCollider(R.ColliderDesc.ball(o.r || 2.0).setFriction(0.4).setCollisionGroups(G_WORLD), b);
+    const mesh = monsterMesh(o.color); mesh.userData.noBatch = true;
+    const tr = this.track(b, mesh, { respawn: false, meta: { nograb: true } });
+    const st = this.monsterObj = { s: s0, awake: false, wait: 0, fallT: 0, cd: new Map(), tr, body: b, mesh, at, roarVis: 0, last: mesh.position.clone(), spd: 0, phase: 0, moved: false };
+    this.devices.push({ kind: 'monster', step: (dt) => {
+      const alive = this.players.filter(p => !p.seat);
+      if (!st.awake) { if (alive.some(p => p.cur.p.z > o.wake)) { st.awake = true; st.wait = 1.7; this.ev('roar', b.translation(), -1, 1); } }
+      else if (this.finished) st.fallT += dt;
+      else if (st.wait > 0) st.wait -= dt;
+      else {
+        let rear = Infinity; for (const p of alive) rear = Math.min(rear, p.cur.p.z);
+        if (rear === Infinity) rear = st.s + 8;
+        const gap = rear - st.s;
+        if (gap < -4) { st.s = Math.max(s0, rear - (o.back || 15)); st.wait = 1.4; const q = at(st.s); this.ev('dig', { x: q.x, y: q.y + 1, z: q.z }, -1); }
+        else st.s = Math.min(end, st.s + (gap > 16 ? o.fast || 7.4 : gap < 6 ? o.slow || 3.9 : o.speed || 4.5) * dt);
+        const t = b.translation();
+        for (const p of alive) { const q = p.cur.p, d = Math.hypot(q.x - t.x, (q.y - t.y) * 0.75, q.z - t.z); if (d < (o.catchR || 3.15) && (st.cd.get(p) || 0) < this.time) { st.cd.set(p, this.time + 2.5); this.ev('caught', q, p.slot); this.respawnPlayer(p); } }
+      }
+      const pos = at(st.s), ah = at(st.s + 2.5), yaw = Math.atan2(ah.x - pos.x, (ah.z - pos.z) || 1e-3);
+      let y = pos.y + H, z = pos.z;
+      if (st.fallT > 0) { z += Math.min(st.fallT, 1) * 2.5; y -= st.fallT * st.fallT * 7; }
+      if (y > this.killY - 20) { b.setNextKinematicTranslation({ x: pos.x, y, z }); b.setNextKinematicRotation(qAxis(0, 1, 0, yaw)); }
+    } });
+    // looks: runs, stomps, roars, snores, eyes follow the nearest player (host and clients alike)
+    const _t = new V3();
+    this.anim.push((t, dt) => {
+      if (!dt) return; const m = mesh, u = m.userData, d = m.position.distanceTo(st.last); st.last.copy(m.position);
+      st.spd += (Math.min(d / dt, 9) - st.spd) * Math.min(1, dt * 5); if (st.spd > 0.8) st.moved = true; st.roarVis = Math.max(0, st.roarVis - dt);
+      const run = st.spd > 0.8, roar = st.roarVis > 0, sleep = !st.moved && !roar, prev = Math.sin(st.phase);
+      st.phase += dt * (run ? 2 + st.spd * 0.85 : 1.2); const ph = st.phase;
+      u.root.position.y = run ? Math.abs(Math.sin(ph)) * 0.28 : sleep ? Math.sin(t * 1.3) * 0.07 : 0;
+      u.root.rotation.set(run ? 0.14 : sleep ? 0.22 : roar ? -0.12 : 0, 0, run ? Math.sin(ph) * 0.08 : 0);
+      for (let i = 0; i < 2; i++) { const s = i ? -1 : 1, a = u.arms[i]; a.rotation.x = roar ? -2.3 + Math.sin(t * 20 + i) * 0.1 : run ? Math.sin(ph) * 0.95 * s - 0.3 : sleep ? 0.25 : Math.sin(t * 2 + i) * 0.15; a.rotation.z = (i ? 1 : -1) * (roar ? -0.55 : 0.22) * -1; u.legs[i].rotation.x = run ? Math.sin(ph + i * Math.PI) * 0.7 : 0; }
+      u.jaw.rotation.x = roar ? 0.8 + Math.sin(t * 32) * 0.06 : run ? 0.3 + Math.sin(ph * 2) * 0.15 : sleep ? 0.04 : 0.18;
+      u.eyes.forEach(e => { e.scale.y = sleep ? 0.14 : roar ? 1.25 : 1.1; }); u.lids.forEach(l => { l.visible = sleep; });
+      let best = null, bd = 1e9; for (const v of this.views.values()) { const q = v.root.position, dd = q.distanceToSquared(m.position); if (dd < bd) { bd = dd; best = q; } }
+      u.pupils.forEach(pu => { pu.visible = !sleep; if (best) { _t.copy(best); m.worldToLocal(_t); _t.sub(u.root.position).normalize(); pu.position.set(pu.userData.home.x + clamp(_t.x, -1, 1) * 0.16, pu.userData.home.y + clamp(_t.y, -1, 1) * 0.12, pu.userData.home.z); } });
+      const fx = this.gfx.fx;
+      if (run && Math.sign(Math.sin(ph)) !== Math.sign(prev)) fx.dust(new V3(m.position.x, m.position.y - 2.5, m.position.z), 6, '#cdb894', 2, 0.18);
+      if (sleep && Math.random() < dt * 1.2) fx.emit({ p: new V3(m.position.x + 0.5, m.position.y + 2.2, m.position.z + 1), v: new V3(0.3, 0.9, 0), life: 2.2, size: 0.13, col: '#ffffff', g: 0.01, drag: 0.1 });
+    });
+    return st;
+  }
+  /* ---------- magnets: red (+) and blue (-) powers; opposite colours pull, the same colour pushes ---------- */
+  magPad(x, y, z, pol, o = {}) {
+    const n = new V3(...(o.n || [0, 1, 0])).normalize(), g = new THREE.Group(), col = pol > 0 ? '#ff4a5a' : '#3f8cff';
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(o.r || 0.95, (o.r || 0.95) * 1.08, 0.26, 32), this.M.get('metal')); disc.position.y = 0.13; g.add(disc);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry((o.r || 0.95) * 0.78, 0.09, 10, 36), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.6, roughness: 0.3 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.27; g.add(ring);
+    const bar = (w, h) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, h), ring.material); m.position.y = 0.27; g.add(m); };
+    bar(0.6, 0.14); if (pol > 0) bar(0.14, 0.6);
+    g.quaternion.setFromUnitVectors(new V3(0, 1, 0), n); this.shadow(g); this.add(g, x, y, z); g.userData.noBatch = true;
+    const c = new V3(0, 0.13, 0).applyQuaternion(g.quaternion);
+    this.staticCol(R.ColliderDesc.cylinder(0.13, o.r || 0.95), x + c.x, y + c.y, z + c.z, { x: g.quaternion.x, y: g.quaternion.y, z: g.quaternion.z, w: g.quaternion.w });
+    const pad = { x: x + n.x * 0.27, y: y + n.y * 0.27, z: z + n.z * 0.27, nx: n.x, ny: n.y, nz: n.z, pol, range: o.range || 11, push: o.push || 5.5, lift: o.lift ?? 15, ring };
+    (this.magPads || (this.magPads = [])).push(pad); this.magnetic = true;
+    this.anim.push(t => { ring.material.emissiveIntensity = 1.3 + Math.sin(t * 4 + x) * 0.4; });
+    return pad;
+  }
+  magCrate(x, y, z, pol, o = {}) {
+    const s = o.s || 1, col = pol > 0 ? '#ff4a5a' : '#3f8cff';
+    const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.4).setAngularDamping(1.2).setCcdEnabled(true), x, y + s / 2, z);
+    this.pw.createCollider(R.ColliderDesc.roundCuboid(s / 2 - 0.05, s / 2 - 0.05, s / 2 - 0.05, 0.05).setDensity(o.density || 60).setFriction(0.7).setCollisionGroups(G_WORLD), b);
+    const m = new THREE.Mesh(rbox(s, s, s, 0.08), this.M.get('metal')); const band = new THREE.Mesh(rbox(s * 1.02, s * 0.28, s * 1.02, 0.04), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.9, roughness: 0.35 })); m.add(band); this.shadow(m);
+    const tr = this.track(b, m); (this.magObjs || (this.magObjs = [])).push({ tr, pol }); this.magnetic = true; return tr;
+  }
+  // a big horseshoe magnet on a post: it snaps on (and stays on) when someone of the opposite colour pulls it
+  magHandle(x, y, z, yaw, pol, sig) {
+    const col = pol > 0 ? '#ff4a5a' : '#3f8cff';
+    const post = new THREE.Mesh(rbox(0.5, 1.6, 0.5, 0.06), this.M.get('stoneplain')); post.position.y = 0.8; this.shadow(post); this.add(post, x, y, z); this.staticCol(R.ColliderDesc.cuboid(0.25, 0.8, 0.25), x, y + 0.8, z);
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y + 2.0, z, qAxis(0, 1, 0, yaw));
+    this.pw.createCollider(R.ColliderDesc.cuboid(0.55, 0.45, 0.2).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5, roughness: 0.35 });
+    const u = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.16, 12, 28, Math.PI), mat); u.rotation.z = Math.PI; g.add(u);
+    for (const s of [-1, 1]) { const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 14), this.M.get('metal')); tip.position.set(s * 0.42, 0.15, 0); g.add(tip); }
+    this.shadow(g); const tr = this.track(b, g, { respawn: false, meta: { nograb: true } });
+    const h = { x, y: y + 2, z, pol, sig, on: false, a: 0, b, yaw };
+    (this.magHandles || (this.magHandles = [])).push(h); this.magnetic = true;
+    this.devices.push({ kind: 'maghandle', step: (dt) => { if (h.on) { this.setSig(sig, 1); h.a = Math.min(1, h.a + dt * 3); } const q = qAxis(0, 1, 0, yaw), r = new Q(q.x, q.y, q.z, q.w).multiply(new Q().setFromAxisAngle(new V3(1, 0, 0), -h.a * 1.2)); b.setNextKinematicRotation({ x: r.x, y: r.y, z: r.z, w: r.w }); b.setNextKinematicTranslation({ x, y: y + 2.0 + h.a * 0.3, z }); } });
+    return h;
+  }
+  magnetStep(dt) {
+    const ps = this.players, solo = ps.length === 1, G = -GRAV;
+    for (const p of ps) { if (!solo) p.pol = p.slot % 2 ? -1 : 1; else if (!p.pol) p.pol = 1; const on = !!p.input.use && !p.seat && !(p.flop > 0); if (on && !p.magOn) this.ev('magon', p.cur.p, p.slot, p.pol); if (!on && p.magOn && p.magPad) { p.lastPad = p.magPad; p.lastPadT = this.time; p.magPad = null; } if (on) p.useT = (p.useT || 0) + dt; else { p.pushHold = false; if (p.magOn && solo && p.useT < 0.22) { p.pol = -p.pol; this.ev('magpol', p.cur.p, p.slot, p.pol); } p.useT = 0; } p.magOn = on; }
+    for (const p of ps) {
+      if (!p.magOn) continue;
+      const b = p.body, m = b.mass(), P = p.cur.p, v = b.linvel();
+      let best = null, bd = 1e9, push = null, pd = 1e9; const fx = Math.sin(p.facing), fz = Math.cos(p.facing);
+      for (const pad of this.magPads || []) {
+        const dx = pad.x - P.x, dy = pad.y - P.y, dz = pad.z - P.z, d = Math.hypot(dx, dy, dz);
+        if (pad.pol === p.pol) { if (d < pad.push && d < pd) { pd = d; push = pad; } continue; }
+        if (p.pushHold || d > pad.range || (pad === p.lastPad && this.time - p.lastPadT < 2.5 && p.magPad !== pad)) continue;
+        const hl = Math.hypot(dx, dz) || 1, sc = d - 5 * Math.max(0, (dx * fx + dz * fz) / hl) - (pad === p.magPad ? 50 : 0);
+        if (sc < bd) { bd = sc; best = pad; }
+      }
+      if (push && !(best && best === p.magPad)) { best = push; bd = pd; } else if (best) bd = Math.hypot(best.x - P.x, best.y - P.y, best.z - P.z);
+      if (best && best.pol !== p.pol) {
+        const tx = best.x + best.nx * 0.85, ty = best.y + best.ny * 0.85 - (best.ny < -0.5 ? 0.35 : 0), tz = best.z + best.nz * 0.85, ex = tx - P.x, ey = ty - P.y, ez = tz - P.z, el = Math.hypot(ex, ey, ez) || 1, sp = Math.min(12, el * 4.2), k = Math.min(1, dt * 7);
+        for (const bb of [b, ...p.hands]) { const mm = bb.mass(), vv = bb.linvel(); bb.applyImpulse({ x: mm * (ex / el * sp - vv.x) * k, y: mm * ((ey / el * sp - vv.y) * k + G * dt), z: mm * (ez / el * sp - vv.z) * k }, true); }
+        if (p.magPad !== best) { p.magPad = best; this.ev('magpull', best, p.slot, p.pol); }
+        p.airT = 0; p.launched = Math.max(p.launched, 0.2); p.screamed = true;
+      } else if (best) {
+        const dx = P.x - best.x, dy = P.y - best.y, dz = P.z - best.z, d = Math.max(0.3, bd), f = 1 - d / best.push;
+        let ux = dx / d * 0.12 + best.nx, uy = dy / d * 0.12 + best.ny, uz = dz / d * 0.12 + best.nz; const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+        const want = best.lift * (0.75 + f * 0.25), along = v.x * ux + v.y * uy + v.z * uz;
+        if (p.magPad !== best) { p.magPad = best; this.ev('magpush', best, p.slot, p.pol); const vx = v.x * 0.3 + ux * want, vy = Math.max(v.y, 0) + uy * want, vz = v.z * 0.3 + uz * want; b.setLinvel({ x: vx, y: vy, z: vz }, true); p.hands.forEach(h => h.setLinvel({ x: vx, y: vy, z: vz }, true)); p.launched = 0.7; p.pushHold = true; p.jumpCD = 0.4; p.ground = false; p.coyote = 0; }
+        else if (along < want * 0.6) { const dv = Math.min(want * 0.6 - along, 25 * dt); b.applyImpulse({ x: m * ux * dv, y: m * (uy * dv + G * dt * 0.5), z: m * uz * dv }, true); }
+      } else p.magPad = null;
+      // the other player: opposite colours pull together (the lower one is lifted), same colours bounce apart
+      for (const q of ps) {
+        if (q === p || !q.magOn) continue; const Q2 = q.cur.p, dx = Q2.x - P.x, dy = Q2.y - P.y, dz = Q2.z - P.z, d = Math.hypot(dx, dy, dz); if (d > 12 || d < 0.9) continue;
+        if (q.pol !== p.pol) { const lower = P.y < Q2.y - 0.3, k = lower ? 1 : (P.y > Q2.y + 0.3 ? 0.15 : 0.5), sp = Math.min(10, d * 3.5) * k, kk = Math.min(1, dt * 6); if (d > 1.5) { p.launched = Math.max(p.launched, lower ? 0.2 : 0); } if (d > 1.5) b.applyImpulse({ x: m * (dx / d * sp - v.x * k) * kk, y: m * ((dy / d * sp - v.y * k) * kk + (lower ? G * dt : 0)), z: m * (dz / d * sp - v.z * k) * kk }, true); }
+        else if (d < 4) b.applyImpulse({ x: -m * dx / d * 22 * dt, y: m * 9 * dt, z: -m * dz / d * 22 * dt }, true);
+      }
+    }
+    for (const o of this.magObjs || []) {
+      const b = o.tr.body, t = b.translation(), m = b.mass(), v = b.linvel();
+      for (const p of ps) {
+        if (!p.magOn) continue; const P = p.cur.p, dx = P.x - t.x, dy = P.y + 0.6 - t.y, dz = P.z - t.z, d = Math.hypot(dx, dy, dz); if (d > 10) continue;
+        if (o.pol !== p.pol) { const tx = P.x + Math.sin(p.facing) * 1.6 - t.x, ty = P.y + 0.45 - t.y, tz = P.z + Math.cos(p.facing) * 1.6 - t.z, td = Math.hypot(tx, ty, tz) || 1, sp = Math.min(8, td * 4), k = Math.min(1, dt * 6); b.applyImpulse({ x: m * (tx / td * sp - v.x) * k, y: m * ((ty / td * sp - v.y) * k + G * dt), z: m * (tz / td * sp - v.z) * k }, true); const av = b.angvel(); b.setAngvel({ x: av.x * 0.9, y: av.y * 0.9, z: av.z * 0.9 }, true); }
+        else { const f = Math.max(0, 1 - d / 7); b.applyImpulse({ x: -m * dx / d * 30 * f * dt, y: m * 6 * f * dt, z: -m * dz / d * 30 * f * dt }, true); }
+        b.wakeUp(); break;
+      }
+    }
+    for (const h of this.magHandles || []) { if (h.on) continue; for (const p of ps) if (p.magOn && p.pol !== h.pol && Math.hypot(p.cur.p.x - h.x, p.cur.p.y - h.y, p.cur.p.z - h.z) < 4.5) { h.on = true; this.ev('handle', h, p.slot, h.pol); break; } }
+  }
   // grab the bar and ride the cable across the gap; it returns once nobody holds it
   zipline(a, c, o = {}) {
     const A = new V3(...a), C = new V3(...c), L = A.distanceTo(C), dir = C.clone().sub(A).normalize(), yaw = Math.atan2(dir.x, dir.z);
@@ -865,7 +1012,7 @@ export class World {
     for (const v of this.vehicles) { const t = v.body.translation(), d = Math.hypot(t.x - p.cur.p.x, t.z - p.cur.p.z); if (d < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(t.y - p.cur.p.y) < 2.6 && d < bd && v.freeSeat() >= 0) { best = v; bd = d; } }
     return best;
   }
-  useAction(p) { if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
+  useAction(p) { if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
   enterSeat(p, v) {
     const i = v.freeSeat(); if (i < 0) return;
     p.releaseAll(); for (const o of this.players) for (let k = 0; k < 2; k++) if (o.grab[k] && p.parts.has(o.grab[k].body.handle)) o.release(k);
@@ -1105,6 +1252,7 @@ export class World {
     for (const v of this.vehicles) v.preStep(dt);
     for (const f of this.ferries) f.step(dt);
     for (const p of this.players) { p.savePrev(); p.step(dt); }
+    if (this.magnetic) this.magnetStep(dt);
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
     this.pw.step();
     for (const v of this.vehicles) v.postStep(dt);
@@ -1166,7 +1314,7 @@ export class World {
 
   /* ---------- networking ---------- */
   snapshot(full) {
-    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
+    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0) | (p.magOn ? 2048 : 0) | ((p.pol || 1) < 0 ? 4096 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
     const os = [];
     for (const o of this.sync) {
       const c = o.cur; const s = o.sent;
@@ -1201,7 +1349,7 @@ export class World {
     for (const [id, g] of this.ghosts) {
       const v = this.views.get(id); if (!v) continue; const r = pick(g.buf); if (!r) continue; const [a, b, k] = r;
       let rot = null; if (b.q) { const qq = a.q ? new Q().slerpQuaternions(a.q, b.q, k) : b.q; rot = [qq.x, qq.y, qq.z, qq.w]; }
-      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256), sit: !!(b.f & 512), swim: !!(b.f & 1024), seat: b.seat };
+      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256), sit: !!(b.f & 512), swim: !!(b.f & 1024), seat: b.seat, mag: (b.f & 2048) ? ((b.f & 4096) ? -1 : 1) : 0 };
       v.update(st, dt); g.state = st;
     }
     for (const v of this.vehicles) v.visualClient(dt);
