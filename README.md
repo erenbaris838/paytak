@@ -3,6 +3,8 @@
 A 3D physics co-op game: clumsy little friends grab, climb, carry and solve puzzles across floating islands in the sky.
 Play the story alone, with up to 4 friends online (quick match, open rooms or a room code), or on the same screen with gamepads.
 
+**3.2:** easier and more fun to play: higher jumps, more air control and a ledge assist that pops you up onto platforms, a golden light beam that always shows the way to the next flag, gold coins to collect in every level, and cinematic sun rays.
+
 **3.1:** Monster Chase (wake a giant furry monster and run for your life through the jungle), Magnet Workshop (It Takes Two style red and blue magnet powers: fly to pads, launch, carry magnet boxes, pull your friend up), characters with a real head and neck that shows your photo face, and much more realistic graphics: sky lighting, leafy trees, houses with windows, sparkling sea.
 
 **3.0:** an open world: sunny islands with a town, roads, a harbour, beaches and islets. Every story level floats in the sky above its balloon station. Drive open-top cars, race speedboats, swim, ride the ferry, collect 30 stars, set records in the Island Rally and Wave Race, and play football with friends.

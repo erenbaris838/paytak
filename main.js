@@ -13,7 +13,7 @@ const WORLD_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -136,6 +136,7 @@ function startLevel(n, o = {}) {
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
   if (def.world) { w.setStars(progress.stars || []); placeInWorld(w, o.at); }
+  else { w.guide = !App.shot; w.placeCoins(); }
   setupLocals();
   if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
   const intro = o.intro !== false && !cp && def.story && !App.shot && !QS.has('nocine');
@@ -272,7 +273,13 @@ function saveWorldPos() {
 function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.p; if (Math.hypot(c.x - p.x, c.z - p.z) < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(c.y - p.y) < 2.6 && v.seats.some(q => !q)) return v; } return null; }
 function vehSpeed(v, dt) { if (App.mode !== 'client') return v.speed(); const m = v.mesh; if (!v._lp) v._lp = m.position.clone(); const d = m.position.distanceTo(v._lp) / Math.max(dt, 1e-3); v._lp.copy(m.position); v._sp = (v._sp || 0) + (d - (v._sp || 0)) * 0.15; return v._sp; }
 let hudT = 0, wposT = 0, miniBase = null;
+function coinHud(w) {
+  let el = $('#coinHud'); if (!el) { el = document.createElement('div'); el.id = 'coinHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(255,255,255,.9);border-radius:14px;padding:6px 12px;font:900 16px system-ui,sans-serif;color:#26324a;box-shadow:0 4px 14px rgba(0,0,0,.15);pointer-events:none'; document.body.appendChild(el); }
+  const on = !!(w && w.coins && w.coins.length && !w.open && App.screen === 'game' && !App.shot); if (el.hidden !== !on) el.hidden = !on;
+  if (on) { const txt = '🪙 ' + w.coinGot + ' / ' + w.coins.length; if (el.textContent !== txt) el.textContent = txt; }
+}
 function updateWorldHud(dt) {
+  coinHud(App.world);
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
   if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && w.magnetic && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? '🧲' : '🚗'; } $('#touch').classList.remove('drive'); return; }
@@ -368,6 +375,7 @@ function playEvent(e) {
     case 'zap': strikeFx(v3); shakeAll(0.35); break;
     case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
     case 'rumble': shakeAll(0.7); break;
+    case 'coin': { w.gotCoin(e.k); fx.sparkle(v3, 14, '#ffd84d'); const el = $('#coinHud'); if (el) { el.style.transform = 'scale(1.18)'; setTimeout(() => { el.style.transform = ''; }, 140); } if (w.coins && w.coinGot === w.coins.length && isLocalSlot(e.s)) { bigText('🪙 ' + t('allCoins')); fx.confetti(v3.clone().setY(e.y + 1.5), 60); } break; }
     case 'roar': shakeAll(1.0); if (w.monsterObj) w.monsterObj.roarVis = 1.8; bigText(t('roarTxt')); fx.puff(v3.clone().setY(e.y + 1), 20, '#ffffff', 3, 0.3); break;
     case 'dig': fx.dust(v3, 30, dustCol(), 4, 0.3); fx.puff(v3, 16, '#d8c9a8', 3, 0.3); if (w.monsterObj) w.monsterObj.roarVis = 1.2; break;
     case 'caught': fx.puff(v3, 26, '#b38cff', 3.2, 0.25); fx.stars(v3.clone().setY(e.y + 1), 8); if (isLocalSlot(e.s)) { shake(e.s, 1); toast(t('caughtTxt'), 1800); } if (w.monsterObj) w.monsterObj.roarVis = 0.9; break;

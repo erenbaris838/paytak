@@ -215,11 +215,13 @@ export class Mats {
 
 /* ---------------- colour grading: saturation, warm highlights, cool shadows, vignette, fine grain ---------------- */
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uShake: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uShake: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunAmt: { value: 0 }, uSunCol: { value: new THREE.Color(1, 0.86, 0.62) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime,uShake; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime,uShake,uSunAmt; uniform vec2 uSun; uniform vec3 uSunCol; varying vec2 vUv;
     float hs(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
-    void main(){ vec4 c=texture2D(tDiffuse,vUv); vec3 col=c.rgb; float l=dot(col,vec3(.2126,.7152,.0722));
+    void main(){ vec4 c=texture2D(tDiffuse,vUv); vec3 col=c.rgb;
+      if(uSunAmt>0.01){ vec2 dl=(uSun-vUv)/30.; vec2 tc=vUv; float il=1., acc=0.; for(int i=0;i<30;i++){ tc+=dl; vec3 sm=texture2D(tDiffuse,clamp(tc,0.,1.)).rgb; acc+=max(0.,dot(sm,vec3(.3,.59,.11))-.8)*il; il*=.955; } col+=uSunCol*acc*.11*uSunAmt; }
+      float l=dot(col,vec3(.2126,.7152,.0722));
       col=mix(vec3(l),col,1.08); col=mix(col,col*col*(3.-2.*col),0.18);
       col+=vec3(0.035,0.016,-0.02)*smoothstep(0.45,1.,l)+vec3(-0.012,0.0,0.022)*(1.-smoothstep(0.0,0.35,l));
       vec2 q=vUv-.5; col*=clamp(1.-dot(q,q)*0.62,0.,1.);
@@ -346,7 +348,7 @@ export class Gfx {
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
       c.addPass(ao);
     } else this.ao = null;
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.55, 0.92); c.addPass(this.bloom);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.6, 0.9); c.addPass(this.bloom);
     c.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE); c.addPass(this.grade);
   }
@@ -377,7 +379,8 @@ export class Gfx {
   }
   render(views, time) {
     this.skyMat.uniforms.time.value = time; this.floorMat.uniforms.time.value = time; WIND.value = time;
-    if (this.grade) { this.grade.uniforms.uTime.value = time; this.grade.uniforms.uShake.value = Math.max(this.flash || 0, (this.lightning || 0) * 0.8); }
+    if (this.grade) { const gu = this.grade.uniforms; gu.uTime.value = time; gu.uShake.value = Math.max(this.flash || 0, (this.lightning || 0) * 0.8);
+      const cam = views[0].camera, sp = this._sp || (this._sp = new V3()); sp.copy(cam.position).addScaledVector(this.sunDir, 400).project(cam); const vis = sp.z < 1 ? Math.max(0, 1 - Math.max(Math.abs(sp.x), Math.abs(sp.y)) * 0.55) : 0; gu.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); gu.uSunAmt.value = vis * (this.themeName === 'storm' ? 0.2 : this.themeName === 'dusk' ? 0.6 : 1); gu.uSunCol.value.copy(this.sun.color); }
     if (this.rain) this.updateRain(views[0].camera, time);
     if (this.lightning > 0) { this.hemi.intensity = this.theme.hemiInt * (1 + this.lightning * 2.5); this.lightning = Math.max(0, this.lightning - 0.05); if (this.lightning === 0) this.hemi.intensity = this.theme.hemiInt; }
     const r = this.renderer;

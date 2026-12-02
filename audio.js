@@ -114,6 +114,7 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'zap': { const d = out(pos, 1); noise(t, 0.18, 1.0, d, 'highpass', 1500); noise(t + 0.02, 1.6, 0.8, d, 'lowpass', 900, 60); osc('sawtooth', 70, 30, t, 1.0, 0.25, d); break; }
     case 'thunder': { const d = out(null, 0.7); noise(t, 2.4, 0.5, d, 'lowpass', 260, 50, 0.7); break; }
     case 'crumble': { const d = out(pos, 0.8); noise(t, 0.5, 0.6, d, 'lowpass', 1200, 200); for (let i = 0; i < 4; i++) noise(t + 0.05 + i * 0.07, 0.05, 0.3, d, 'bandpass', 1800 + Math.random() * 900, 0, 3); break; }
+    case 'coin': { const d = out(pos, 0.45); const f = 1320 * (1 + ((k | 0) % 5) * 0.06); osc('sine', f, f, t, 0.08, 0.22, d); osc('sine', f * 1.5, f * 1.5, t + 0.07, 0.22, 0.2, d); break; }
     case 'roar': { const d = out(pos, 1); noise(t, 1.6, 0.9, d, 'lowpass', 420, 90, 0.6); osc('sawtooth', 110, 52, t, 1.5, 0.32, d); osc('sawtooth', 83, 40, t + 0.05, 1.5, 0.22, d); osc('square', 55, 34, t, 1.6, 0.12, d); break; }
     case 'caught': { const d = out(pos, 1); osc('square', 240, 70, t, 0.18, 0.3, d); noise(t, 0.2, 0.7, d, 'lowpass', 1200, 200); osc('sawtooth', 95, 50, t + 0.12, 0.6, 0.25, d); break; }
     case 'dig': { const d = out(pos, 0.8); noise(t, 0.9, 0.6, d, 'lowpass', 260, 80, 0.7); osc('sine', 60, 40, t, 0.8, 0.3, d); break; }

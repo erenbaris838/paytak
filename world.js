@@ -19,7 +19,7 @@ const qRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w); return new V3(v.x,
 const qInvRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w).invert(); return new V3(v.x, v.y, v.z).applyQuaternion(t); };
 const ID = { x: 0, y: 0, z: 0, w: 1 };
 
-export const PLAYER = { half: 0.3, rad: 0.38, speed: 4.6, jump: 7.7, reach: 0.8, density: 100 };
+export const PLAYER = { half: 0.3, rad: 0.38, speed: 4.8, jump: 8.3, reach: 0.8, density: 100 };
 
 /* =====================================================================
    Player (physics)
@@ -98,7 +98,7 @@ export class Player {
     if (flopEdge) { this.startFlop(1.5, true); this.stepFlop(dt, false); return; }
     const wasGround = this.ground;
     this.groundCheck();
-    if (this.ground) { this.coyote = 0.12; if (!wasGround) { this.landed(this.lastVy); } if (this.flop > 0) return; this.airT = 0; this.screamed = false; } else { this.coyote -= dt; if (!this.grab.some(g => g && g.fixed)) this.airT += dt; else this.airT = 0; this.stats.air = Math.max(this.stats.air, this.airT); }
+    if (this.ground) { this.coyote = 0.2; if (!wasGround) { this.landed(this.lastVy); } if (this.flop > 0) return; this.airT = 0; this.screamed = false; } else { this.coyote -= dt; if (!this.grab.some(g => g && g.fixed)) this.airT += dt; else this.airT = 0; this.stats.air = Math.max(this.stats.air, this.airT); }
     // falling a long way: scream
     if (!this.ground && !this.screamed && v.y < -11 && this.airT > 0.45 && this.launched <= 0) { this.screamed = true; this.w.ev('scream', this.cur.p, this.slot); }
     // trampolines
@@ -119,18 +119,25 @@ export class Player {
     let tx, tz, acc;
     if (this.ground) { tx = dx + this.gvel.x; tz = dz + this.gvel.z; acc = mv > 0.05 ? 36 : 28; }
     else if (this.launched > 0) { tx = v.x; tz = v.z; acc = 0; }
-    else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 10; }
+    else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 15; }
     else { tx = v.x; tz = v.z; acc = 0; }
     let ddx = tx - v.x, ddz = tz - v.z; const dl = Math.hypot(ddx, ddz), lim = acc * dt; if (dl > lim) { ddx *= lim / dl; ddz *= lim / dl; }
     if (acc > 0) b.applyImpulse({ x: m * ddx, y: 0, z: m * ddz }, true);
     // jump
-    if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.14; else this.jumpBuf -= dt;
+    if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.2; else this.jumpBuf -= dt;
     if (this.jumpBuf > 0 && (this.ground || this.coyote > 0) && this.jumpCD <= 0 && this.dizzy <= 0) {
       const nv = b.linvel(); b.setLinvel({ x: nv.x, y: PLAYER.jump + Math.max(0, this.gvel.y), z: nv.z }, true);
       this.jumpCD = 0.3; this.coyote = 0; this.jumpBuf = 0; this.ground = false; this.stats.jumps++;
       this.w.ev('jump', this.cur.p, this.slot);
     }
     this.jumpHeld = inp.jump;
+    // easy mantle: jumping into a ledge that is a little too high pops you up and over it
+    this.mantleCD = (this.mantleCD || 0) - dt;
+    if (!this.ground && !hanging && mv > 0.3 && this.launched <= 0 && this.mantleCD <= 0 && v.y < 4 && v.y > -9 && this.airT < 1.2) {
+      const p = b.translation(), fx = Math.sin(this.facing), fz = Math.cos(this.facing), feet = p.y - PLAYER.half - PLAYER.rad;
+      const hit = this.w.pw.castRayAndGetNormal(new R.Ray({ x: p.x + fx * 0.72, y: feet + 1.45, z: p.z + fz * 0.72 }, { x: 0, y: -1, z: 0 }), 1.45, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filterOwn);
+      if (hit && hit.normal.y > 0.6 && hit.timeOfImpact > 0.05) { const top = feet + 1.45 - hit.timeOfImpact; if (top > feet + 0.2 && top < feet + 1.25) { const up = Math.sqrt(2 * -GRAV * (top - feet + 0.35)); b.setLinvel({ x: fx * 3.4, y: Math.max(v.y, up), z: fz * 3.4 }, true); this.mantleCD = 0.6; this.w.ev('jump', this.cur.p, this.slot); } }
+    }
     // hands
     const hsp = Math.hypot(v.x - this.gvel.x, v.z - this.gvel.z);
     this.walk += hsp * dt * 3.1; if (this.ground) this.stats.dist += hsp * dt;
@@ -1005,8 +1012,51 @@ export class World {
   ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
-  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); }
-  applyExtra(s) { if (s.sg) this.setStars(s.sg); }
+  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); }
+  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); }
+  /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
+  placeCoins() {
+    if (this.coins || this.replica) return;
+    const pts = this.checkpoints.filter(Boolean).sort((a, b) => a.idx - b.idx).map(c => new V3(c.x, c.y, c.z)); const ex = this.zones.find(z => z.kind === 'exit'); if (ex) pts.push(new V3(ex.x, ex.y, ex.z));
+    const list = [], fixedOnly = c => { const bb = c.parent(); return !bb || bb.isFixed(); };
+    for (let k = 0; k < pts.length - 1; k++) {
+      const A = pts[k], B = pts[k + 1], L = A.distanceTo(B), n = Math.floor(L / 2.4);
+      for (let i = 1; i < n; i++) {
+        const t = i / n, x = A.x + (B.x - A.x) * t + Math.sin(i * 1.7 + k) * 0.8, y = A.y + (B.y - A.y) * t, z = A.z + (B.z - A.z) * t;
+        const hit = this.pw.castRayAndGetNormal(new R.Ray({ x, y: Math.max(A.y, B.y) + 6, z }, { x: 0, y: -1, z: 0 }), 16, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, fixedOnly);
+        if (!hit || hit.normal.y < 0.75) continue; const gy = Math.max(A.y, B.y) + 6 - hit.timeOfImpact; if (Math.abs(gy - y) > 3.2) continue;
+        const prev = list[list.length - 1]; if (prev && Math.hypot(prev.x - x, prev.z - z) < 1.6) continue; list.push({ x, y: gy + 1.0, z });
+      }
+    }
+    if (!list.length) return;
+    const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.07, 22); geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ color: '#ffcc33', metalness: 0.9, roughness: 0.22, emissive: '#b37400', emissiveIntensity: 0.35 });
+    const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = true; im.userData.noBatch = true; im.frustumCulled = false; this.root.add(im);
+    this.coins = list.map((c, i) => ({ ...c, i, got: false })); this.coinMesh = im; this.coinGot = 0;
+    const m4 = new THREE.Matrix4(), q = new Q(), sc = new V3(), pos = new V3(), up = new V3(0, 1, 0);
+    this.anim.push(t => { for (const c of this.coins) { const k = c.got ? Math.max(0, (c.fade = (c.fade ?? 1) - 0.08)) : 1; q.setFromAxisAngle(up, t * 2.6 + c.i * 0.7); sc.setScalar(k); pos.set(c.x, c.y + Math.sin(t * 2.2 + c.i) * 0.1 + (1 - k) * 1.2, c.z); m4.compose(pos, q, sc); im.setMatrixAt(c.i, m4); } im.instanceMatrix.needsUpdate = true; });
+    this.devices.push({ kind: 'coins', step: () => { for (const c of this.coins) { if (c.got) continue; for (const p of this.players) { const P = p.cur.p; if (Math.abs(P.x - c.x) < 1.05 && Math.abs(P.z - c.z) < 1.05 && Math.abs(P.y - c.y) < 1.4) { this.gotCoin(c.i); this.ev('coin', c, p.slot, c.i); break; } } } } });
+  }
+  gotCoin(i) { const c = this.coins && this.coins[i]; if (!c || c.got) return; c.got = true; this.coinGot = (this.coinGot || 0) + 1; }
+  // a soft golden light beam over the next flag (or the exit) so you always know where to go
+  updateGuide(dt) {
+    if (!this.guide || this.replica) return;
+    if (!this.beacon) {
+      const mat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+        fragmentShader: 'uniform float uT,uA; varying vec2 vUv; void main(){ float a=(1.-vUv.y)*(0.55+0.45*sin(vUv.y*18.-uT*3.)); a*=smoothstep(0.,0.08,vUv.y); gl_FragColor=vec4(vec3(1.,0.82,0.42)*a*uA,1.); }' });
+      const g = new THREE.Group(), beam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, 22, 20, 1, true), mat); beam.position.y = 11; g.add(beam);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.2, 40), new THREE.MeshBasicMaterial({ color: '#ffd36b', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; g.add(ring);
+      g.userData.noBatch = true; this.root.add(g); this.beacon = { g, mat, ring, a: 0 };
+    }
+    const B = this.beacon; let tgt = null;
+    for (const c of this.checkpoints) if (c && c.idx > this.cp && (!tgt || c.idx < tgt.idx)) tgt = c;
+    if (!tgt) tgt = this.zones.find(z => z.kind === 'exit');
+    let near = 1e9; for (const v of this.views.values()) near = Math.min(near, tgt ? v.root.position.distanceTo(new V3(tgt.x, tgt.y, tgt.z)) : 0);
+    const want = tgt && !this.finished && near > 4 ? Math.min(1, (near - 4) / 6) : 0;
+    B.a += (want - B.a) * Math.min(1, dt * 3); B.mat.uniforms.uA.value = B.a * 0.55; B.mat.uniforms.uT.value = this.time; B.ring.material.opacity = B.a * 0.6; B.ring.scale.setScalar(1 + Math.sin(this.time * 3) * 0.12);
+    B.g.visible = B.a > 0.01; if (tgt) B.g.position.set(tgt.x, tgt.y, tgt.z);
+  }
   nearVehicle(p) {
     let best = null, bd = 9;
     for (const v of this.vehicles) { const t = v.body.translation(), d = Math.hypot(t.x - p.cur.p.x, t.z - p.cur.p.z); if (d < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(t.y - p.cur.p.y) < 2.6 && d < bd && v.freeSeat() >= 0) { best = v; bd = d; } }
@@ -1308,6 +1358,7 @@ export class World {
   visuals(dt) {
     for (const d of this.devices) if (d.visual) d.visual();
     for (const f of this.anim) f(this.time, dt);
+    this.updateGuide(dt || 0.016);
     for (const f of this.ropesVis) f();
     for (const c of this.checkpoints) if (c && c.flagMat) { const on = c.idx <= this.cp; c.flagMat.color.set(on ? '#ff6b57' : '#b9c2cf'); }
   }
