@@ -118,6 +118,16 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'zip': { const d = out(pos, 0.7); noise(t, 1.4, 0.35, d, 'bandpass', 900, 2600, 6); osc('sawtooth', 220, 440, t, 1.4, 0.03, d); break; }
     case 'wind': { const d = out(pos, 1); noise(t, 2.6, 0.7, d, 'bandpass', 300, 1400, 0.8); noise(t + 0.2, 2.2, 0.4, d, 'highpass', 2000); break; }
     case 'chat': { const d = out(null, 0.5); osc('sine', 880, 1320, t, 0.08, 0.2, d); break; }
+    case 'horn': { const d = out(pos, 1); if (k === 2) { osc('sawtooth', 98, 96, t, 1.6, 0.09, d); osc('sawtooth', 147, 145, t, 1.6, 0.06, d); } else if (k === 1) { osc('square', 330, 320, t, 0.45, 0.05, d); osc('square', 415, 405, t, 0.45, 0.04, d); } else { osc('square', 440, 430, t, 0.32, 0.05, d); osc('square', 554, 545, t, 0.32, 0.04, d); } break; }
+    case 'enter': { const d = out(pos, 0.7); noise(t, 0.08, 0.4, d, 'bandpass', 700, 300, 2); osc('sine', 180, 90, t + 0.05, 0.12, 0.25, d); break; }
+    case 'exit': { const d = out(pos, 0.6); noise(t, 0.06, 0.35, d, 'bandpass', 900, 400, 2); break; }
+    case 'star': { const d = out(null, 0.8); [784, 988, 1175, 1568].forEach((f, i) => marimba(t + i * 0.06, f, 0.22, d)); osc('sine', 2093, 0, t + 0.26, 0.6, 0.06, d); break; }
+    case 'race': { const d = out(null, 0.8); [0, 0.5, 1].forEach(o => osc('square', 660, 0, t + o, 0.12, 0.06, d)); osc('square', 990, 0, t + 1.5, 0.35, 0.07, d); break; }
+    case 'gate': { const d = out(null, 0.6); marimba(t, 1047, 0.18, d); marimba(t + 0.05, 1319, 0.14, d); break; }
+    case 'raceEnd': { const d = out(null, 0.9); [523, 659, 784, 1047, 1319].forEach((f, i) => marimba(t + i * 0.08, f, 0.26, d)); break; }
+    case 'goal': { const d = out(pos, 1); noise(t, 1.6, 0.45, d, 'bandpass', 900, 1600, 0.6); [523, 659, 784].forEach((f, i) => marimba(t + i * 0.1, f, 0.25, d)); break; }
+    case 'ptick': { const d = out(pos, 0.7); osc('sine', 880 + k * 300, 0, t, 0.09, 0.18, d); break; }
+    case 'portal': { const d = out(null, 0.9); noise(t, 1.0, 0.5, d, 'bandpass', 400, 3000, 1.5); [523, 784, 1047].forEach((f, i) => marimba(t + i * 0.09, f, 0.2, d)); break; }
     case 'save': { const d = out(null, 0.5); marimba(t, 1047, 0.18, d); marimba(t + 0.07, 1568, 0.16, d); break; }
   }
 }
@@ -131,7 +141,8 @@ const SONGS = [
   { bpm: 84, root: 57, prog: [[0, 3, 7], [8, 12, 15], [5, 8, 12], [7, 11, 14]], scale: [0, 2, 3, 7, 8], lead: 'bell', bass: 0.7 },
   { bpm: 92, root: 65, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'marimba', bass: 0.8 },
   { bpm: 132, root: 50, prog: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], scale: [0, 2, 3, 5, 7, 8, 10], lead: 'pluck', bass: 1.3 },
-  { bpm: 70, root: 60, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'bell', bass: 0.5 }
+  { bpm: 70, root: 60, prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'bell', bass: 0.5 },
+  { bpm: 108, root: 62, prog: [[0, 4, 7], [5, 9, 12], [9, 12, 16], [7, 11, 14]], scale: [0, 2, 4, 7, 9], lead: 'steel', bass: 1.1 }
 ];
 let mus = null;
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -166,6 +177,7 @@ function playStep(t, step) {
 }
 function lead(kind, t, f, d) {
   if (kind === 'marimba') { osc('sine', f, 0, t, 0.45, 0.13, d); osc('sine', f * 3.98, 0, t, 0.06, 0.04, d); }
+  else if (kind === 'steel') { osc('sine', f, 0, t, 0.5, 0.11, d); osc('sine', f * 2.01, 0, t, 0.25, 0.05, d); osc('triangle', f * 3.02, 0, t, 0.08, 0.025, d); }
   else if (kind === 'pluck') { osc('triangle', f, 0, t, 0.3, 0.12, d); osc('square', f * 2, 0, t, 0.05, 0.02, d); }
   else { osc('sine', f, 0, t, 1.2, 0.09, d); osc('sine', f * 2.76, 0, t, 0.5, 0.03, d); osc('sine', f * 5.4, 0, t, 0.2, 0.012, d); }
   if (verb) osc('sine', f, 0, t, 0.6, 0.04, verb);
@@ -177,3 +189,22 @@ function pad(t, f, dur, d) {
   lp.connect(g); g.connect(d);
 }
 function mulb(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ---------------- engine: one continuous voice for the vehicle you drive ---------------- */
+let eng = null;
+export function engineSet(st) {
+  if (!ctx) return;
+  if (!st) { if (eng) { const e = eng; eng = null; const n = ctx.currentTime; e.g.gain.cancelScheduledValues(n); e.g.gain.setValueAtTime(e.g.gain.value, n); e.g.gain.linearRampToValueAtTime(0, n + 0.25); setTimeout(() => { try { e.o1.stop(); e.o2.stop(); e.ns.stop(); } catch (x) {} }, 400); } return; }
+  if (!eng || eng.kind !== st.kind) {
+    engineSet(null);
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain(), ns = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    o1.type = 'sawtooth'; o2.type = 'square'; lp.type = 'lowpass'; lp.frequency.value = 500; g.gain.value = 0;
+    ns.buffer = noiseBuf; ns.loop = true; nf.type = 'bandpass'; nf.frequency.value = st.kind === 'boat' ? 500 : 1400; nf.Q.value = 0.8; ng.gain.value = st.kind === 'boat' ? 0.5 : 0.15;
+    o1.connect(lp); o2.connect(lp); ns.connect(nf); nf.connect(ng); ng.connect(lp); lp.connect(g); g.connect(sfxBus);
+    o1.start(); o2.start(); ns.start(); eng = { kind: st.kind, o1, o2, lp, g, ns, ng };
+  }
+  const n = ctx.currentTime, sp = Math.min(1.3, Math.abs(st.speed) / 22), th = Math.abs(st.thr || 0), boat = st.kind === 'boat';
+  const f = (boat ? 38 : 48) + sp * (boat ? 70 : 120) + th * 18;
+  eng.o1.frequency.setTargetAtTime(f, n, 0.08); eng.o2.frequency.setTargetAtTime(f * 0.5, n, 0.08); eng.lp.frequency.setTargetAtTime(380 + sp * 900 + th * 500, n, 0.1);
+  eng.g.gain.setTargetAtTime((0.05 + th * 0.05 + sp * 0.04) * (st.vol ?? 1), n, 0.1);
+}

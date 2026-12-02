@@ -1,0 +1,186 @@
+// Things you can ride: open-top buggies (Rapier ray-cast vehicle), speedboats (buoyancy) and the island ferry (kinematic ship you walk onto).
+import R from './vendor/rapier.mjs';
+import { THREE, carMesh, boatMesh, ferryMesh, waveAt } from './gfx.js';
+const V3 = THREE.Vector3, Q = THREE.Quaternion;
+const grp = (m, f) => ((m & 0xffff) << 16) | (f & 0xffff);
+const G_WORLD = grp(0x0001, 0xffff), G_NONE = grp(0, 0);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const qYaw = a => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
+const _q = new Q(), _v = new V3(), _w = new V3();
+const toWorld = (b, lx, ly, lz, out = new V3()) => { const t = b.translation(), q = b.rotation(); _q.set(q.x, q.y, q.z, q.w); return out.set(lx, ly, lz).applyQuaternion(_q).add(_w.set(t.x, t.y, t.z)); };
+// seat = where the bean's centre sits (vehicle-local); hands = resting spots
+const SEATS = {
+  car: [[-0.42, 0.66, -0.05], [0.42, 0.66, -0.05], [-0.42, 0.68, -1.15], [0.42, 0.68, -1.15]],
+  boat: [[0, 1.02, -0.65], [-0.45, 1.02, -1.72], [0.45, 1.02, -1.72], [0, 1.0, 1.25]]
+};
+const WHEELS = [[-0.92, 1.35], [0.92, 1.35], [-0.92, -1.35], [0.92, -1.35]];
+const HULL = [[-0.85, -0.38, 2.1], [0.85, -0.38, 2.1], [-0.9, -0.38, 0], [0.9, -0.38, 0], [-0.85, -0.38, -2.3], [0.85, -0.38, -2.3]];
+export const VKIND = { car: 0, boat: 1 };
+
+export class Vehicle {
+  constructor(w, kind, x, y, z, yaw, o = {}) {
+    this.w = w; this.kind = kind; this.idx = w.vehicles.length; this.seats = SEATS[kind].map(() => null);
+    this.steer = 0; this.spin = 0; this.thr = 0; this.home = { x, y, z, yaw }; this.idle = 0; this.flipT = 0; this.wetT = 0; this.color = o.color || '#ff5f57';
+    const car = kind === 'car';
+    const b = this.body = w.pw.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setRotation(qYaw(yaw)).setCcdEnabled(true).setLinearDamping(car ? 0.04 : 0.1).setAngularDamping(car ? 0.5 : 1.4));
+    if (car) {
+      w.pw.createCollider(R.ColliderDesc.roundCuboid(0.88, 0.2, 1.98, 0.08).setDensity(55).setFriction(0.6).setRestitution(0.1).setCollisionGroups(G_WORLD), b);
+      w.pw.createCollider(R.ColliderDesc.cuboid(0.5, 0.05, 1.2).setTranslation(0, -0.32, 0).setDensity(1500).setCollisionGroups(G_NONE), b); // ballast: low centre of mass
+      const vc = this.vc = w.pw.createVehicleController(b); vc.setIndexForwardAxis = 2;
+      for (const [wx, wz] of WHEELS) vc.addWheel({ x: wx, y: -0.05, z: wz }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, 0.32, 0.4);
+      for (let k = 0; k < 4; k++) { vc.setWheelSuspensionStiffness(k, 30); vc.setWheelSuspensionCompression(k, 2.3); vc.setWheelSuspensionRelaxation(k, 3.0); vc.setWheelMaxSuspensionForce(k, 1e5); vc.setWheelFrictionSlip(k, 1.9); vc.setWheelMaxSuspensionTravel(k, 0.3); }
+      this.mesh = carMesh(this.color);
+    } else {
+      w.pw.createCollider(R.ColliderDesc.roundCuboid(0.92, 0.32, 2.5, 0.08).setDensity(95).setFriction(0.5).setCollisionGroups(G_WORLD), b);
+      this.mesh = boatMesh(this.color);
+    }
+    this.tr = w.track(b, this.mesh, { respawn: false });
+    this.wheelState = WHEELS.map(() => ({ y: -0.45, rot: 0 }));
+  }
+  get driver() { return this.seats[0]; }
+  speed() { const v = this.body.linvel(), q = this.body.rotation(); _q.set(q.x, q.y, q.z, q.w); _v.set(0, 0, 1).applyQuaternion(_q); return v.x * _v.x + v.y * _v.y + v.z * _v.z; }
+  yaw() { const q = this.body.rotation(); _q.set(q.x, q.y, q.z, q.w); _v.set(0, 0, 1).applyQuaternion(_q); return Math.atan2(_v.x, _v.z); }
+  up() { const q = this.body.rotation(); _q.set(q.x, q.y, q.z, q.w); return _v.set(0, 1, 0).applyQuaternion(_q).y; }
+  freeSeat() { return this.seats.findIndex(s => !s); }
+  preStep(dt) {
+    const drv = this.driver, inp = drv ? drv.input : null, b = this.body;
+    const thr = inp ? clamp(inp.dy || 0, -1, 1) : 0, st = inp ? clamp(inp.dx || 0, -1, 1) : 0, hand = !!(inp && inp.jump);
+    this.thr = thr; if (this.seats.some(Boolean)) { this.idle = 0; if (b.isSleeping()) b.wakeUp(); } else this.idle += dt;
+    if (inp && inp.shout && !this.hornHeld) this.w.ev('horn', b.translation(), drv.slot, this.kind === 'boat' ? 1 : 0); this.hornHeld = !!(inp && inp.shout);
+    if (this.kind === 'car') this.stepCar(dt, thr, st, hand); else this.stepBoat(dt, thr, st);
+    // flipped over: put it back on its wheels
+    if (this.up() < 0.35 && Math.hypot(b.linvel().x, b.linvel().z) < 3) { this.flipT += dt; if (this.flipT > 1.6) this.upright(); } else this.flipT = 0;
+    // abandoned far away, sunk or stuck: drive itself home (poof)
+    const t = b.translation(), wet = this.kind === 'car' && this.w.water != null && t.y < this.w.water - 0.5;
+    if (wet) { this.wetT += dt; if (this.wetT > 1.4) for (const p of this.seats) if (p) this.w.leaveSeat(p); } else this.wetT = 0;
+    if (!this.seats.some(Boolean) && ((wet && this.wetT > 6) || (this.idle > 150 && Math.hypot(t.x - this.home.x, t.z - this.home.z) > 40) || t.y < this.w.killY)) this.goHome();
+  }
+  stepCar(dt, thr, st, hand) {
+    const vc = this.vc, sp = vc.currentVehicleSpeed(), drv = this.driver;
+    const maxSt = 0.62 / (1 + Math.abs(sp) * 0.075);
+    this.steer += (-st * maxSt - this.steer) * Math.min(1, dt * 7);
+    let eng = 0, brk = drv ? 0.6 : 14;
+    if (thr > 0.05) { if (sp < -0.8) brk = 28 * thr; else eng = thr * 1650 * Math.max(0, 1 - sp / 26); }
+    else if (thr < -0.05) { if (sp > 0.8) brk = 28 * -thr; else eng = thr * 1100 * Math.max(0, 1 + sp / 9); }
+    for (let k = 0; k < 4; k++) {
+      if (k < 2) vc.setWheelSteering(k, this.steer);
+      vc.setWheelEngineForce(k, k >= 2 ? eng : 0);
+      vc.setWheelBrake(k, hand && k >= 2 ? 40 : brk);
+      vc.setWheelFrictionSlip(k, hand && k >= 2 ? 1.1 : 1.9);
+    }
+    vc.updateVehicle(dt, R.QueryFilterFlags.EXCLUDE_SENSORS);
+    this.spin += sp * dt / 0.4;
+  }
+  stepBoat(dt, thr, st) {
+    const b = this.body, W = this.w.water, m = b.mass(), tm = this.w.time;
+    if (W == null) return;
+    const q = b.rotation(); _q.set(q.x, q.y, q.z, q.w); const t = b.translation(), lv = b.linvel(), av = b.angvel();
+    let sub = 0;
+    for (const [lx, ly, lz] of HULL) {
+      const p = _v.set(lx, ly, lz).applyQuaternion(_q).add(_w.set(t.x, t.y, t.z));
+      const d = W + waveAt(p.x, p.z, tm) - p.y; if (d <= 0) continue; sub++;
+      const rx = p.x - t.x, ry = p.y - t.y, rz = p.z - t.z, vy = lv.y + av.z * rx - av.x * rz;
+      const f = (Math.min(d, 0.9) * 18 * 2.25 - vy * 2.4) * m / HULL.length;
+      b.applyImpulseAtPoint({ x: 0, y: f * dt, z: 0 }, { x: p.x, y: p.y, z: p.z }, true);
+    }
+    this.wetK = sub / HULL.length;
+    if (!sub) return;
+    const k = this.wetK, fx = _w.set(0, 0, 1).applyQuaternion(_q), fwdX = fx.x, fwdZ = fx.z, fl = Math.hypot(fwdX, fwdZ) || 1, ux = fwdX / fl, uz = fwdZ / fl;
+    const vf = lv.x * ux + lv.z * uz, vs = lv.x * uz - lv.z * ux;
+    // keel: kill sideways slip, light forward drag; thrust from the motor when the stern is in the water
+    const df = (0.12 * vf + 0.022 * vf * Math.abs(vf)) * k, ds = vs * 2.6 * k;
+    let ix = -ux * df - uz * ds, iz = -uz * df + ux * ds;
+    const thrust = this.driver ? (thr > 0 ? thr * 9.2 : thr * 4) : 0;
+    ix += ux * thrust * k; iz += uz * thrust * k;
+    b.applyImpulse({ x: ix * m * dt, y: 0, z: iz * m * dt }, true);
+    // rudder: turn rate grows with speed; lean into the turn a little
+    const want = -st * clamp(0.35 + Math.abs(vf) * 0.11, 0, 1.5) * (vf < -0.5 ? -1 : 1);
+    this.steer += (-st * 0.5 - this.steer) * Math.min(1, dt * 6);
+    const ny = av.y + (want - av.y) * Math.min(1, dt * 2.6 * k);
+    b.setAngvel({ x: av.x * (1 - dt * 2), y: ny, z: av.z * (1 - dt * 2) }, true);
+    this.spin += (this.driver ? thr : 0) * dt * 40;
+  }
+  upright() {
+    const b = this.body, t = b.translation(), a = this.yaw();
+    b.setTranslation({ x: t.x, y: t.y + 1.4, z: t.z }, true); b.setRotation(qYaw(a), true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.flipT = 0; this.w.ev('poof', b.translation());
+  }
+  goHome() {
+    const b = this.body, h = this.home; b.setTranslation({ x: h.x, y: h.y, z: h.z }, true); b.setRotation(qYaw(h.yaw), true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.idle = 0; this.wetT = 0; const tr = this.tr; const tt = b.translation(); tr.cur.p.set(tt.x, tt.y, tt.z); tr.prev.p.copy(tr.cur.p);
+  }
+  seatPos(i, out) { const s = SEATS[this.kind][i]; return toWorld(this.body, s[0], s[1], s[2], out); }
+  // after the physics step: carry the passengers along
+  postStep() {
+    const b = this.body, lv = b.linvel(), yaw = this.yaw(), sp = Math.hypot(lv.x, lv.z), car = this.kind === 'car';
+    for (let i = 0; i < this.seats.length; i++) {
+      const p = this.seats[i]; if (!p) continue;
+      const s = this.seatPos(i, new V3());
+      p.body.setTranslation({ x: s.x, y: s.y, z: s.z }, false);
+      const wave = !car || i > 0 ? sp > 11 : false;
+      for (let h = 0; h < 2; h++) {
+        const side = h ? 1 : -1; let hp;
+        if (i === 0) { const sw = car ? [-0.42, 0.7, 0.4] : [0, 1.1, -0.25], a = this.steer * 1.6 * side; hp = toWorld(b, sw[0] + side * 0.15 * Math.cos(a), sw[1] + Math.sin(a) * 0.15, sw[2], new V3()); }
+        else if (wave) { const ss = SEATS[this.kind][i]; hp = toWorld(b, ss[0] + side * 0.36, ss[1] + 0.75 + Math.sin(this.w.time * 9 + h * 2 + i) * 0.08, ss[2] + 0.1, new V3()); }
+        else { const ss = SEATS[this.kind][i]; hp = toWorld(b, ss[0] + side * 0.36, ss[1] - 0.12, ss[2] + 0.22, new V3()); }
+        p.hands[h].setTranslation({ x: hp.x, y: hp.y, z: hp.z }, false);
+      }
+      p.facing = yaw; p.vel.set(lv.x, lv.y, lv.z); p.ground = true; p.cheer = wave ? 0.2 : 0;
+    }
+    if (car) { const vc = this.vc; for (let k = 0; k < 4; k++) { const ws = this.wheelState[k]; ws.y = -0.05 - (vc.wheelSuspensionLength(k) ?? 0.32); } }
+  }
+  // wheels / propeller / steering wheel
+  visual(dt) {
+    const u = this.mesh.userData;
+    if (this.kind === 'car') { for (let k = 0; k < 4; k++) { const W = u.wheels[k]; W.piv.position.y += (this.wheelState[k].y - W.piv.position.y) * Math.min(1, dt * 20); W.piv.rotation.y = k < 2 ? this.steer : 0; W.spin.rotation.x = this.spin; } }
+    else u.prop.rotation.z = this.spin;
+    u.sw.rotation.z = -this.steer * 2.2;
+  }
+  // client: guess wheel spin and suspension from the interpolated motion
+  visualClient(dt) {
+    const tr = this.tr, m = this.mesh; if (!tr.lastP) tr.lastP = m.position.clone();
+    const d = m.position.clone().sub(tr.lastP); tr.lastP.copy(m.position);
+    _v.set(0, 0, 1).applyQuaternion(m.quaternion); const f = d.x * _v.x + d.z * _v.z;
+    this.spin += this.kind === 'car' ? f / 0.4 : (Math.abs(f) > 0.01 ? dt * 30 : 0);
+    if (this.kind === 'car') for (const ws of this.wheelState) ws.y = -0.38;
+    this.visual(dt);
+  }
+}
+
+/* ---------------- the ferry: sails a loop, waits at each pier ---------------- */
+export class Ferry {
+  constructor(w, pts, stops, o = {}) {
+    this.w = w; this.curve = new THREE.CatmullRomCurve3(pts.map(p => new V3(p[0], 0, p[1])), true, 'centripetal', 0.5);
+    this.L = this.curve.getLength(); this.stops = stops.slice().sort((a, b) => a - b); this.u = o.start ?? this.stops[0]; this.v = 0; this.wait = 6; this.vmax = o.speed || 7.5;
+    const p = this.curve.getPointAt(this.u), tg = this.curve.getTangentAt(this.u); this.yaw = Math.atan2(tg.x, tg.z);
+    const b = this.body = w.pw.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, 0, p.z).setRotation(qYaw(this.yaw)));
+    const hull = []; for (const [x, z] of [[-3.6, -12], [3.6, -12], [3.7, 5], [2.6, 10], [0, 12.6], [-2.6, 10], [-3.7, 5]]) hull.push(x, 1.62, z, x * 0.85, -2, z * 0.95);
+    w.pw.createCollider(R.ColliderDesc.convexHull(new Float32Array(hull)).setFriction(1).setCollisionGroups(G_WORLD), b);
+    const box = (hx, hy, hz, x, y, z) => w.pw.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(0.8).setCollisionGroups(G_WORLD), b);
+    box(2.7, 1.25, 3.6, 0, 2.85, -4.6); box(1.8, 0.8, 1.6, 0, 4.9, -3.4); box(0.8, 1.3, 0.8, 0, 5.4, -7.2);
+    for (const s of [-1, 1]) { box(0.06, 0.5, 6.6, s * 3.4, 2.12, -5); box(0.06, 0.5, 2.8, s * 2.85, 2.12, 7.6); }
+    box(3.4, 0.5, 0.06, 0, 2.12, -11.6);
+    this.mesh = ferryMesh(); this.tr = w.track(b, this.mesh, { respawn: false, meta: { nograb: false } });
+    this.deckY = 1.62;
+  }
+  nextStop() { for (const s of this.stops) if (s > this.u + 1e-4) return s; return this.stops[0] + 1; }
+  step(dt) {
+    if (this.wait > 0) { this.wait -= dt; if (this.wait <= 0) this.w.ev('horn', this.body.translation(), -1, 2); }
+    else {
+      const d = (this.nextStop() - this.u) * this.L, a = 0.9;
+      const vt = Math.min(this.vmax, Math.sqrt(2 * a * Math.max(0, d)) + 0.25);
+      this.v += clamp(vt - this.v, -a * 2 * dt, a * dt);
+      const du = this.v * dt / this.L;
+      if (du * this.L >= d) { this.u = (this.nextStop()) % 1; this.v = 0; this.wait = o_wait; }
+      else this.u = (this.u + du) % 1;
+    }
+    const p = this.curve.getPointAt(this.u), tg = this.curve.getTangentAt(this.u), ty = Math.atan2(tg.x, tg.z);
+    let dy = ty - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.yaw += dy;
+    const tm = this.w.time, roll = Math.sin(tm * 0.8) * 0.012, pitch = Math.sin(tm * 0.63 + 1) * 0.008;
+    const q = new Q().setFromEuler(new THREE.Euler(pitch, this.yaw, roll, 'YXZ'));
+    this.body.setNextKinematicTranslation({ x: p.x, y: Math.sin(tm * 0.9) * 0.05, z: p.z }); this.body.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+  }
+  // where the ship's side is when it waits at stop u (for building the pier)
+  berth(u, side = 1) { const p = this.curve.getPointAt(u), tg = this.curve.getTangentAt(u), yaw = Math.atan2(tg.x, tg.z); const rx = Math.cos(yaw) * side, rz = -Math.sin(yaw) * side; return { x: p.x, z: p.z, yaw, rx, rz }; }
+}
+const o_wait = 10;

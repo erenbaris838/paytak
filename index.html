@@ -163,6 +163,19 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 .fstage canvas{position:absolute;inset:0;width:100%;height:100%}
 .fstage #feG{cursor:grab}
 #tSelfie{width:54px;height:54px;font-size:24px;right:max(100px,env(safe-area-inset-right));bottom:max(200px,env(safe-area-inset-bottom))}
+#ow{position:fixed;inset:0;pointer-events:none;z-index:4}#ow[hidden]{display:none}
+#starc{position:absolute;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));background:rgba(255,255,255,.9);border-radius:14px;padding:6px 12px;font-weight:900;color:#26324a;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+#mini{position:absolute;right:max(14px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 50px);width:164px;height:164px;border-radius:50%;box-shadow:0 0 0 3px #fff,0 6px 18px rgba(0,0,0,.25);background:#1f6aa5}
+#prompt{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 52px);transform:translateX(-50%);background:rgba(20,30,48,.84);color:#fff;border-radius:14px;padding:8px 14px;font-weight:800;white-space:nowrap}
+#speedo{position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));background:rgba(20,30,48,.8);color:#fff;border-radius:16px;padding:6px 14px;font:900 28px var(--font);text-align:center;min-width:84px}
+#speedo small{display:block;font-size:11px;opacity:.75;font-weight:800}
+#racebox{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 46px);transform:translateX(-50%);background:rgba(20,30,48,.82);color:#ffd84a;border-radius:16px;padding:6px 16px;font:900 24px var(--font);text-align:center}
+#racebox small{display:block;font-size:12px;color:#fff;opacity:.8}
+#bigmap{position:fixed;inset:0;margin:auto;width:min(88vmin,760px);height:min(88vmin,760px);border-radius:26px;box-shadow:0 0 0 4px #fff,0 20px 60px rgba(0,0,0,.45);z-index:12;background:#1f6aa5;pointer-events:none}
+#tUse{width:64px;height:64px;font-size:28px;right:calc(max(24px,env(safe-area-inset-right)) + 96px);bottom:max(30px,env(safe-area-inset-bottom))}
+#touch.drive #tGL,#touch.drive #tGR,#touch.drive #tFlop,#touch.drive #tSelfie{display:none}
+.touchon #speedo{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 200px)}
+@media (max-width:620px){#mini{width:112px;height:112px}}
 @media (max-width:520px){.panel{padding:20px 18px 18px;border-radius:24px}.btn{padding:12px 14px;font-size:16px}.btn.primary{font-size:18px}.node{width:90px}.node .isl{width:48px;height:38px;font-size:20px}}
 </style>
 </head>
@@ -177,9 +190,11 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 </div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div>
+  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div>
   <div class="tb" id="tPause">☰</div>
 </div>
+<div id="ow" hidden><div id="starc"></div><canvas id="mini" width="328" height="328"></canvas><div id="prompt" hidden></div><div id="speedo" hidden></div><div id="racebox" hidden></div></div>
+<canvas id="bigmap" width="760" height="760" hidden></canvas>
 <div id="done" hidden></div>
 <div id="awards" hidden></div>
 <div id="guide" hidden></div>
@@ -193,6 +208,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 <div id="toast" hidden></div>
 <script src="lang.js"></script>
 <script src="lang2.js"></script>
+<script src="lang3.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

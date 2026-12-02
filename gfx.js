@@ -35,6 +35,7 @@ export const THEMES = {
   noon: { top: '#2b7ed6', horizon: '#c6e3f6', bottom: '#fff7e8', sun: '#fff4dc', sunDir: [-0.35, 0.8, 0.3], sunInt: 2.9, hemiSky: '#dcefff', hemiGround: '#c8b07a', hemiInt: 0.85, fog: '#cfe5f4', fogNear: 70, fogFar: 340, grass: '#91c957', grass2: '#73b04a', dirt: '#c49465', rock: '#d1b38c', rock2: '#9a7c5c', cloud: '#ffffff', cloudShade: '#e4ecf3', env: 0.45, exposure: 1.0, lamps: 0 },
   sunset: { top: '#4a5aa8', horizon: '#ffb07c', bottom: '#ffd7b0', sun: '#ffc48a', sunDir: [-0.62, 0.26, 0.6], sunInt: 2.6, hemiSky: '#ffd2b0', hemiGround: '#8a6a7a', hemiInt: 0.85, fog: '#f3c1a2', fogNear: 65, fogFar: 320, grass: '#86c262', grass2: '#6aa95a', dirt: '#b27f5f', rock: '#c49a8a', rock2: '#7e5f62', cloud: '#fff1e6', cloudShade: '#f0b8a6', env: 0.4, exposure: 1.0, lamps: 0.4 },
   storm: { top: '#2b3550', horizon: '#76839a', bottom: '#a3adbd', sun: '#d6deea', sunDir: [0.35, 0.72, 0.4], sunInt: 1.7, hemiSky: '#a9b7cc', hemiGround: '#4f5c50', hemiInt: 0.95, fog: '#7f8ca2', fogNear: 55, fogFar: 280, grass: '#6fa35a', grass2: '#57894d', dirt: '#7e6a58', rock: '#8f8c8a', rock2: '#5d5a5e', cloud: '#a3adbd', cloudShade: '#5c677c', env: 0.38, exposure: 1.06, lamps: 0.7 },
+  island: { top: '#1f7ad8', horizon: '#bfe2f6', bottom: '#d9eefa', sun: '#fff3d6', sunDir: [-0.42, 0.74, 0.36], sunInt: 2.9, hemiSky: '#d8eeff', hemiGround: '#b9b08a', hemiInt: 0.9, fog: '#c9e4f4', fogNear: 150, fogFar: 820, grass: '#7fc457', grass2: '#62ad4b', dirt: '#c49465', rock: '#c9b08e', rock2: '#93795f', cloud: '#ffffff', cloudShade: '#e2ecf4', env: 0.45, exposure: 1.0, lamps: 0, sea: true },
   dusk: { top: '#1c2458', horizon: '#8d78b8', bottom: '#e6b9cf', sun: '#ffd1b0', sunDir: [0.55, 0.2, -0.65], sunInt: 1.7, hemiSky: '#a8a6e0', hemiGround: '#5a4a6a', hemiInt: 0.8, fog: '#9a88bf', fogNear: 60, fogFar: 300, grass: '#68b273', grass2: '#4f9a6a', dirt: '#8a6a6a', rock: '#9c8aa6', rock2: '#5e5070', cloud: '#f4e6ff', cloudShade: '#a99ac8', env: 0.35, exposure: 1.08, lamps: 1 }
 };
 
@@ -283,6 +284,7 @@ export class Gfx {
     this.scene.environmentIntensity = t.env;
     this.renderer.toneMappingExposure = t.exposure;
     const f = this.floorMat.uniforms; f.col.value.set(t.cloud); f.shade.value.set(t.cloudShade); f.fogCol.value.set(t.fog);
+    this.floor.visible = !t.sea; this.sun.shadow.camera.far = t.sea ? 220 : 160; this.sun.shadow.camera.updateProjectionMatrix();
   }
   clearLevel() {
     this.scene.remove(this.level);
@@ -849,6 +851,8 @@ export class CharacterView {
     this.inner.scale.set(1 - sq * 0.5 - breathe * 0.5 + bob * 0.05, 1 + sq + breathe - bob * 0.07 + jig * 0.4, 1 - sq * 0.5 - breathe * 0.5 + bob * 0.05);
     if (s.flop) this.inner.rotation.set(Math.sin(this.time * 7) * 0.06, 0, Math.cos(this.time * 6) * 0.06);
     else this.inner.rotation.set(this.tilt.x + (s.dizzy ? Math.sin(this.time * 9) * 0.15 : 0) + (em === 3 ? -0.18 + jig : 0), em === 2 ? Math.sin(this.time * 4.25) * 0.45 : 0, this.tilt.z + (s.dizzy ? Math.cos(this.time * 9) * 0.15 : 0) + (em === 2 ? Math.sin(this.time * 8.5) * 0.12 : 0));
+    if (s.swim) this.inner.rotation.set(0.95 + Math.sin(this.time * 5) * 0.06, 0, Math.sin(this.time * 2.5) * 0.1);
+    else if (s.sit) { this.inner.rotation.x *= 0.6; this.inner.rotation.z *= 0.6; }
     this.inner.position.y = -sq * 0.3 + bob * 0.09;
     // head look: the face slides around the bean toward where the player is looking
     let hy = 0;
@@ -868,8 +872,11 @@ export class CharacterView {
       if (s.cheer) { fy += Math.max(0, Math.sin(this.time * 10 + i * 3)) * 0.05; }
       if (em === 2 && s.ground) { fy += Math.max(0, Math.sin(this.time * 8.5 + i * Math.PI)) * 0.12; fx += side * 0.04; }
       if (s.flop) { fx = side * 0.22 + Math.sin(this.time * 9 + i * 2) * 0.06; fy = -0.58 + Math.sin(this.time * 15 + i * 2.4) * 0.1; fz = Math.sin(this.time * 12 + i * 3.1) * 0.26; }
-      const foot = this.feet[i]; foot.position.set(fx, fy - 0.03 - sq * 0.25, fz); foot.rotation.x = s.flop ? Math.sin(this.time * 12 + i) * 0.6 : s.ground ? -Math.cos(ph) * 0.3 * stride : 0.3;
+      if (s.sit) { fx = side * 0.19; fy = -0.47 + (s.cheer ? Math.max(0, Math.sin(this.time * 10 + i * 3)) * 0.05 : 0); fz = 0.44; }
+      if (s.swim) { fx = side * 0.15; fy = -0.62; fz = Math.sin(this.time * 9 + i * Math.PI) * 0.16 - 0.04; }
+      const foot = this.feet[i]; foot.position.set(fx, fy - 0.03 - sq * 0.25, fz); foot.rotation.x = s.flop ? Math.sin(this.time * 12 + i) * 0.6 : s.sit ? -0.2 : s.swim ? 1.5 : s.ground ? -Math.cos(ph) * 0.3 * stride : 0.3;
       const leg = this.legs[i]; const hip = this._hip || (this._hip = new V3()); hip.set(side * 0.16, -0.38 - sq * 0.2, 0);
+      if (s.swim) { const iq = this.inner.quaternion; foot.position.applyQuaternion(iq); hip.applyQuaternion(iq); fx = foot.position.x; fy = foot.position.y + 0.03 + sq * 0.25; fz = foot.position.z; }
       const dir = this._v.set(fx - hip.x, fy - hip.y, fz - hip.z); const len = dir.length();
       leg.position.copy(hip); leg.scale.set(1, len, 1); leg.quaternion.setFromUnitVectors(new V3(0, -1, 0), dir.normalize());
     }
@@ -917,4 +924,208 @@ export class CharacterView {
       a.position.copy(sh); a.scale.set(1, 1, len); a.lookAt(hand);
     }
   }
+}
+
+/* ---------------- open world: sea, terrain, roads, vehicles, ship, palms, collectibles ---------------- */
+export const waveAt = (x, z, t) => Math.sin(x * 0.21 + t * 1.1) * 0.07 + Math.sin(z * 0.17 - t * 0.9) * 0.05 + Math.sin((x + z) * 0.43 + t * 1.9) * 0.025;
+// animated sea: swell + ripple normals, turquoise shallows and foam from a terrain height texture, sun glints, see-through near the beach
+export function waterMesh(hm, theme) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uDeep: { value: new THREE.Color('#0d5a93') }, uShallow: { value: new THREE.Color('#37cdc4') }, uSky: { value: new THREE.Color(theme.horizon) }, uSun: { value: new THREE.Color(theme.sun) }, uSunDir: { value: new V3(...theme.sunDir) }, uHB: { value: new THREE.Vector4(hm.x0, hm.z0, hm.size, 0) }, uHR: { value: new THREE.Vector2(hm.hmin, hm.hmax) } }]),
+    vertexShader: 'varying vec3 vW;\n#include <fog_pars_vertex>\nvoid main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
+    fragmentShader: `uniform float uTime; uniform vec3 uDeep,uShallow,uSky,uSun,uSunDir; uniform sampler2D uHeight; uniform vec4 uHB; uniform vec2 uHR; varying vec3 vW;
+      #include <fog_pars_fragment>
+      float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }
+      void main(){ vec2 p=vW.xz; float t=uTime;
+        float dx=cos(p.x*0.21+t*1.1)*0.0147+cos((p.x+p.y)*0.43+t*1.9)*0.0107, dz=cos(p.y*0.17-t*0.9)*0.0085+cos((p.x+p.y)*0.43+t*1.9)*0.0107;
+        vec2 q1=p*0.55+vec2(t*0.35,t*0.21), q2=p*1.3+vec2(-t*0.5,t*0.42); float e=0.1, r1=vn(q1), r2=vn(q2);
+        dx+=(vn(q1+vec2(e,0.))-r1)/e*0.02+(vn(q2+vec2(e,0.))-r2)/e*0.026; dz+=(vn(q1+vec2(0.,e))-r1)/e*0.02+(vn(q2+vec2(0.,e))-r2)/e*0.026;
+        vec3 n=normalize(vec3(-dx*2.2,1.,-dz*2.2)); vec3 V=normalize(cameraPosition-vW); float dist=length(cameraPosition-vW);
+        n=normalize(mix(n,vec3(0.,1.,0.),smoothstep(40.,520.,dist)*0.75));
+        vec2 uv=(p-uHB.xy)/uHB.z; float inside=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+        float h=mix(-25.,mix(uHR.x,uHR.y,texture2D(uHeight,clamp(uv,0.,1.)).r),inside); float depth=max(0.,-h);
+        vec3 wc=mix(uShallow,uDeep,smoothstep(0.4,11.,depth));
+        float fr=0.04+0.96*pow(1.-max(dot(n,V),0.),5.); vec3 col=mix(wc,uSky,clamp(fr*0.9,0.,0.8));
+        vec3 H=normalize(normalize(uSunDir)+V); col+=uSun*pow(max(dot(n,H),0.),240.)*3.2;
+        float band=1.-smoothstep(0.,1.2,depth); float fo=band*(0.5+0.5*sin(depth*8.-t*2.3+vn(p*0.35)*6.));
+        col=mix(col,vec3(0.97,0.99,1.),clamp(fo,0.,1.)*0.7+band*0.12);
+        gl_FragColor=vec4(col,mix(0.55,0.97,smoothstep(0.,2.6,depth)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`, transparent: true, fog: true
+  });
+  mat.uniforms.uHeight = { value: hm.tex };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), mat); m.rotation.x = -Math.PI / 2; m.renderOrder = 2; m.receiveShadow = false; m.userData.noBatch = true; m.frustumCulled = false;
+  m.userData.tick = t => { mat.uniforms.uTime.value = t; };
+  return m;
+}
+// terrain mesh for a height grid: sand at the shore, grass inland, rock on steep slopes
+export function terrainMesh(T, theme) {
+  const n = T.n, N = n + 1, cell = T.size / n, pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), idx = new Uint32Array(n * n * 6);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const k = i * N + j, x = T.x0 + i * cell, z = T.z0 + j * cell; pos[k * 3] = x; pos[k * 3 + 1] = T.H[k]; pos[k * 3 + 2] = z; uv[k * 2] = x * 0.085; uv[k * 2 + 1] = z * 0.085; }
+  let q = 0; const cut = T.deep ?? -8.6; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * N + j, b = a + N, c = a + 1, d = b + 1; if (T.H[a] < cut && T.H[b] < cut && T.H[c] < cut && T.H[d] < cut) continue; idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx.subarray(0, q), 1)); g.computeVertexNormals();
+  const nrm = g.attributes.normal, col = new Float32Array(N * N * 3), c = new THREE.Color();
+  const sand = new THREE.Color('#e7d4a2'), wet = new THREE.Color('#c9b386'), deep = new THREE.Color('#8f8a70'), g1 = new THREE.Color(theme.grass), g2 = new THREE.Color(theme.grass2), rock = new THREE.Color('#a39581'), dirt = new THREE.Color(theme.dirt);
+  for (let k = 0; k < N * N; k++) {
+    const x = pos[k * 3], h = pos[k * 3 + 1], z = pos[k * 3 + 2], ny = nrm.getY(k), nz = noise.noise(x * 0.04, z * 0.04) * 0.5 + 0.5, fine = noise.noise(x * 0.3, z * 0.3) * 0.5 + 0.5;
+    if (h < -0.1) c.copy(wet).lerp(deep, Math.min(1, (-0.1 - h) / 6));
+    else if (h < 1.25) c.copy(sand).lerp(wet, h < 0.35 ? (0.35 - h) * 1.6 : 0);
+    else { c.copy(g1).lerp(g2, nz * 0.8); if (fine > 0.78) c.lerp(dirt, (fine - 0.78) * 1.6); if (h < 1.9) c.lerp(sand, (1.9 - h) / 0.65); }
+    const rk = Math.max(THREE.MathUtils.smoothstep(0.86, 0.66, ny), THREE.MathUtils.smoothstep(16, 24, h) * 0.85);
+    if (rk > 0) c.lerp(rock, rk);
+    if (T.paint) T.paint(c, x, z, h);
+    col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: tex('grass'), normalMap: texN('grass', 3), normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.95 }));
+  m.receiveShadow = true; m.castShadow = false; m.userData.noBatch = true; return m;
+}
+let ROADT = null;
+function roadTex() {
+  if (ROADT) return ROADT;
+  ROADT = canvasTex(128, 512, (g, w, h) => { g.fillStyle = '#50555e'; g.fillRect(0, 0, w, h); const r = mulberry(77); for (let i = 0; i < 1600; i++) { const v = 60 + r() * 60 | 0; g.fillStyle = `rgba(${v},${v},${v + 6},.5)`; g.fillRect(r() * w, r() * h, 1.5, 1.5); }
+    g.fillStyle = '#eef0f2'; g.fillRect(5, 0, 4, h); g.fillRect(w - 9, 0, 4, h); g.fillStyle = '#ffd04d'; for (let y = 0; y < h; y += 128) g.fillRect(w / 2 - 3, y + 20, 6, 70); grain(g, w, h, 10, 7); }, true);
+  return ROADT;
+}
+// ribbon along a path [{x,y,z}]
+export function roadMesh(pts, width, closed) {
+  const P = closed ? pts.concat([pts[0]]) : pts, n = P.length, pos = [], uv = [], idx = []; let dist = 0;
+  for (let i = 0; i < n; i++) {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)]; let tx = b.x - a.x, tz = b.z - a.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    if (closed && (i === 0 || i === n - 1)) { const a2 = P[n - 2], b2 = P[1]; tx = b2.x - a2.x; tz = b2.z - a2.z; const l2 = Math.hypot(tx, tz) || 1; tx /= l2; tz /= l2; }
+    if (i) dist += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z);
+    const px = -tz * width / 2, pz = tx * width / 2;
+    pos.push(P[i].x + px, P[i].y, P[i].z + pz, P[i].x - px, P[i].y, P[i].z - pz); uv.push(0, dist / 8, 1, dist / 8);
+    if (i < n - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: roadTex(), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.receiveShadow = true; m.userData.noBatch = true; return m;
+}
+function hullGeo(shape, depth, top, cols) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2, curveSegments: 10 });
+  g.rotateX(Math.PI / 2); g.translate(0, top, 0);
+  colorize(g, (c, x, y) => { c.set(y < cols[0] ? cols[1] : y > cols[2] ? cols[3] : cols[4]); }); g.computeVertexNormals(); return g;
+}
+// open-top buggy: origin = chassis centre, wheels on pivots that the physics moves
+export function carMesh(color) {
+  const g = new THREE.Group(), paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.15, metalness: 0.15 }), dark = MAT('#2b2f38', 0.6), chrome = MAT('#d9dee6', 0.2, { metalness: 0.9 }), seat = MAT('#8a3b2e', 0.7);
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  add(rbox(1.9, 0.46, 4.1, 0.2), paint, 0, -0.05, 0); add(rbox(1.72, 0.26, 1.3, 0.13), paint, 0, 0.28, 1.36); add(rbox(1.72, 0.24, 0.72, 0.12), paint, 0, 0.27, -1.72);
+  add(rbox(0.12, 0.2, 2.1, 0.05), paint, -0.9, 0.24, -0.38); add(rbox(0.12, 0.2, 2.1, 0.05), paint, 0.9, 0.24, -0.38);
+  add(new THREE.BoxGeometry(1.62, 0.06, 2.2), dark, 0, 0.16, -0.4);
+  for (const s of [-1, 1]) { add(rbox(0.56, 0.18, 0.52, 0.06), seat, s * 0.42, 0.24, -0.05); const bk = add(rbox(0.56, 0.58, 0.14, 0.06), seat, s * 0.42, 0.5, -0.36); bk.rotation.x = -0.15; }
+  add(rbox(1.46, 0.18, 0.52, 0.06), seat, 0, 0.26, -1.15); const rb = add(rbox(1.46, 0.5, 0.14, 0.06), seat, 0, 0.52, -1.44); rb.rotation.x = -0.12;
+  const bar = add(new THREE.TorusGeometry(0.78, 0.045, 8, 20, Math.PI), chrome, 0, 0.3, -1.6); bar.rotation.y = 0;
+  for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.035, 0.035, 0.62, 8), chrome, s * 0.8, 0.62, 0.74).rotation.x = -0.35;
+  add(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 8), chrome, 0, 0.92, 0.63).rotation.z = Math.PI / 2;
+  const glass = add(new THREE.PlaneGeometry(1.56, 0.56), new THREE.MeshPhysicalMaterial({ color: '#cfeaff', roughness: 0.05, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }), 0, 0.64, 0.73); glass.rotation.x = 0.35; glass.castShadow = false;
+  const sw = new THREE.Group(); sw.position.set(-0.42, 0.66, 0.42); sw.rotation.x = -0.9; g.add(sw);
+  const swm = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.028, 8, 22), dark); sw.add(swm); const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.03), dark); sw.add(spoke);
+  const col = add(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), dark, -0.42, 0.5, 0.6); col.rotation.x = 0.68;
+  const head = MAT('#fff8dc', 0.2, { emissive: '#ffe7a3', emissiveIntensity: 1.2 }), tail = MAT('#ff4a3d', 0.3, { emissive: '#ff2a1d', emissiveIntensity: 0.8 });
+  for (const s of [-1, 1]) { add(new THREE.SphereGeometry(0.13, 14, 10), head, s * 0.6, 0.18, 2.05).scale.set(1, 1, 0.5); add(rbox(0.26, 0.12, 0.05, 0.02), tail, s * 0.6, 0.18, -2.06); }
+  add(rbox(1.84, 0.16, 0.18, 0.06), chrome, 0, -0.2, 2.1); add(rbox(1.84, 0.16, 0.18, 0.06), dark, 0, -0.2, -2.1);
+  add(new THREE.BoxGeometry(0.5, 0.1, 0.02), MAT('#ffffff', 0.5), 0, -0.02, 2.06);
+  const wheels = [], tireG = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 24), hubG = new THREE.CylinderGeometry(0.22, 0.22, 0.32, 12), rubber = MAT('#22252c', 0.85);
+  for (const [x, z] of [[-0.92, 1.35], [0.92, 1.35], [-0.92, -1.35], [0.92, -1.35]]) {
+    const piv = new THREE.Group(); piv.position.set(x, -0.45, z); g.add(piv); const spin = new THREE.Group(); piv.add(spin);
+    const t = new THREE.Mesh(tireG, rubber); t.rotation.z = Math.PI / 2; t.castShadow = true; spin.add(t); const h = new THREE.Mesh(hubG, chrome); h.rotation.z = Math.PI / 2; spin.add(h);
+    for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.05, 0.36), chrome); sp.rotation.x = k * Math.PI / 3; spin.add(sp); }
+    const fender = add(new THREE.CylinderGeometry(0.5, 0.5, 0.36, 16, 1, true, -Math.PI / 2 - 0.2, Math.PI + 0.4), paint, x * 1.02, -0.3, z); fender.rotation.z = Math.PI / 2; fender.material = paint; fender.scale.set(1, 1, 1);
+    wheels.push({ piv, spin });
+  }
+  g.userData = { wheels, sw };
+  return g;
+}
+// speedboat: origin = hull centre, bow towards +z
+export function boatMesh(color) {
+  const g = new THREE.Group(), white = MAT('#f6f4ee', 0.45), wood = new THREE.MeshStandardMaterial({ map: tex('wood'), roughness: 0.75 }), dark = MAT('#2b2f38', 0.55), cush = MAT('#e9e1cf', 0.75), chrome = MAT('#d9dee6', 0.2, { metalness: 0.9 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  const sh = new THREE.Shape(); sh.moveTo(-1.0, -2.6); sh.lineTo(1.0, -2.6); sh.lineTo(1.05, 0.9); sh.quadraticCurveTo(0.95, 2.3, 0, 2.95); sh.quadraticCurveTo(-0.95, 2.3, -1.05, 0.9); sh.closePath();
+  add(hullGeo(sh, 0.82, 0.42, [-0.12, '#b8342c', 0.28, color, '#f6f4ee']), MAT('#ffffff', 0.4, { vertexColors: true }), 0, 0, 0);
+  const ins = new THREE.Shape(); ins.moveTo(-0.85, -2.45); ins.lineTo(0.85, -2.45); ins.lineTo(0.9, 0.8); ins.quadraticCurveTo(0.8, 2.0, 0, 2.5); ins.quadraticCurveTo(-0.8, 2.0, -0.9, 0.8); ins.closePath();
+  const deck = new THREE.Mesh(new THREE.ShapeGeometry(ins), wood); deck.rotation.x = Math.PI / 2; deck.position.y = 0.47; deck.scale.set(1, 1, 1); deck.receiveShadow = true; g.add(deck); deck.rotation.x = -Math.PI / 2; deck.scale.y = -1;
+  add(rbox(0.9, 0.62, 0.5, 0.1), white, 0, 0.78, 0.05); const ws = add(new THREE.PlaneGeometry(0.95, 0.42), new THREE.MeshPhysicalMaterial({ color: '#cfeaff', roughness: 0.05, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }), 0, 1.25, 0.25); ws.rotation.x = 0.45; ws.castShadow = false;
+  const sw = new THREE.Group(); sw.position.set(0, 1.08, -0.22); sw.rotation.x = -0.7; g.add(sw); sw.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.025, 8, 20), dark)); sw.add(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 0.03), dark));
+  add(rbox(0.55, 0.2, 0.5, 0.06), cush, 0, 0.6, -0.65); add(rbox(0.55, 0.45, 0.12, 0.05), cush, 0, 0.8, -0.92);
+  add(rbox(1.5, 0.2, 0.55, 0.06), cush, 0, 0.6, -1.75); add(rbox(1.5, 0.42, 0.12, 0.05), cush, 0, 0.8, -2.05);
+  add(rbox(1.1, 0.16, 0.7, 0.06), cush, 0, 0.58, 1.25);
+  for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.025, 0.025, 2.0, 6), chrome, s * 0.86, 0.75, 1.3).rotation.x = Math.PI / 2 - 0.08;
+  add(rbox(0.42, 0.75, 0.45, 0.1), dark, 0, 0.62, -2.78); add(rbox(0.36, 0.2, 0.4, 0.06), MAT(color, 0.4), 0, 1.02, -2.78);
+  const prop = new THREE.Group(); prop.position.set(0, -0.15, -2.95); g.add(prop); for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.03), chrome); b.rotation.z = k * 2.094; b.position.set(Math.sin(k * 2.094) * 0.1, Math.cos(k * 2.094) * 0.1, 0); prop.add(b); }
+  add(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), dark, 0, 0.12, -2.92);
+  g.userData = { prop, sw };
+  return g;
+}
+function textTex(txt, col = '#1b3d6e', bg = null) { return canvasTex(512, 128, (g, w, h) => { if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); } g.font = '900 84px ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(txt, w / 2, h / 2 + 4); }); }
+// passenger ferry: deck at y = 1.6 (relative to the hull origin at the waterline)
+export function ferryMesh() {
+  const g = new THREE.Group(), white = MAT('#f7f5ef', 0.45), red = MAT('#d9433a', 0.5), blue = MAT('#2d6fb6', 0.5), wood = new THREE.MeshStandardMaterial({ map: tex('wood'), roughness: 0.75 }), glass = MAT('#3b4f66', 0.15, { metalness: 0.4, emissive: '#7fb7e8', emissiveIntensity: 0.25 }), metal = MAT('#c9d0d8', 0.3, { metalness: 0.7 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  const sh = new THREE.Shape(); sh.moveTo(-3.6, -12); sh.lineTo(3.6, -12); sh.lineTo(3.7, 5); sh.quadraticCurveTo(3.4, 10, 0, 12.6); sh.quadraticCurveTo(-3.4, 10, -3.7, 5); sh.closePath();
+  add(hullGeo(sh, 3.5, 1.5, [-0.1, '#a8312b', 0.95, '#2d6fb6', '#f7f5ef']), MAT('#ffffff', 0.45, { vertexColors: true }), 0, 0, 0);
+  const dk = new THREE.Shape(); dk.moveTo(-3.45, -11.8); dk.lineTo(3.45, -11.8); dk.lineTo(3.55, 5); dk.quadraticCurveTo(3.25, 9.8, 0, 12.3); dk.quadraticCurveTo(-3.25, 9.8, -3.55, 5); dk.closePath();
+  const deck = new THREE.Mesh(new THREE.ShapeGeometry(dk), wood); deck.rotation.x = -Math.PI / 2; deck.scale.y = -1; deck.position.y = 1.62; deck.receiveShadow = true; g.add(deck);
+  add(rbox(5.4, 2.5, 7.2, 0.15), white, 0, 2.85, -4.6); add(rbox(5.5, 0.9, 7.3, 0.1), glass, 0, 3.35, -4.6);
+  add(rbox(3.6, 1.6, 3.2, 0.12), white, 0, 4.9, -3.4); add(rbox(3.7, 0.7, 3.3, 0.08), glass, 0, 5.1, -3.4); add(rbox(4.0, 0.15, 3.6, 0.05), blue, 0, 5.78, -3.4);
+  const fn = add(new THREE.CylinderGeometry(0.75, 0.85, 2.6, 18), red, 0, 5.4, -7.2); add(new THREE.CylinderGeometry(0.77, 0.77, 0.35, 18), MAT('#22252c', 0.6), 0, 6.55, -7.2); add(new THREE.CylinderGeometry(0.87, 0.87, 0.25, 18), white, 0, 5.2, -7.2);
+  const buoyM = MAT('#ff7a2e', 0.5); for (const s of [-1, 1]) for (const z of [-6.5, -2.7]) { const b = add(new THREE.TorusGeometry(0.35, 0.1, 8, 20), buoyM, s * 2.74, 2.6, z); b.rotation.y = Math.PI / 2; }
+  // railings with gangway gaps (z 1.6..5) on both sides
+  const rail = (x1, z1, x2, z2) => { const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(L / 1.2)); for (let i = 0; i <= n; i++) add(new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), metal, x1 + (x2 - x1) * i / n, 2.12, z1 + (z2 - z1) * i / n); const r = add(new THREE.CylinderGeometry(0.045, 0.045, L, 6), metal, (x1 + x2) / 2, 2.6, (z1 + z2) / 2); r.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3(x2 - x1, 0, z2 - z1).normalize()); };
+  for (const s of [-1, 1]) { rail(s * 3.4, -11.6, s * 3.4, 1.6); rail(s * 3.45, 5, s * 2.2, 10.2); }
+  rail(-3.4, -11.6, 3.4, -11.6); rail(-2.2, 10.2, 0, 12.0); rail(2.2, 10.2, 0, 12.0);
+  for (const s of [-1, 1]) { const nm = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), new THREE.MeshBasicMaterial({ map: textTex('PAYTAK', '#ffffff'), transparent: true, depthWrite: false })); nm.position.set(s * 3.76, 1.05, 7.5); nm.rotation.y = s * Math.PI / 2 + (s > 0 ? 0.13 : -0.13); g.add(nm); }
+  const flag = add(new THREE.PlaneGeometry(0.9, 0.55), MAT('#ff5f57', 0.6, { side: THREE.DoubleSide }), 0.45, 7.6, -3.4); add(new THREE.CylinderGeometry(0.03, 0.03, 2, 6), metal, 0, 6.8, -3.4);
+  g.userData = { flag };
+  return g;
+}
+// curved palm tree
+export function palmMesh(mats, s = 1, seed = 1) {
+  const r = mulberry(seed * 131 + 7), g = new THREE.Group(), lean = (r() - 0.5) * 0.5, bend = 0.8 + r() * 0.8, H = 5.2 * s;
+  const trunk = MAT('#9a7650', 0.9), pts = []; for (let i = 0; i <= 7; i++) { const k = i / 7; pts.push(new V3(Math.sin(lean) * bend * k * k * s, k * H, Math.cos(lean) * bend * k * k * s)); }
+  for (let i = 0; i < 7; i++) { const a = pts[i], b = pts[i + 1], m = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * s * (1 - i * 0.07), 0.2 * s * (1 - i * 0.07), a.distanceTo(b) * 1.04, 9), trunk); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), b.clone().sub(a).normalize()); m.castShadow = true; g.add(m); }
+  const top = pts[7], leaf = mats.get('leaf');
+  const lg = shared('palmLeaf', () => { const p = new THREE.PlaneGeometry(0.75, 3.0, 2, 8); const a = p.attributes.position; for (let i = 0; i < a.count; i++) { const y = a.getY(i) + 1.5, x = a.getX(i); a.setXYZ(i, x * (1 - y / 3.4), y, -y * y * 0.13 - Math.abs(x) * 0.25); } p.computeVertexNormals(); return p; });
+  for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(lg, leaf); m.position.copy(top); m.rotation.set(-1.2 + r() * 0.3, i / 8 * Math.PI * 2 + r() * 0.3, 0, 'YXZ'); m.scale.setScalar(s * (0.9 + r() * 0.3)); m.castShadow = true; g.add(m); }
+  const nut = MAT('#6b4a2b', 0.8); for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.13 * s, 10, 8), nut); c.position.set(top.x + Math.cos(i * 2.1) * 0.2 * s, top.y - 0.25 * s, top.z + Math.sin(i * 2.1) * 0.2 * s); g.add(c); }
+  return g;
+}
+// collectible star
+export function starMesh() {
+  const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? 0.24 : 0.55; if (i) sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } sh.closePath();
+  const geo = shared('starGeo', () => { const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 }); g.translate(0, 0, -0.07); return g; });
+  const g = new THREE.Group(); const m = new THREE.Mesh(geo, shared('starMat', () => new THREE.MeshStandardMaterial({ color: '#ffd84a', emissive: '#ffb21a', emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.5 }))); m.castShadow = true; g.add(m);
+  const halo = new THREE.Mesh(shared('starHalo', () => new THREE.SphereGeometry(0.8, 16, 12)), shared('starHaloM', () => new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.16, depthWrite: false }))); g.add(halo);
+  g.userData.spin = m; return g;
+}
+export function buoyMesh(col = '#ff5f57') {
+  const g = new THREE.Group(), a = MAT(col, 0.5), w = MAT('#f6f4ee', 0.5);
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, 1.0, 16), a); b.position.y = 0.2; g.add(b); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.25, 16), w); s.position.y = 0.45; g.add(s);
+  const c = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 12), a); c.position.y = 1.1; g.add(c); const l = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), MAT('#fff2a8', 0.3, { emissive: '#ffd35a', emissiveIntensity: 2 })); l.position.y = 1.55; g.add(l);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
+}
+export function ringMesh(r = 4) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.22, 10, 48), new THREE.MeshStandardMaterial({ color: '#fff6c8', emissive: '#ffb02e', emissiveIntensity: 1.6, roughness: 0.4, transparent: true, opacity: 0.9 }));
+  return m;
+}
+export function dolphinMesh() {
+  const g = new THREE.Group(), m = MAT('#6f8ea8', 0.4), belly = MAT('#dfe8ee', 0.5);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), m); b.scale.set(0.8, 0.75, 2.6); g.add(b);
+  const bl = new THREE.Mesh(new THREE.SphereGeometry(0.45, 14, 10), belly); bl.scale.set(0.7, 0.5, 2.2); bl.position.y = -0.12; g.add(bl);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.6, 10), m); snout.rotation.x = Math.PI / 2; snout.position.z = 1.55; g.add(snout);
+  const fin = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.6, 4), m); fin.position.set(0, 0.5, -0.1); fin.rotation.x = -0.4; fin.scale.z = 0.3; g.add(fin);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.35), m); tail.position.z = -1.35; g.add(tail);
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), MAT('#1b1f2a', 0.2)); e.position.set(s * 0.3, 0.12, 0.95); g.add(e); }
+  return g;
+}
+export function gullMesh() {
+  const g = new THREE.Group(), w = MAT('#f6f6f6', 0.6), wings = [];
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), w); b.scale.set(0.8, 0.8, 2); g.add(b);
+  for (const s of [-1, 1]) { const piv = new THREE.Group(); g.add(piv); const wg = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.03, 0.26), w); wg.position.x = s * 0.4; piv.add(wg); const tip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.031, 0.2), MAT('#3a3f4a', 0.6)); tip.position.x = s * 0.72; piv.add(tip); wings.push(piv); }
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.16, 6), MAT('#ffb020', 0.5)); beak.rotation.x = Math.PI / 2; beak.position.z = 0.36; g.add(beak);
+  g.userData.wings = wings; return g;
 }

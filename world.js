@@ -1,5 +1,6 @@
 import R from './vendor/rapier.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Vehicle, Ferry } from './vehicle.js';
 import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField } from './gfx.js';
 
 export async function initPhysics() { await R.init(); }
@@ -38,7 +39,8 @@ export class Player {
     }
     this.parts = new Set([this.body.handle, ...this.hands.map(h => h.handle)]);
     this.grab = [null, null]; this.grabCD = [0, 0];
-    this.input = { mx: 0, mz: 0, yaw: sp.yaw || 0, pitch: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0 };
+    this.input = { mx: 0, mz: 0, yaw: sp.yaw || 0, pitch: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0, dx: 0, dy: 0, use: false };
+    this.seat = null; this.swim = false; this.wjump = 0; this.useHeld = false;
     this.facing = sp.yaw || 0; this.ground = false; this.groundBody = null; this.groundCol = -1; this.coyote = 0; this.jumpHeld = false; this.jumpBuf = 0; this.jumpCD = 0;
     this.gvel = new V3(); this.dizzy = 0; this.launched = 0; this.cheer = 0; this.walk = 0; this.lastVy = 0; this.airT = 0;
     // fun state: ragdoll flop, emotes, shouts, screams + stats for the end-of-level awards
@@ -83,7 +85,13 @@ export class Player {
     const em = inp.emote | 0, emoteEdge = em > 0 && em !== this.emoteHeld; this.emoteHeld = em;
     this.shoutCD -= dt; this.bounceCD -= dt;
     if (shoutEdge && this.shoutCD <= 0) { this.shoutCD = 0.7; this.stats.shouts++; this.w.ev('shout', this.cur.p, this.slot, Math.floor(this.w.rng() * 8)); }
+    if (this.seat) { this.jumpHeld = inp.jump; this.dizzy = 0; this.launched = 0; this.emote = 0; return; }
     if (this.flop > 0) { this.stepFlop(dt, flopEdge); return; }
+    // water: swim when it's too deep to stand
+    const W = this.w.water;
+    if (W != null) { const py = b.translation().y; this.wjump -= dt;
+      if (py < W + 0.3 && !(this.wjump > 0 && v.y > 0)) { this.groundCheck(); if (!this.ground || py < W - 0.05) { this.stepSwim(dt); return; } }
+      this.swim = false; }
     // knocked over by a sudden sideways hit (pendulum, sails, a friend's throw)
     const hx = v.x - this.vel.x, hz = v.z - this.vel.z;
     if (this.launched <= 0 && Math.hypot(hx, hz) > 6.5) { this.w.ev('bonk', this.cur.p, this.slot); this.startFlop(1.5); this.stepFlop(dt, false); return; }
@@ -142,6 +150,23 @@ export class Player {
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z);
     if (this.cur.p.y < this.w.killY) this.w.respawnPlayer(this);
   }
+  stepSwim(dt) {
+    const b = this.body, inp = this.input, m = b.mass(), v = b.linvel(), p = b.translation(), W = this.w.water;
+    if (!this.swim) { this.swim = true; if (v.y < -3.5) this.w.ev('splash', { x: p.x, y: W, z: p.z }, this.slot, Math.min(1, -v.y / 14)); this.airT = 0; this.screamed = false; }
+    this.ground = false; this.coyote = 0; this.dizzy = 0; this.launched = 0; this.emote = 0; this.cheer = Math.max(0, this.cheer - dt);
+    const surf = W + 0.06 + Math.sin(this.w.time * 2.2 + this.slot) * 0.04;
+    const dvy = clamp(clamp((surf - p.y) * 5, -4, 3.5) - v.y, -30 * dt, 40 * dt);
+    let mx = inp.mx, mz = inp.mz, mv = Math.hypot(mx, mz); if (mv > 1) { mx /= mv; mz /= mv; mv = 1; }
+    let ddx = mx * 2.9 - v.x, ddz = mz * 2.9 - v.z; const dl = Math.hypot(ddx, ddz), lim = 7 * dt; if (dl > lim) { ddx *= lim / dl; ddz *= lim / dl; }
+    b.applyImpulse({ x: m * ddx, y: m * dvy, z: m * ddz }, true);
+    if (mv > 0.15) this.facing = lerpAng(this.facing, Math.atan2(mx, mz), Math.min(1, dt * 6));
+    this.jumpCD -= dt;
+    if (inp.jump && !this.jumpHeld && this.jumpCD <= 0 && p.y > W - 0.7) { b.setLinvel({ x: v.x, y: 7.4, z: v.z }, true); this.jumpCD = 0.8; this.wjump = 0.45; this.w.ev('splash', { x: p.x, y: W, z: p.z }, this.slot, 0.3); }
+    this.jumpHeld = inp.jump; this.walk += dt * 6;
+    for (let i = 0; i < 2; i++) this.stepHand(i, dt, i === 0 ? inp.gl : inp.gr);
+    const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z); this.lastVy = cv.y;
+    if (this.cur.p.y < this.w.killY) this.w.respawnPlayer(this);
+  }
   landed(vy) {
     if (this.dropIn) { this.dropIn = false; if (vy < -12) { this.w.ev('bonk', this.cur.p, this.slot); this.startFlop(0.9); return; } }
     if (vy < -16.5) { this.w.ev('bonk', this.cur.p, this.slot); this.startFlop(1.4); }
@@ -164,6 +189,7 @@ export class Player {
   }
   stepFlop(dt, again) {
     const b = this.body, inp = this.input, m = b.mass();
+    if (this.w.water != null && b.translation().y < this.w.water - 0.1) { const vv = b.linvel(); b.applyImpulse({ x: -vv.x * m * 2 * dt, y: m * clamp((this.w.water - 0.1 - b.translation().y) * 6 - vv.y, -30 * dt, 45 * dt), z: -vv.z * m * 2 * dt }, true); if (this.flopT > 0.7) { this.getUp(); return; } }
     this.flop -= dt; this.flopT += dt; this.dizzy = 0; this.cheer = Math.max(0, this.cheer - dt); this.launched = Math.max(0, this.launched - dt);
     this.groundCheck();
     const v = b.linvel();
@@ -210,7 +236,8 @@ export class Player {
       const ch = this.cheer > 0; const out = ch ? 0.42 : 0.1;
       tx = shx + fx * (0.06 + sw) + rx * side * out; ty = shy - 0.5 + (ch ? 1.05 + Math.sin(t * 14 + i * 2) * 0.18 : 0); tz = shz + fz * (0.06 + sw + (ch ? 0.12 : 0)) + rz * side * out;
       kp = 320; kd = 26; fmax = 220;
-      if (e === 1 && i === 1) { const wv = Math.sin(t * 13) * 0.22; tx = shx + rx * (0.32 + wv) + fx * 0.15; ty = shy + 0.72; tz = shz + rz * (0.32 + wv) + fz * 0.15; kp = 700; kd = 40; fmax = 320; }
+      if (this.swim) { const ph = t * 5 + (i ? Math.PI : 0); tx = shx + fx * (0.22 + Math.sin(ph) * 0.36) + rx * side * 0.3; ty = shy - 0.2 + Math.cos(ph) * 0.17; tz = shz + fz * (0.22 + Math.sin(ph) * 0.36) + rz * side * 0.3; kp = 420; kd = 30; fmax = 260; }
+      else if (e === 1 && i === 1) { const wv = Math.sin(t * 13) * 0.22; tx = shx + rx * (0.32 + wv) + fx * 0.15; ty = shy + 0.72; tz = shz + rz * (0.32 + wv) + fz * 0.15; kp = 700; kd = 40; fmax = 320; }
       else if (e === 2) { const ph = t * 8.5 + i * Math.PI; tx = shx + rx * side * 0.42 + fx * 0.2; ty = shy - 0.15 + Math.sin(ph) * 0.5; tz = shz + rz * side * 0.42 + fz * 0.2; kp = 650; kd = 38; fmax = 320; }
       else if (e === 3) { tx = shx + fx * 0.36 - rx * side * 0.14; ty = shy - 0.42 + Math.sin(t * 26 + i) * 0.05; tz = shz + fz * 0.36 - rz * side * 0.14; kp = 600; kd = 36; fmax = 300; }
       else if (!this.ground && this.launched > 0) { tx = shx + fx * 0.55 + rx * side * 0.12; ty = shy + 0.35; tz = shz + fz * 0.55 + rz * side * 0.12; kp = 500; kd = 30; fmax = 300; }
@@ -273,7 +300,7 @@ export class Player {
   state(alpha) {
     const a = alpha;
     const q = this.flop > 0 ? this.body.rotation() : null;
-    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0 };
+    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0, sit: !!this.seat, swim: this.swim && !this.seat };
   }
 }
 
@@ -291,6 +318,7 @@ export class World {
     this.signs = []; this.anim = []; this.ropesVis = []; this.ghosts = new Map();
     this.root = gfx.level; this.M = gfx.mats; this.rng = mulberry(5); this.RAY = R.Ray; this.QF = R.QueryFilterFlags;
     this.bouncy = new Map(); this.tramps = new Map(); this.grassAreas = []; this.awards = null;
+    this.vehicles = []; this.ferries = []; this.water = null;
   }
   ev(type, p, slot, k) { const e = { type, x: p ? r3(p.x) : 0, y: p ? r3(p.y) : 0, z: p ? r3(p.z) : 0, s: slot, k }; this.events.push(e); this.onEvent(e); }
   setSig(name, v) { if (!name) return; this.sigNext[name] = Math.max(this.sigNext[name] || 0, v); }
@@ -380,7 +408,7 @@ export class World {
   }
   cloud(x, y, z, s = 3) { const c = cloudMesh(this.M, s, Math.floor(x * 3 + z * 7 + y)); this.add(c, x, y, z); c.castShadow = false; c.userData.noBatch = true; const sp = 0.15 + this.rng() * 0.2; this.anim.push(t => { c.position.x = x + Math.sin(t * 0.03 * sp + z) * 6; }); return c; }
   decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, o); this.add(g, x, y, z); g.userData.noBatch = true; (this.decos || (this.decos = [])).push(g); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); t.position.set(x + (r() - 0.5) * w * 0.7, y, z + (r() - 0.5) * d * 0.7); this.root.add(t); } return g; }
-  scenery(cx, cz, rad, n, y0 = -6) { const r = this.rng; for (let i = 0; i < n; i++) { const a = r() * 6.28, d = rad * (0.75 + r() * 0.6); const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 1.3; if (r() > 0.45) this.decoIsland(x, y0 + (r() - 0.5) * 22, z, 5 + r() * 9, 5 + r() * 9); else this.cloud(x, y0 - 14 + (r() - 0.5) * 30, z, 3 + r() * 5); } }
+  scenery(cx, cz, rad, n, y0 = -6) { if (this.replica) return; const r = this.rng; for (let i = 0; i < n; i++) { const a = r() * 6.28, d = rad * (0.75 + r() * 0.6); const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 1.3; if (r() > 0.45) this.decoIsland(x, y0 + (r() - 0.5) * 22, z, 5 + r() * 9, 5 + r() * 9); else this.cloud(x, y0 - 14 + (r() - 0.5) * 30, z, 3 + r() * 5); } }
   sign(x, y, z, yaw, key, o = {}) {
     const g = new THREE.Group(); const w = o.w || 2.6, h = o.h || 1.3;
     const post = new THREE.Mesh(rbox(0.16, 1.2 + h / 2, 0.14, 0.04), this.M.get('darkwood')); post.position.set(0, (1.2 + h / 2) / 2, -0.13); g.add(post);
@@ -823,6 +851,44 @@ export class World {
     this.devices.push(d); return d;
   }
   cylDesc(hh, r) { return R.ColliderDesc.cylinder(hh, r); }
+  /* ---------- open world: terrain, vehicles, ferry ---------- */
+  heightfield(T) { const c = this.staticCol(R.ColliderDesc.heightfield(T.n, T.n, T.H, { x: T.size, y: 1, z: T.size }).setFriction(0.9), T.x0 + T.size / 2, 0, T.z0 + T.size / 2); this.terrainCol = c.handle; return c; }
+  car(x, y, z, yaw, o = {}) { const v = new Vehicle(this, 'car', x, y, z, yaw, o); this.vehicles.push(v); return v; }
+  boat(x, y, z, yaw, o = {}) { const v = new Vehicle(this, 'boat', x, y, z, yaw, o); this.vehicles.push(v); return v; }
+  ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
+  collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
+  setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
+  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); }
+  applyExtra(s) { if (s.sg) this.setStars(s.sg); }
+  nearVehicle(p) {
+    let best = null, bd = 9;
+    for (const v of this.vehicles) { const t = v.body.translation(), d = Math.hypot(t.x - p.cur.p.x, t.z - p.cur.p.z); if (d < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(t.y - p.cur.p.y) < 2.6 && d < bd && v.freeSeat() >= 0) { best = v; bd = d; } }
+    return best;
+  }
+  useAction(p) { if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
+  enterSeat(p, v) {
+    const i = v.freeSeat(); if (i < 0) return;
+    p.releaseAll(); for (const o of this.players) for (let k = 0; k < 2; k++) if (o.grab[k] && p.parts.has(o.grab[k].body.handle)) o.release(k);
+    if (p.flop > 0) p.getUp();
+    v.seats[i] = p; p.seat = { v, i }; p.swim = false; p.emote = 0;
+    p.body.setEnabled(false); p.hands.forEach(h => h.setEnabled(false));
+    const s = v.seatPos(i, new V3()); p.body.setTranslation({ x: s.x, y: s.y, z: s.z }, false); p.readCur(); p.savePrev();
+    this.ev('enter', s, p.slot, v.kind === 'boat' ? 1 : 0);
+  }
+  leaveSeat(p) {
+    const st = p.seat; if (!st) return; const v = st.v, i = st.i; v.seats[i] = null; p.seat = null;
+    const sp = v.seatPos(i, new V3()), side = i === 0 && v.kind === 'boat' ? 1 : Math.sign(st.v.kind === 'car' ? [-1, 1, -1, 1][i] : [1, -1, 1, 1][i]);
+    const t = v.body.translation(), q = v.body.rotation(), rq = new Q(q.x, q.y, q.z, q.w);
+    const cands = [[side * 1.7, 0.1], [-side * 1.7, 0.1], [0, 2.2]].map(([lx, ly]) => { const o = new V3(lx, ly, 0).applyQuaternion(rq); return new V3(sp.x + o.x, Math.max(sp.y + ly, sp.y + o.y), sp.z + o.z); });
+    let out = cands[2];
+    for (const c of cands) { let free = true; this.pw.intersectionsWithShape({ x: c.x, y: c.y, z: c.z }, ID, new R.Ball(0.45), cc => { const bb = cc.parent(); if (cc.isSensor() || (bb && (bb.handle === v.body.handle || this.isPlayerPart(bb)))) return true; free = false; return false; }); if (free) { out = c; break; } }
+    p.body.setEnabled(true); p.hands.forEach(h => h.setEnabled(true));
+    p.teleport(out.x, out.y, out.z);
+    const lv = v.body.linvel(); p.body.setLinvel({ x: lv.x * 0.85, y: lv.y + 2.5, z: lv.z * 0.85 }, true); p.hands.forEach(h => h.setLinvel({ x: lv.x * 0.85, y: lv.y + 2.5, z: lv.z * 0.85 }, true)); p.vel.set(lv.x, lv.y + 2.5, lv.z);
+    p.facing = v.yaw(); p.jumpCD = 0.3; p.useHeld = true;
+    if (Math.hypot(lv.x, lv.z) > 7) p.startFlop(1.6);
+    this.ev('exit', out, p.slot, v.kind === 'boat' ? 1 : 0);
+  }
   isPlayerPart(b) { for (const p of this.players) if (p.parts.has(b.handle)) return true; return false; }
   checkpoint(x, y, z, idx, o = {}) {
     const w = o.w || 6, d = o.d || 6;
@@ -858,7 +924,8 @@ export class World {
     this.shadow(g); g.userData.noBatch = true; g.rotation.y = o.yaw || 0; this.add(g, x, y, z);
     this.staticCol(R.ColliderDesc.cylinder(0.12, 1.8), x, y + 0.12, z);
     this.anim.push((t) => { disc.material.uniforms.t.value = t; ring.rotation.z = t * 0.3; if (Math.random() < 0.3) this.gfx.fx.emit({ p: new V3(x + (Math.random() - 0.5) * 2.4, y + 0.6 + Math.random() * 2.4, z + (Math.random() - 0.5) * 0.6), v: new V3(0, 0.6, 0), life: 1.2, size: 0.05, col: '#fff2a8', drag: 0.5 }); });
-    this.zones.push({ kind: 'exit', x, y, z, r: 1.5 });
+    this.zones.push({ kind: o.kind || 'exit', x, y, z, r: 1.5, lv: o.lv });
+    return g;
   }
   spark(x, y, z) {
     const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.2).setAngularDamping(0.5).setCcdEnabled(true), x, y + 0.35, z);
@@ -1016,10 +1083,12 @@ export class World {
     const v = new CharacterView(this.gfx.scene, look, info.showName ? info.name : null); this.views.set(info.id, v); return v;
   }
   removePlayer(id) {
-    const p = this.players.find(q => q.id === id); if (p) { for (const o of this.players) for (let i = 0; i < 2; i++) if (o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i); p.destroy(); this.players = this.players.filter(q => q !== p); }
+    const p = this.players.find(q => q.id === id); if (p && p.seat) { p.seat.v.seats[p.seat.i] = null; p.seat = null; }
+    if (p) { for (const o of this.players) for (let i = 0; i < 2; i++) if (o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i); p.destroy(); this.players = this.players.filter(q => q !== p); }
     const v = this.views.get(id); if (v) { v.dispose(); this.views.delete(id); }
   }
   respawnPlayer(p) {
+    if (p.seat) this.leaveSeat(p);
     const sp = this.spawnPoint(this.cp, p.slot);
     for (const o of this.players) for (let i = 0; i < 2; i++) if (o !== p && o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i);
     p.stats.falls++;
@@ -1032,9 +1101,13 @@ export class World {
     this.sigNext = {};
     for (const d of this.devices) d.step(dt);
     this.signals = this.sigNext;
+    for (const p of this.players) { const u = !!p.input.use, e = u && !p.useHeld; p.useHeld = u; if (e) this.useAction(p); }
+    for (const v of this.vehicles) v.preStep(dt);
+    for (const f of this.ferries) f.step(dt);
     for (const p of this.players) { p.savePrev(); p.step(dt); }
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
     this.pw.step();
+    for (const v of this.vehicles) v.postStep(dt);
     for (const p of this.players) p.readCur();
     for (const o of this.sync) {
       const t = o.body.translation(), q = o.body.rotation(); o.cur.p.set(t.x, t.y, t.z); o.cur.q.set(q.x, q.y, q.z, q.w);
@@ -1081,6 +1154,7 @@ export class World {
   render(alpha, dt, cams) {
     for (const o of this.sync) if (o.mesh) { o.mesh.position.lerpVectors(o.prev.p, o.cur.p, alpha); o.mesh.quaternion.slerpQuaternions(o.prev.q, o.cur.q, alpha); }
     for (const p of this.players) { const v = this.views.get(p.id); if (v) v.update(p.state(alpha), dt); }
+    for (const v of this.vehicles) v.visual(dt);
     this.visuals(dt);
   }
   visuals(dt) {
@@ -1092,7 +1166,7 @@ export class World {
 
   /* ---------- networking ---------- */
   snapshot(full) {
-    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } return a; });
+    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
     const os = [];
     for (const o of this.sync) {
       const c = o.cur; const s = o.sent;
@@ -1100,18 +1174,23 @@ export class World {
       o.sent = [c.p.x, c.p.y, c.p.z, c.q.x, c.q.y, c.q.z, c.q.w];
       os.push([o.idx, r3(c.p.x), r3(c.p.y), r3(c.p.z), r4(c.q.x), r4(c.q.y), r4(c.q.z), r4(c.q.w)]);
     }
-    return { t: 's', tm: r3(this.time), cp: this.cp, fin: this.finished ? 1 : 0, p: ps, o: os };
+    const s = { t: 's', tm: r3(this.time), cp: this.cp, fin: this.finished ? 1 : 0, p: ps, o: os };
+    if (this.vehicles.length) s.vs = this.vehicles.map(v => r3(v.steer));
+    if (this.extraSnap) this.extraSnap(s, full);
+    return s;
   }
   // client: store snapshot into buffers
   applySnapshot(s, now) {
     this.cp = s.cp; this.time = s.tm;
+    if (s.vs) s.vs.forEach((st, i) => { const v = this.vehicles[i]; if (v) v.steer = st; });
+    if (this.applyExtra) this.applyExtra(s);
     if (s.fin && !this.finished) this.finished = true;
     for (const o of s.o) { const ob = this.sync[o[0]]; if (!ob) continue; ob.buf.push({ t: now, p: new V3(o[1], o[2], o[3]), q: new Q(o[4], o[5], o[6], o[7]) }); if (ob.buf.length > 8) ob.buf.shift(); }
     const seen = new Set();
     for (const a of s.p) {
       seen.add(a[0]); let g = this.ghosts.get(a[0]);
       if (!g) { g = { buf: [] }; this.ghosts.set(a[0], g); }
-      g.buf.push({ t: now, p: new V3(a[1], a[2], a[3]), yaw: a[4], h: [new V3(a[5], a[6], a[7]), new V3(a[8], a[9], a[10])], f: a[11], v: new V3(a[12], a[13], a[14]), look: a[15], gv: new V3(a[16], 0, a[17]), ly: a[18], q: a.length > 22 ? new Q(a[19], a[20], a[21], a[22]) : null }); if (g.buf.length > 8) g.buf.shift();
+      g.buf.push({ t: now, p: new V3(a[1], a[2], a[3]), yaw: a[4], h: [new V3(a[5], a[6], a[7]), new V3(a[8], a[9], a[10])], f: a[11], v: new V3(a[12], a[13], a[14]), look: a[15], gv: new V3(a[16], 0, a[17]), ly: a[18], q: a.length > 22 ? new Q(a[19], a[20], a[21], a[22]) : null, seat: (a[11] & 512) ? [a[19], a[20]] : null }); if (g.buf.length > 8) g.buf.shift();
     }
     for (const id of [...this.ghosts.keys()]) if (!seen.has(id)) this.ghosts.delete(id);
   }
@@ -1122,15 +1201,17 @@ export class World {
     for (const [id, g] of this.ghosts) {
       const v = this.views.get(id); if (!v) continue; const r = pick(g.buf); if (!r) continue; const [a, b, k] = r;
       let rot = null; if (b.q) { const qq = a.q ? new Q().slerpQuaternions(a.q, b.q, k) : b.q; rot = [qq.x, qq.y, qq.z, qq.w]; }
-      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256) };
+      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256), sit: !!(b.f & 512), swim: !!(b.f & 1024), seat: b.seat };
       v.update(st, dt); g.state = st;
     }
+    for (const v of this.vehicles) v.visualClient(dt);
     this.visuals(dt);
   }
   destroy() {
     for (const p of this.players) p.destroy();
     for (const v of this.views.values()) v.dispose();
     this.views.clear(); this.players = [];
+    if (this.npcs) for (const n of this.npcs) n.view.dispose();
     try { this.pw.free(); } catch (e) {}
   }
 }

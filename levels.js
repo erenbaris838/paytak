@@ -396,6 +396,7 @@ function windCannon(B, x, y, z) {
 }
 // far-away silhouettes of the other islands, so the world feels connected
 function landmark(B, kind, x, y, z, s = 1) {
+  if (B.replica) return;
   B.decoIsland(x, y, z, 16 * s, 14 * s, { h: 2 * s });
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); g.userData.noBatch = true; B.root.add(g);
   const M = n => B.M.get(n);

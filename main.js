@@ -2,22 +2,25 @@ import { THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh }
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge } from './input.js';
-import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop } from './audio.js';
+import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet } from './audio.js';
+import { OPEN_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs } from './openworld.js';
 import { NET, genCode, PROTO } from './net.js';
 import { openFaceEditor } from './custom.js';
 import { Cine, STORY, PROLOGUE, introShots, outroShots, prologueShots, finaleShots, rollCredits } from './story.js';
 
+LEVELS.push(OPEN_WORLD);
+const WORLD_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '2.0.0';
+const VERSION = '3.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const settings = Object.assign({ quality: 'auto', autoQ: 'high', sens: 1, invertY: false, fov: 72, sfx: 0.8, music: 0.5, fps: false }, store.get('settings', {}));
 const profile = Object.assign({ name: '', color: '#ff8a5b', hat: 'none', eyes: 'round', acc: 'none', fit: 'none', shoe: '#2d3445' }, store.get('profile', {}));
-const progress = Object.assign({ unlocked: 1, best: {}, last: 0, cp: null, seen: false, done: false, ver: 1 }, store.get('progress', {}));
+const progress = Object.assign({ unlocked: 1, best: {}, last: 0, cp: null, seen: false, done: false, ver: 1, stars: [], races: {}, wpos: null }, store.get('progress', {}));
 let myFace = store.get('face', null); if (myFace && !FACE_RE.test(myFace)) myFace = null;
 if (QS.get('quality')) settings.quality = QS.get('quality');
 const saveSettings = () => store.set('settings', settings), saveProfile = () => store.set('profile', profile), saveProgress = () => store.set('progress', progress);
@@ -32,7 +35,7 @@ const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈' };
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', world: '🌍' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -84,6 +87,7 @@ async function boot() {
   $('#bPause').addEventListener('click', () => { audioInit(); sfx('click'); if (App.screen === 'game') openPause(); else if (App.screen === 'pause') resume(); });
   $('#bCode').addEventListener('click', () => copyInvite());
   $('#tSelfie').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); App.selfieToggle = true; });
+  $('#mini').addEventListener('pointerdown', e => { e.preventDefault(); App.mapToggle = true; });
   goMenu();
   $('#loading').style.opacity = 0; setTimeout(() => $('#loading').remove(), 450);
   requestAnimationFrame(frame);
@@ -124,17 +128,20 @@ function rosterPublic() { return App.roster.map(r => ({ id: r.id, name: r.name, 
 function startLevel(n, o = {}) {
   n = Math.max(0, Math.min(LEVELS.length - 1, n));
   if (cine && cine.active) cine.finish(true);
+  App.fromWorld = o.fromWorld ?? null; App.race = null; engineSet(null);
   App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
   if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
   const def = LEVELS[n], w = makeWorld(def, false);
   const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
+  if (def.world) { w.setStars(progress.stars || []); placeInWorld(w, o.at); }
   setupLocals();
+  if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
   const intro = o.intro !== false && !cp && def.story && !App.shot && !QS.has('nocine');
   App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
   if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic() }); App.forceFull = true; }
-  progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
+  if (!def.world) progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
   if (intro) playIntro(); else { showTitle(n); unfade(); grabMouse(); }
 }
 function clientStartLevel(n, roster, cp = 0) {
@@ -203,7 +210,7 @@ function setupLocals() {
   $('#chip').hidden = false; $('#bCode').hidden = App.mode !== 'host'; $('#bCode').textContent = t('invite', { code: App.code });
 }
 function showTitle(n) {
-  const el = $('#title'); el.innerHTML = `<small>${esc(LEVELS[n].free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + LEVELS[n].id))}`; el.classList.add('show');
+  const el = $('#title'); el.innerHTML = `<small>${esc(LEVELS[n].world ? t('worldTag') : LEVELS[n].free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + LEVELS[n].id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
 }
 function levelDone(awards) {
@@ -230,12 +237,102 @@ function afterDone() {
   $('#done').hidden = true; $('#awards').hidden = true; $('#done').style.top = '';
   if (App.mode === 'client') return;
   const def = LEVELS[App.level];
+  if (App.fromWorld != null && !def.world) { const st = App.fromWorld; if (def.id === 'lighthouse' && !progress.done) { playFinale(); return; } playOutro(() => startWorld({ station: st })); return; }
   if (def.free) { levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'); return; }
   if (def.id === 'lighthouse') { playFinale(); return; }
   const nx = nextStory(App.level);
   if (nx < 0) { finaleScreen(); return; }
   progress.cp = { lv: nx, cp: 0 }; saveProgress();
   playOutro(() => startLevel(nx));
+}
+
+
+/* ---------------- open world ---------------- */
+function startWorld(o = {}) { startLevel(WORLD_N, { at: o.station }); }
+function placeInWorld(w, at) {
+  let base = null; App.worldYaw = null;
+  const st = at != null ? w.stations[at] : null;
+  if (st) { const x = st.x - Math.sin(st.yaw) * 7.5, z = st.z - Math.cos(st.yaw) * 7.5; base = { x, y: terrain().at(x, z) + 1.3, z }; App.worldYaw = st.yaw; }
+  else if (Array.isArray(progress.wpos) && App.mode !== 'client') { const [x, y, z] = progress.wpos; if (isFinite(x) && isFinite(y) && isFinite(z) && Math.abs(x) < 600 && Math.abs(z) < 600) { base = { x, y: Math.max(y, terrain().at(x, z), 0) + 1.2, z }; App.worldYaw = typeof progress.wyaw === 'number' ? progress.wyaw : null; } }
+  if (!base) return;
+  w.players.forEach((p, i) => p.teleport(base.x + (i % 2) * 1.5 - 0.75, base.y + 0.3, base.z + Math.floor(i / 2) * 1.5));
+}
+function enterStation(si) {
+  const w = App.world, st = w && w.stations[si]; if (!st || App.screen !== 'game' || App.entering) return;
+  saveWorldPos(); App.entering = true; engineSet(null); App.engOn = false;
+  cine.fade('#ffffff', 1, 0.55).then(() => { App.entering = false; if (App.world === w) startLevel(st.lv, { fromWorld: si }); });
+}
+function worldGoal(w) { const want = Math.max(0, Math.min(progress.unlocked - 1, LEVELS.length - 2)); const st = w.stations.find(s => s.lv === want) || w.stations[0]; return st ? { x: st.x, y: st.y, z: st.z } : null; }
+function saveWorldPos() {
+  const w = App.world; if (!w || !w.open || App.mode === 'client' || App.shot) return;
+  const L = App.locals[0], p = L && w.players.find(q => q.id === L.id); if (!p) return;
+  progress.wpos = [Math.round(p.cur.p.x * 10) / 10, Math.round(p.cur.p.y * 10) / 10, Math.round(p.cur.p.z * 10) / 10]; progress.wyaw = Math.round(L.yaw * 100) / 100; saveProgress();
+}
+function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.p; if (Math.hypot(c.x - p.x, c.z - p.z) < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(c.y - p.y) < 2.6 && v.seats.some(q => !q)) return v; } return null; }
+function vehSpeed(v, dt) { if (App.mode !== 'client') return v.speed(); const m = v.mesh; if (!v._lp) v._lp = m.position.clone(); const d = m.position.distanceTo(v._lp) / Math.max(dt, 1e-3); v._lp.copy(m.position); v._sp = (v._sp || 0) + (d - (v._sp || 0)) * 0.15; return v._sp; }
+let hudT = 0, wposT = 0, miniBase = null;
+function updateWorldHud(dt) {
+  const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
+  if (el.hidden !== !on) el.hidden = !on;
+  if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } $('#tUse').hidden = true; $('#touch').classList.remove('drive'); return; }
+  const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
+  const me = v.root.position, seat = mySeat(L);
+  if (w.npcs) updateNpcs(w, dt, me, view => say(view, pick('npc', 6), 2.4));
+  hudT -= dt; if (hudT <= 0) { hudT = 0.25; $('#starc').textContent = '⭐ ' + w.stars.filter(q => q.got).length + ' / ' + w.stars.length; }
+  const k = devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🚗' : 'R';
+  let pr = '';
+  if (seat) pr = t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k });
+  else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
+  const pe = $('#prompt'); if (pe.textContent !== pr) pe.textContent = pr; pe.hidden = !pr || App.screen !== 'game';
+  const sd = $('#speedo');
+  if (seat && seat.i === 0) { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; if (sd._k !== kmh) { sd._k = kmh; sd.innerHTML = kmh + '<small>km/h</small>'; } engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0 }); App.engOn = true; }
+  else { sd.hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } }
+  const tu = $('#tUse'), showU = touch.on && (!!seat || !!nearVehicleAt(w, me)); if (tu.hidden === showU) tu.hidden = !showU; $('#touch').classList.toggle('drive', !!seat); document.body.classList.toggle('touchon', touch.on);
+  const rb = $('#racebox');
+  if (App.race) { const R = RACES[App.race.r], tt = (performance.now() - App.race.t0) / 1000; rb.hidden = false; rb.innerHTML = `${fmtRace(tt)}<small>${esc(t(R.id))} · ${Math.min(App.race.next, App.race.n)}/${App.race.n}</small>`; if (tt > 400 || !seat) App.race = null; } else rb.hidden = true;
+  const tm = performance.now() / 1000;
+  for (const rc of w.races) rc.gates.forEach((g, i) => { const mine = App.race && App.race.r === rc.idx, nx = mine && (App.race.next % rc.gates.length) === i; g.m.material.opacity = mine ? (nx ? 1 : 0.15) : (i === 0 ? 0.9 : 0.3); g.m.material.emissiveIntensity = nx ? 2.6 + Math.sin(tm * 8) : 1.4; g.m.scale.setScalar(nx ? 1 + Math.sin(tm * 6) * 0.05 : 1); });
+  if (keyEdge('KeyM') || App.mapToggle) { App.bigMap = !App.bigMap; App.mapToggle = false; }
+  drawMini(w, me, L, v);
+  const bm = $('#bigmap'); bm.hidden = !App.bigMap || App.screen !== 'game'; if (!bm.hidden) drawBig(w, me, v);
+  wposT -= dt; if (wposT <= 0) { wposT = 5; saveWorldPos(); }
+}
+function miniBaseImg() {
+  if (miniBase) return miniBase;
+  const T = terrain(), S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S);
+  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) { const h = T.at(T.x0 + (px + 0.5) / S * T.size, T.z0 + (py + 0.5) / S * T.size); let r, gg, b; if (h < 0) { const q = Math.min(1, -h / 9); r = 72 - 42 * q; gg = 205 - 98 * q; b = 214 - 46 * q; } else if (h < 1.3) { r = 238; gg = 218; b = 166; } else if (h < 16) { r = 118 + h * 2; gg = 188 - h * 2.5; b = 90; } else { r = 172; gg = 158; b = 138; } const i = (py * S + px) * 4; im.data[i] = r; im.data[i + 1] = gg; im.data[i + 2] = b; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#5b5f66';
+  for (const R of T.roads) { g.lineWidth = Math.max(2, R.w / T.size * S); g.beginPath(); R.pts.forEach((p, i) => { const X = (p.x - T.x0) / T.size * S, Y = (p.z - T.z0) / T.size * S; if (i) g.lineTo(X, Y); else g.moveTo(X, Y); }); if (R.closed) g.closePath(); g.stroke(); }
+  return (miniBase = c);
+}
+function mapMarks(w, g, tp, me, sc, big) {
+  const dot = (x, z, r, col, line) => { const [X, Y] = tp(x, z); g.beginPath(); g.arc(X, Y, r, 0, 6.29); g.fillStyle = col; g.fill(); if (line) { g.lineWidth = line; g.strokeStyle = '#fff'; g.stroke(); } return [X, Y]; };
+  for (const o of w.stars) if (!o.got) dot(o.x, o.z, big ? 4.5 : 3.5, '#ffd84a', 1.2);
+  if (w.ferryObj) { const p = w.ferryObj.tr.cur.p; dot(p.x, p.z, big ? 6 : 5, '#ffffff', 0); }
+  for (const v of w.vehicles) { const p = v.tr.cur.p; dot(p.x, p.z, big ? 3.5 : 3, v.kind === 'boat' ? '#e8f6ff' : '#3a3f4a', 0); }
+  g.font = `${big ? 22 : 18}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const st of w.stations) { const [X, Y] = dot(st.x, st.z, big ? 13 : 11, 'rgba(255,255,255,.85)', 0); g.fillText(LV_ICON[LEVELS[st.lv].id] || '🎈', X, Y + 1); if (big) { g.font = '800 15px system-ui,sans-serif'; g.fillStyle = '#16243a'; g.fillText(t('lv_' + LEVELS[st.lv].id), X, Y + 24); g.font = '22px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; } }
+  for (const [id, vv] of w.views) { if (vv === w.views.get(App.locals[0].id)) continue; const r = App.roster.find(q => q.id === id); dot(vv.root.position.x, vv.root.position.z, big ? 6 : 5, r ? r.color : '#ff8a5b', 2); }
+}
+function drawMini(w, me, L, v) {
+  const c = $('#mini'), g = c.getContext('2d'), S = c.width, T = terrain(), R = 190, sc = S / 2 / R, th = L.yaw + Math.PI, cs = Math.cos(th), sn = Math.sin(th);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.save(); g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, 6.29); g.clip(); g.fillStyle = '#1e649c'; g.fillRect(0, 0, S, S);
+  g.setTransform(sc * cs, sc * sn, -sc * sn, sc * cs, S / 2 - (me.x * cs - me.z * sn) * sc, S / 2 - (me.x * sn + me.z * cs) * sc); g.drawImage(miniBaseImg(), T.x0, T.z0, T.size, T.size);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const tp = (x, z) => { const dx = (x - me.x) * sc, dz = (z - me.z) * sc; return [S / 2 + dx * cs - dz * sn, S / 2 + dx * sn + dz * cs]; };
+  mapMarks(w, g, tp, me, sc, false);
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); g.translate(S / 2, S / 2); g.rotate(Math.atan2(cs * fx - sn * fz, -(sn * fx + cs * fz))); g.beginPath(); g.moveTo(0, -15); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.fillStyle = '#ff5f57'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+  g.setTransform(1, 0, 0, 1, 0, 0); const [nx, ny] = [S / 2 + (0 * cs - (-1) * sn) * (S / 2 - 18), S / 2 + (0 * sn + (-1) * cs) * (S / 2 - 18)];
+  g.font = '900 22px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 4; g.strokeText('N', nx, ny); g.fillText('N', nx, ny);
+  g.restore();
+}
+function drawBig(w, me, v) {
+  const c = $('#bigmap'), g = c.getContext('2d'), S = c.width, T = terrain(), sc = S / T.size;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(miniBaseImg(), 0, 0, S, S);
+  const tp = (x, z) => [(x - T.x0) * sc, (z - T.z0) * sc];
+  mapMarks(w, g, tp, me, sc, true);
+  const [X, Y] = tp(me.x, me.z); g.translate(X, Y); g.rotate(-v.yaw + Math.PI); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = '#ff5f57'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+  g.setTransform(1, 0, 0, 1, 0, 0); g.font = '900 28px system-ui,sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText('🌍 ' + t('lv_world'), 22, 42);
 }
 
 /* ---------------- events ---------------- */
@@ -274,6 +371,15 @@ function playEvent(e) {
     case 'charge': w.charging = true; fx.sparkle(v3, 20, '#bfe8ff'); break;
     case 'blast': w.blasted = true; gfx.lightning = 0.8; shakeAll(0.9); fx.confetti(v3.clone().setY(e.y + 4), 40); break;
     case 'wind': fx.puff(v3, 40, '#e8f4ff', 7, 0.4); break;
+    case 'splash': { const k = typeof e.k === 'number' ? e.k : 0.4; fx.puff(v3, 8 + k * 16, '#ffffff', 1.6 + k * 2.5, 0.15); for (let i = 0; i < 10 + k * 20; i++) { const a = Math.random() * 6.28, sp = 1 + Math.random() * 3 * (0.4 + k); fx.emit({ p: v3.clone(), v: new THREE.Vector3(Math.cos(a) * sp, 3 + Math.random() * 4 * (0.4 + k), Math.sin(a) * sp), life: 0.9, size: 0.07, col: '#d8f4ff', g: -14, drag: 0.4 }); } break; }
+    case 'enter': if (view && Math.random() < 0.6) say(view, pick('vroom', 4), 1.6); break;
+    case 'star': { const o = w.stars && w.stars.find(q => q.idx === e.k); if (o) { o.got = true; o.m.visible = false; } fx.sparkle(v3, 34, '#ffe066'); fx.stars(v3, 8); if (!progress.stars.includes(e.k)) { progress.stars.push(e.k); saveProgress(); } const n = w.stars ? w.stars.filter(q => q.got).length : 0; toast(t('starGot', { n, m: STARS.length }), 2200); if (isLocalSlot(e.s)) say(view, '⭐', 1.2); break; }
+    case 'race': if (isLocalSlot(e.s)) { App.race = { r: e.k.r, next: 1, t0: performance.now(), n: e.k.n }; bigText(t('raceGo')); } break;
+    case 'gate': if (isLocalSlot(e.s) && App.race) App.race.next = e.k.i + 1; break;
+    case 'raceEnd': if (isLocalSlot(e.s)) { const R = RACES[e.k.r], best = progress.races[R.id]; const nb = !best || e.k.t < best; if (nb) { progress.races[R.id] = e.k.t; saveProgress(); } bigText(t('raceTime', { t: fmtRace(e.k.t) })); toast(nb ? t('raceBest') : t('raceRec', { t: fmtRace(best) }), 3000); fx.confetti(v3.clone().setY(e.y + 2), 70); App.race = null; } break;
+    case 'goal': fx.confetti(v3.clone().setY(e.y + 2), 80); bigText(t('goalTxt')); shakeAll(0.2); break;
+    case 'ptick': if (isLocalSlot(e.s)) toast(t('portalGo'), 900); fx.sparkle(v3.clone().setY(e.y + 0.5), 10, '#fff2a8'); break;
+    case 'portal': if (App.mode !== 'client' && LEVELS[App.level] && LEVELS[App.level].world) enterStation(e.k); break;
     case 'press': fx.sparkle(v3, 8, '#9cffc8'); break;
     case 'launch': fx.puff(v3, 16, '#e8d9b0', 3, 0.2); break;
     case 'lit': fx.confetti(v3, 120); break;
@@ -299,6 +405,8 @@ function strikeFx(p) {
 }
 let bigT = 0;
 function bigText(s) { const el = $('#big'); el.textContent = s; el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); clearTimeout(bigT); bigT = setTimeout(() => { el.hidden = true; }, 2200); }
+function isLocalSlot(slot) { const r = App.roster.find(x => x.slot === slot); return !!(r && App.locals.some(L => L.id === r.id)); }
+const fmtRace = s => { const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + r.toFixed(1).padStart(4, '0'); };
 function viewOfSlot(slot) { const w = App.world; if (!w || slot == null) return null; const r = App.roster.find(x => x.slot === slot); if (r) return w.views.get(r.id) || null; const p = w.players.find(q => q.slot === slot); return p ? w.views.get(p.id) : null; }
 function say(view, text, dur) { if (view && text && !App.shot) view.say(text, dur); }
 function pick(key, n) { return t(key + Math.floor(Math.random() * n)); }
@@ -348,7 +456,7 @@ function tick(now, dt, render) {
       if (cine.active) cine.update(dt);
       updateTfx(dt);
       if (gfx.themeName === 'storm' && App.screen === 'game' && Math.random() < dt / 9) { gfx.lightning = Math.max(gfx.lightning || 0, 0.35); setTimeout(() => sfx('thunder'), 400 + Math.random() * 900); }
-      updateFeet(w); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
+      updateFeet(w); updateCameras(dt); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
     }
   }
   netTick(dt);
@@ -371,21 +479,21 @@ function autoQuality(fps) {
 function readMerged(dev, dt) {
   if (dev !== 'any') return readDevice(dev, dt, settings);
   const a = readDevice('km', dt, settings);
-  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; break; }
+  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; break; }
   return a;
 }
 function gatherInput(dt) {
   const w = App.world; if (!w) return;
   const active = App.screen === 'game';
   for (const L of App.locals) {
-    const o = active ? readMerged(L.dev, dt) : { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0, flop: false, shout: false, emote: 0 };
-    L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
+    const o = active ? readMerged(L.dev, dt) : { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0, flop: false, shout: false, emote: 0, use: false };
+    L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.lookT = Math.abs(o.lookX) + Math.abs(o.lookY) > 0.002 ? 0 : (L.lookT || 0) + dt; L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
     const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw);
     let mx = fx * o.my + rx * o.mx, mz = fz * o.my + rz * o.mx; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     if (active && (keyEdge('KeyV') || (L.dev !== 'km' && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
     if (!active) L.selfie = false;
     const v = L.selfie && w.views.get(L.id);
-    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0 };
+    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use };
   }
   App.selfieToggle = false;
 }
@@ -400,7 +508,8 @@ function applyInputs() {
     if (p.respawnYaw != null && L) { L.yaw = p.respawnYaw; p.respawnYaw = null; }
   }
 }
-const _t = new THREE.Vector3(), _d = new THREE.Vector3();
+const _t = new THREE.Vector3(), _d = new THREE.Vector3(), _vp = new THREE.Vector3(), _up = new THREE.Vector3(), _fw = new THREE.Vector3();
+function mySeat(L) { const w = App.world; if (!w || !w.vehicles.length) return null; const p = w.players.find(q => q.id === L.id); if (p) return p.seat ? { v: p.seat.v, i: p.seat.i } : null; const g = w.ghosts.get(L.id), s = g && g.state && g.state.seat; return s && w.vehicles[s[0]] ? { v: w.vehicles[s[0]], i: s[1] } : null; }
 function updateCameras(dt) {
   const w = App.world;
   if (App.camOverride) { const o = App.camOverride, cam = App.locals[0] ? App.locals[0].cam : gfx.camera; cam.fov = o.fov || 55; cam.position.set(...o.p); cam.lookAt(...o.t); gfx.focusShadow(new THREE.Vector3(...o.t), o.span || 28); return; }
@@ -420,7 +529,9 @@ function updateCameras(dt) {
   let fsum = new THREE.Vector3(), fcount = 0;
   for (const L of App.locals) {
     const v = w.views.get(L.id); if (!v) continue;
-    const p = v.root.position; fsum.add(p); fcount++;
+    const seat = mySeat(L), vm = seat && seat.v ? seat.v.mesh : null;
+    const p = vm ? _vp.copy(vm.position).add(_up.set(0, 0.6, 0)) : v.root.position; fsum.add(p); fcount++;
+    if (vm) { const vy = Math.atan2(_fw.set(0, 0, 1).applyQuaternion(vm.quaternion).x, _fw.z); if (L.lookT > 1.0) { let d = vy - L.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); L.yaw += d * Math.min(1, dt * 2.2); L.pitch += (-0.2 - L.pitch) * Math.min(1, dt * 1.5); } }
     // smoothed follow target: soaks up the wobble, flop tumbling and landing bumps
     if (!L.tgt) L.tgt = p.clone(); const fl = v.flopBlend > 0;
     const kx = Math.min(1, dt * (fl ? 7 : 16)), ky = Math.min(1, dt * (fl ? 4 : 9));
@@ -429,7 +540,7 @@ function updateCameras(dt) {
     _t.set(L.tgt.x, L.tgt.y + 0.85, L.tgt.z);
     // selfie: swing round to look at your own face
     L.sb = Math.max(0, Math.min(1, (L.sb || 0) + (L.selfie ? dt : -dt) * 2.5)); const sb = L.sb * L.sb * (3 - 2 * L.sb);
-    let cyaw = L.yaw, cpitch = L.pitch, cdist = L.dist;
+    let cyaw = L.yaw, cpitch = L.pitch, cdist = vm ? Math.max(L.dist, seat.v.kind === 'boat' ? 8.5 : 7.2) : L.dist;
     if (sb > 0) { let fy = v.yaw + Math.PI - L.yaw; fy = Math.atan2(Math.sin(fy), Math.cos(fy)); cyaw = L.yaw + fy * sb; cpitch = L.pitch + (-0.12 - L.pitch) * sb; cdist = L.dist + (2.3 - L.dist) * sb; _t.y -= 0.25 * sb; }
     _d.set(Math.sin(cyaw) * Math.cos(cpitch), Math.sin(cpitch), Math.cos(cyaw) * Math.cos(cpitch));
     // camera collision with static world
@@ -439,6 +550,7 @@ function updateCameras(dt) {
     if (hit) dist = Math.max(0.6, Math.min(dist, (hit.timeOfImpact ?? hit.toi) - 0.3));
     L.cd += (dist - L.cd) * Math.min(1, dt * (dist < L.cd ? 18 : 3));
     L.cam.position.set(_t.x - _d.x * L.cd, _t.y - _d.y * L.cd, _t.z - _d.z * L.cd);
+    if (w.water != null && L.cam.position.y < w.water + 0.4) L.cam.position.y = w.water + 0.4;
     L.cam.lookAt(_t);
     // speed kick + shake
     const pl = w.players.find(q => q.id === L.id), sp = pl ? pl.vel.length() : (w.ghosts.get(L.id)?.state?.vel?.length() || 0);
@@ -463,9 +575,9 @@ function updateGuide(dt) {
   const w = App.world, G = App.guide, el = $('#guide');
   if (!w || !G || App.mode === 'menu' || App.screen !== 'game' || App.done || w.finished) { if (el) el.hidden = true; if (App.arrow) App.arrow.visible = false; return; }
   if (w.cp !== G.cp) { G.cp = w.cp; G.t = 0; G.on = false; }
-  G.t += dt; if (G.t > 75 && !G.on) { G.on = true; toast(t('lost'), 3200); }
+  G.t += dt; if (G.t > 75 && !G.on && !w.open) { G.on = true; toast(t('lost'), 3200); }
   if (keyEdgeH()) G.on = !G.on;
-  const goal = w.nextGoal(); const L = App.locals[0]; const v = L && w.views.get(L.id);
+  const goal = w.open ? worldGoal(w) : w.nextGoal(); const L = App.locals[0]; const v = L && w.views.get(L.id);
   if (!G.on || !goal || !v) { el.hidden = true; if (App.arrow) App.arrow.visible = false; return; }
   if (!App.arrow) { const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color: '#ffd04d', emissive: '#ff9f1a', emissiveIntensity: 0.8, roughness: 0.4 });
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), m); shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.1; g.add(shaft);
@@ -567,7 +679,7 @@ function hostMsg(conn, m) {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
     const f = v => (typeof v === 'number' && isFinite(v) ? v : 0);
     let mx = f(m.mx), mz = f(m.mz); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)) };
+    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u };
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
   } else if (m.t === 'ping') {
@@ -632,8 +744,8 @@ function setFace(id, f) { if (f !== null && !(typeof f === 'string' && f.length 
 function clientSendInput(dt) {
   const L = App.locals[0]; if (!L || !L.input || !App.hostConn) return;
   App.sendT -= dt; const i = L.input;
-  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0 };
-  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
+  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0 };
+  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + msg.u + ',' + msg.dx + ',' + msg.dy + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
   if (App.sendT <= 0 || key !== App.lastSent) { App.hostConn.send(msg); App.lastSent = key; App.sendT = 0.1; }
 }
 // ping the host every 2 s; drop players who stay disconnected for 30 s
@@ -726,8 +838,8 @@ function menuScreen() {
   const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
   const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
   panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>
-    ${btn('bStory', contLabel, 'primary', 'data-focus')}
-    ${btn('bPlay', '🗺️ ' + esc(t('map')))}
+    ${btn('bWorld', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}
+    <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
     <div class="row">${btn('bCustom', '🎨 ' + esc(t('customize')))}${btn('bSet', '⚙️ ' + esc(t('settings')))}</div>
     <div class="row">${btn('bHow', '❔ ' + esc(t('how')))}${btn('bAbout', 'ℹ️ ' + esc(t('about')))}</div>
@@ -735,6 +847,7 @@ function menuScreen() {
     <div class="small">${esc(t('free'))} · © 2026 Miava · v${VERSION}</div>`, { left: true, dim: false });
   on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
   on('#bPlay', () => levelsScreen('solo'));
+  on('#bWorld', () => { App.mode = 'solo'; App.roster = [me()]; startWorld(); });
   on('#bOnline', () => onlineScreen());
   on('#bLocal', () => localLobby());
   on('#bCustom', () => customScreen());
@@ -752,8 +865,9 @@ function levelsScreen(mode) {
   const seg = story.slice(1).map(([L, i], k) => { const a = MAP_POS[story[k][0].id], b = MAP_POS[L.id]; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 12; return `<path d="M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}" class="${i < unlocked ? 'on' : ''}"/>`; }).join('');
   const node = (L, i) => { const best = progress.best[L.id], lock = i >= unlocked && !L.free, here = progress.cp && progress.cp.lv === i; const [x, y] = MAP_POS[L.id] || [50, 50];
     return `<button class="node${lock ? ' locked' : ''}${here ? ' here' : ''}" data-i="${i}" style="left:${x}%;top:${y}%;--c:${LV_COLORS[i % LV_COLORS.length]}"><span class="isl">${LV_ICON[L.id] || '🏝️'}</span><b>${L.free ? '★' : LEVELS.slice(0, i + 1).filter(q => q.story).length + '.'} ${esc(t('lv_' + L.id))}</b><small>${best ? esc(t('best', { t: fmtTime(best) })) : L.free ? esc(t('bonus')) : '&nbsp;'}</small>${here ? '<i>📍</i>' : ''}</button>`; };
-  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${seg}</svg>${LEVELS.map(node).join('')}</div>
-    <div class="row">${mode !== 'local' ? btn('bPro', '🎬 ' + esc(t('prologue'))) : ''}${btn('bBack', esc(t('back')))}</div>`, { wide: true });
+  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${seg}</svg>${LEVELS.map((L, i) => L.world ? '' : node(L, i)).join('')}</div>
+    <div class="row">${btn('bWorldM', '🌍 ' + esc(t('openWorld')), 'primary')}${mode !== 'local' ? btn('bPro', '🎬 ' + esc(t('prologue'))) : ''}${btn('bBack', esc(t('back')))}</div>`, { wide: true });
+  on('#bWorldM', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } startWorld(); });
   on('.node', (e, el) => {
     const n = +el.dataset.i;
     if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; startLevel(n); }
@@ -789,9 +903,9 @@ function lobbyScreen() {
     <div class="small" style="margin:0 0 4px">${App.pub ? '🌍 ' + esc(t('pubOn')) : '🔒 ' + esc(t('pubOff'))}</div>
     ${btn('bCopy', '🔗 ' + esc(t('copyLink')))}
     <h3>${esc(t('players'))} · ${App.roster.filter(r => !r.away).length}/${MAXP}</h3>${plist()}
-    ${host ? btn('bStart', '▶ ' + esc(t('chooseLevel')), 'primary', 'data-focus') + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
+    ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
     ${btn('bBack', esc(t('back')))}<div class="small">💬 ${esc(t('chatTip'))}</div>`);
-  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu());
+  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld());
   on('#bStoryOn', () => { const cp = progress.cp; if (cp && LEVELS[cp.lv]) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
 }
 function localLobby(keep) {
@@ -799,8 +913,8 @@ function localLobby(keep) {
   if (!keep || !App.roster.length) App.roster = [me('km')];
   panel(`<h2>🎮 ${esc(t('local'))}</h2><div class="small" style="margin:0 0 6px">${esc(t('localJoin'))}</div>
     <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
-    ${btn('bStart', '▶ ' + esc(t('chooseLevel')), 'primary', 'data-focus')}${btn('bBack', esc(t('back')))}`);
-  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu());
+    ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
+  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld());
 }
 function localJoinPad(i) {
   const dev = 'gp' + i; if (App.roster.some(r => r.dev === dev)) return;
@@ -879,9 +993,10 @@ function howScreen(back) {
     <kbd>W A S D</kbd><span>${esc(t('h_move'))}</span><kbd>🖱️</kbd><span>${esc(t('h_look'))}</span><kbd>Space</kbd><span>${esc(t('h_jump'))}</span>
     <kbd>🖱️ L · Q</kbd><span>${esc(t('h_grabL'))}</span><kbd>🖱️ R · E</kbd><span>${esc(t('h_grabR'))}</span><kbd>🖱️ ⇕</kbd><span>${esc(t('h_zoom'))}</span><kbd>Esc</kbd><span>${esc(t('h_pause'))}</span>
     <kbd>F</kbd><span>${esc(t('h_flop'))}</span><kbd>T</kbd><span>${esc(t('h_shout'))}</span><kbd>1 · 2 · 3</kbd><span>${esc(t('h_emote'))}</span><kbd>H</kbd><span>${esc(t('h_guide'))}</span>
+    <kbd>R</kbd><span>${esc(t('h_use'))}</span><kbd>M</kbd><span>${esc(t('h_map'))}</span>
     <kbd>V</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
-    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span>
+    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span><kbd>🎮 Y</kbd><span>${esc(t('h_use'))}</span><kbd>W · S · A · D</kbd><span>${esc(t('h_drive'))}</span>
   </div><p class="small" style="text-align:left">🧗 ${esc(t('h_climb'))}<br>💡 ${esc(t('h_tip'))}</p>${btn('bBack', esc(t('back')), 'primary')}`);
   on('#bBack', () => back());
 }
@@ -894,14 +1009,15 @@ function aboutScreen() {
 function openPause() {
   if (App.screen !== 'game') return;
   App.screen = 'pause'; App.paused = App.mode === 'solo' || App.mode === 'local'; exitLock();
-  const host = App.mode === 'host', canLevel = App.mode !== 'client';
+  const host = App.mode === 'host', canLevel = App.mode !== 'client', inWorld = LEVELS[App.level] && LEVELS[App.level].world;
   panel(`<h2>⏸ ${esc(t('paused'))}</h2>${host ? `<div class="code" style="font-size:30px">${esc(App.code)}</div>${btn('bCopy', '🔗 ' + esc(t('copyLink')))}` : ''}
     ${btn('bRes', '▶ ' + esc(t('resume')), 'primary', 'data-focus')}${btn('bResp', '🚩 ' + esc(t('respawn')))}
-    ${canLevel ? btn('bRestart', '↻ ' + esc(t('restart'))) + btn('bLevels', esc(t('levels'))) : ''}
+    ${canLevel && !inWorld ? btn('bWorldP', '🌍 ' + esc(t(App.fromWorld != null ? 'backWorld' : 'openWorld')), 'blue') + btn('bRestart', '↻ ' + esc(t('restart'))) : ''}${canLevel ? btn('bLevels', esc(t('levels'))) : ''}
     <div class="row">${btn('bSet', '⚙️ ' + esc(t('settings')))}${btn('bHow', '❔ ' + esc(t('how')))}</div>${btn('bLeave', esc(t('leave')))}`);
   on('#bRes', () => resume());
   on('#bResp', () => { if (App.mode === 'client') App.hostConn && App.hostConn.send({ t: 'resp' }); else for (const L of App.locals) { const p = App.world.players.find(q => q.id === L.id); if (p) App.world.respawnPlayer(p); } resume(); });
-  on('#bRestart', () => startLevel(App.level));
+  on('#bRestart', () => startLevel(App.level, { fromWorld: App.fromWorld }));
+  on('#bWorldP', () => startWorld({ station: App.fromWorld }));
   on('#bLevels', () => levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'));
   on('#bSet', () => settingsScreen(() => { App.screen = 'game'; openPause(); }));
   on('#bHow', () => howScreen(() => { App.screen = 'game'; openPause(); }));
@@ -912,7 +1028,8 @@ function resume() { App.screen = 'game'; App.paused = false; hideUI(); if (App.l
 function finaleScreen() {
   App.screen = 'finale'; exitLock();
   panel(`<h1 class="logo" style="font-size:56px">🎉</h1><h2 style="text-align:center">${esc(t('finale'))}</h2><p class="tag">${esc(t('thanks'))} — ${esc(t('credits'))}</p>
-    ${App.mode !== 'client' ? btn('bLevels', '🗺️ ' + esc(t('map')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
+    ${App.mode !== 'client' ? btn('bWorldF', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bLevels', '🗺️ ' + esc(t('map'))) : ''}${btn('bMenu', esc(t('menu')))}`);
+  on('#bWorldF', () => startWorld({ station: App.fromWorld }));
   on('#bLevels', () => levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'));
   on('#bMenu', () => { if (App.mode === 'host') broadcast({ t: 'menu' }); goMenu(); });
 }
@@ -1025,6 +1142,23 @@ function shot(name) {
       strikeFx({ x: 0.6, y: 0, z: 25 }); ringWarn({ x: -3.6, y: 0, z: 17.6 }, 3); gfx.lightning = 0.7;
       w.views.get(ps[1].id).say('AAAAA!', 5); w.views.get(ps[2].id).say(t('shout4'), 5);
       App.camOverride = { p: [4.8, 2.4, 14.6], t: [-0.6, 2.4, 23], fov: 58, span: 26 };
+    } else if (name === 'world' || name === 'drive') {
+      const { w, ps } = shotSetup(WORLD_N, BOTS); $('#ow').hidden = true;
+      if (name === 'world') {
+        ps.forEach((p, i) => p.teleport(-15 + i * 1.6, 4.4, 34 + (i % 2)));
+        hold(ps, 40, w); ps.forEach(p => face(p, -60, 120)); ps[1].cheer = 5;
+        App.camOverride = { p: [70, 46, 235], t: [-20, 6, 10], fov: 56, span: 60 };
+      } else {
+        const car = w.vehicles[0], car2 = w.vehicles[5], boat = w.vehicles.find(v => v.kind === 'boat');
+        const put = (v, x, z, yaw) => { const y = terrain().at(x, z) + 1.0; v.body.setTranslation({ x, y, z }, true); v.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true); v.body.setLinvel({ x: 0, y: 0, z: 0 }, true); };
+        put(car, 96, 27.2, Math.PI / 2 - 0.12); put(car2, 82, 25.3, Math.PI / 2 - 0.1);
+        w.enterSeat(ps[0], car); w.enterSeat(ps[1], car); w.enterSeat(ps[2], car2);
+        ps[3].teleport(108, terrain().at(108, 34) + 1, 34); hold(ps, 30, w);
+        ps[0].input.dy = 1; ps[2].input.dy = 1; hold(ps, 50, w); ps[0].input.dy = 0; ps[2].input.dy = 0;
+        face(ps[3], 96, 27); ps[3].input.emote = 1; hold(ps, 3, w); ps[3].input.emote = 0; hold(ps, 8, w);
+        const v1 = w.views.get(ps[1].id); if (v1) v1.say(t('vroom1'), 5);
+        const c = car.body.translation(); App.camOverride = { p: [c.x + 9, c.y + 2.6, c.z + 7.5], t: [c.x - 1, c.y + 0.6, c.z - 0.5], fov: 55, span: 26 };
+      }
     } else if (name === 'style') {
       App.shot = true; App.freeze = true; App.mode = 'menu'; hideUI();
       const w = App.world, ps = w.players, looks = [{ c: '#ff8a5b', hat: 'crown', eyes: 'happy', fit: 'cape' }, { c: '#4f9dff', hat: 'headphones', eyes: 'big', acc: 'shades', fit: 'suit' }, { c: '#ffd04d', hat: 'viking', eyes: 'angry', acc: 'beard', fit: 'overalls' }, { c: '#b57bff', hat: 'bunny', eyes: 'round', acc: 'glasses', fit: 'scarf', shoe: '#ff5f57' }];
@@ -1053,7 +1187,7 @@ window.__pk = {
   freeze: on => { App.freeze = on; },
   renderNow: (dt = 1 / 60) => { const w = App.world; if (App.mode === 'client') w.renderClient(performance.now() / 1000, dt); else w.render(1, dt); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), performance.now() / 1000); },
   events: [],
-  hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot
+  hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot, startWorld, enterStation, mySeat, WORLD_N, progress, saveWorldPos, terrain
 };
 
 boot();
