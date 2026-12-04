@@ -2,10 +2,12 @@
 // Every story level floats in the sky above its balloon station - you can see them all, and step into the ring to fly up and play.
 import { THREE, waterMesh, terrainMesh, roadMesh, palmMesh, starMesh, buoyMesh, ringMesh, dolphinMesh, gullMesh, balloonMesh, CharacterView, rbox, boxUV, mulberry, waveAt, grassField, HATS, EYES, ACCS, FITS } from './gfx.js';
 import { World } from './world.js';
+import { Survival } from './survival.js';
 import { LEVELS } from './levels.js';
 import { MAP, STATIONS, SPAWN, FERRY, FERRY_STOPS, RACES, STARS, BRIDGE, TOWN, MOUNTAIN, buildTerrain, smoothPath } from './islandmap.js';
 
-export const OPEN_WORLD = { id: 'world', theme: 'island', music: 7, build: buildWorld, world: true, free: true };
+export const OPEN_WORLD = { id: 'world', theme: 'island', music: 7, build: B => buildWorld(B, false), world: true, free: true };
+export const SURVIVAL_WORLD = { id: 'survival', theme: 'island', music: 5, build: B => buildWorld(B, true), world: true, free: true, survival: true };
 export { STATIONS, STARS, RACES, MAP };
 const V3 = THREE.Vector3, PI = Math.PI;
 let TERRAIN = null;
@@ -20,7 +22,7 @@ function heightTex(T) {
   return { tex: t, x0: T.x0, z0: T.z0, size: T.size, hmin: lo, hmax: hi };
 }
 
-function buildWorld(B) {
+function buildWorld(B, surv) {
   const T = terrain(), gy = (x, z) => T.at(x, z), r = mulberry(2026);
   B.killY = -40; B.water = 0; B.open = true; B.T = T; B.stars = []; B.races = []; B.stations = []; B.npcs = [];
   B.heightfield(T);
@@ -36,15 +38,15 @@ function buildWorld(B) {
   beachIsland(B, T, r);
   islets(B, T, r);
   mountainTop(B, T);
-  STATIONS.forEach((S, i) => station(B, T, S, i));
+  if (!surv) STATIONS.forEach((S, i) => station(B, T, S, i));
   ferry(B, T);
   vehicles(B, T);
-  STARS.forEach((s, i) => star(B, T, s, i));
-  RACES.forEach((R, i) => race(B, T, R, i));
+  if (!surv) { STARS.forEach((s, i) => star(B, T, s, i)); RACES.forEach((R, i) => race(B, T, R, i)); }
   football(B, T);
   scatter(B, T, r, nearRoad);
   wildlife(B, T, r);
-  npcs(B, T, r);
+  if (!surv) npcs(B, T, r);
+  if (surv) B.surv = new Survival(B, T);
 }
 
 /* ---------------- town, roads, landmarks ---------------- */
@@ -142,7 +144,7 @@ function beachIsland(B, T, r) {
   // beach hut
   B.house(318, T.at(318, 4) - 0.1, 4, 6, 5, 3, -0.3, { wall: '#ffe2a6' });
 }
-function palm(B, x, y, z, s, seed) { const p = palmMesh(B.M, s, seed); B.add(p, x, y, z); B.staticCol(B.cylDesc(1.6 * s, 0.22 * s), x, y + 1.6 * s, z); }
+function palm(B, x, y, z, s, seed) { (B.trees || (B.trees = [])).push({ x, y, z, wood: 6 }); const p = palmMesh(B.M, s, seed); B.add(p, x, y, z); B.staticCol(B.cylDesc(1.6 * s, 0.22 * s), x, y + 1.6 * s, z); }
 function umbrella(B, x, y, z, col) {
   const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6), B.M.get('white')); pole.position.y = 1.2; g.add(pole);
   const top = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.6, 10, 1, true), new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, side: THREE.DoubleSide })); top.position.y = 2.4; g.add(top);

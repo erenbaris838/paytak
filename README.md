@@ -3,6 +3,8 @@
 A 3D physics co-op game: clumsy little friends grab, climb, carry and solve puzzles across floating islands in the sky.
 Play the story alone, with up to 4 friends online (quick match, open rooms or a room code), or on the same screen with gamepads.
 
+**4.0:** Survival mode: gather wood and stone in the open world, build wooden and stone walls and torches, and live through five ever harder nights of zombies with friends. Real day and night cycle with stars and torch light, the mouse now turns the camera even without pointer lock (and Z/C turn it with keys), and the settings show all controls.
+
 **3.3:** Rope Canyon: swing from golden hooks, and with friends you are tied together in pairs by a rope. Sky stairs and bridges connect the open world to every floating level, high fives with friends, victory dances, and a big "add your face" button in the menu.
 
 **3.2:** easier and more fun to play: higher jumps, more air control and a ledge assist that pops you up onto platforms, a golden light beam that always shows the way to the next flag, gold coins to collect in every level, and cinematic sun rays.

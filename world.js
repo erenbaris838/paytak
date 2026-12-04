@@ -381,9 +381,9 @@ export class World {
     this.staticCol(R.ColliderDesc.cylinder(h / 2, r), x, y, z);
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * (o.taper || 1), h, o.seg || 20), this.M.get(o.mat || 'stoneplain')); this.shadow(m); return this.add(m, x, y, z);
   }
-  tree(x, y, z, s = 1, kind) { const t = kind === 'pine' ? pineMesh(this.M, s) : treeMesh(this.M, s, Math.floor(x * 7 + z * 13)); this.add(t, x, y, z); t.rotation.y = x * z; this.staticCol(R.ColliderDesc.cylinder(0.8 * s, 0.22 * s).setCollisionGroups(G_WORLD), x, y + 0.8 * s, z); return t; }
+  tree(x, y, z, s = 1, kind) { (this.trees || (this.trees = [])).push({ x, y, z, wood: 6 }); const t = kind === 'pine' ? pineMesh(this.M, s) : treeMesh(this.M, s, Math.floor(x * 7 + z * 13)); this.add(t, x, y, z); t.rotation.y = x * z; this.staticCol(R.ColliderDesc.cylinder(0.8 * s, 0.22 * s).setCollisionGroups(G_WORLD), x, y + 0.8 * s, z); return t; }
   bush(x, y, z, s = 1) { return this.add(bushMesh(this.M, s, Math.floor(x * 3 + z)), x, y, z); }
-  rock(x, y, z, s = 1) { const m = rockMesh(this.M, s); this.add(m, x, y + s * 0.2, z); this.staticCol(R.ColliderDesc.ball(s * 0.42), x, y + s * 0.2, z); return m; }
+  rock(x, y, z, s = 1) { (this.rocks || (this.rocks = [])).push({ x, y, z, stone: 5 }); const m = rockMesh(this.M, s); this.add(m, x, y + s * 0.2, z); this.staticCol(R.ColliderDesc.ball(s * 0.42), x, y + s * 0.2, z); return m; }
   fence(x1, z1, x2, z2, y, o = {}) {
     const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz), n = Math.max(1, Math.round(L / 1.6));
     const g = new THREE.Group(), mat = this.M.get(o.mat || 'white');
@@ -1074,8 +1074,8 @@ export class World {
   ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
-  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); }
-  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; }
+  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); }
+  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
@@ -1124,7 +1124,7 @@ export class World {
     for (const v of this.vehicles) { const t = v.body.translation(), d = Math.hypot(t.x - p.cur.p.x, t.z - p.cur.p.z); if (d < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(t.y - p.cur.p.y) < 2.6 && d < bd && v.freeSeat() >= 0) { best = v; bd = d; } }
     return best;
   }
-  useAction(p) { if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
+  useAction(p) { if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; if (this.surv && this.surv.nearRes(p)) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
   enterSeat(p, v) {
     const i = v.freeSeat(); if (i < 0) return;
     p.releaseAll(); for (const o of this.players) for (let k = 0; k < 2; k++) if (o.grab[k] && p.parts.has(o.grab[k].body.handle)) o.release(k);
@@ -1369,6 +1369,7 @@ export class World {
     if (this.magnetic) this.magnetStep(dt);
     if (this.hooks) this.hookStep(dt);
     if (this.tetherLen) this.tetherStep();
+    if (this.surv) this.surv.step(dt);
     this.highFives();
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
     this.pw.step();
@@ -1427,6 +1428,7 @@ export class World {
     for (const f of this.anim) f(this.time, dt);
     this.updateGuide(dt || 0.016);
     if (this.hooks || this.tetherLen) this.ropeVisuals();
+    if (this.surv) this.surv.visual(dt || 0.016, !!this.isClient);
     for (const f of this.ropesVis) f();
     for (const c of this.checkpoints) if (c && c.flagMat) { const on = c.idx <= this.cp; c.flagMat.color.set(on ? '#ff6b57' : '#b9c2cf'); }
   }
@@ -1462,6 +1464,7 @@ export class World {
     for (const id of [...this.ghosts.keys()]) if (!seen.has(id)) this.ghosts.delete(id);
   }
   renderClient(now, dt, delay = 0.11) {
+    this.isClient = true;
     const rt = now - delay;
     const pick = (buf) => { if (!buf.length) return null; if (buf.length === 1 || rt <= buf[0].t) return [buf[0], buf[0], 0]; for (let i = buf.length - 1; i > 0; i--) { if (buf[i - 1].t <= rt) { const a = buf[i - 1], b = buf[i]; if (rt >= b.t) return [b, b, 0]; return [a, b, (rt - a.t) / Math.max(1e-4, b.t - a.t)]; } } return [buf[buf.length - 1], buf[buf.length - 1], 0]; };
     for (const o of this.sync) { if (!o.mesh) continue; const r = pick(o.buf); if (!r) continue; const [a, b, k] = r; o.mesh.position.lerpVectors(a.p, b.p, k); o.mesh.quaternion.slerpQuaternions(a.q, b.q, k); o.cur.p.copy(o.mesh.position); o.cur.q.copy(o.mesh.quaternion); }

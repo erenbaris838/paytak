@@ -3,17 +3,19 @@ import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge } from './input.js';
 import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet } from './audio.js';
-import { OPEN_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs } from './openworld.js';
+import { OPEN_WORLD, SURVIVAL_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs } from './openworld.js';
 import { NET, genCode, PROTO } from './net.js';
 import { openFaceEditor } from './custom.js';
 import { Cine, STORY, PROLOGUE, introShots, outroShots, prologueShots, finaleShots, rollCredits } from './story.js';
 
 LEVELS.push(OPEN_WORLD);
 const WORLD_N = LEVELS.length - 1;
+LEVELS.push(SURVIVAL_WORLD);
+const SURV_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '3.3.0';
+const VERSION = '4.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -135,7 +137,7 @@ function startLevel(n, o = {}) {
   const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
-  if (def.world) { w.setStars(progress.stars || []); placeInWorld(w, o.at); }
+  if (def.world) { w.setStars(progress.stars || []); if (!def.survival) placeInWorld(w, o.at); else setTimeout(() => { if (App.world === w && !App.shot) toast(t('svIntro'), 7000); }, 1200); }
   else { w.guide = !App.shot; w.placeCoins(); }
   setupLocals();
   if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
@@ -264,24 +266,39 @@ function enterStation(si) {
   saveWorldPos(); App.entering = true; engineSet(null); App.engOn = false;
   cine.fade('#ffffff', 1, 0.55).then(() => { App.entering = false; if (App.world === w) startLevel(st.lv, { fromWorld: si }); });
 }
-function worldGoal(w) { const want = Math.max(0, Math.min(progress.unlocked - 1, LEVELS.length - 2)); const st = w.stations.find(s => s.lv === want) || w.stations[0]; return st ? { x: st.x, y: st.y, z: st.z } : null; }
+function worldGoal(w) { const want = Math.max(0, Math.min(progress.unlocked - 1, WORLD_N - 1)); const st = w.stations.find(s => s.lv === want) || w.stations[0]; return st ? { x: st.x, y: st.y, z: st.z } : null; }
 function saveWorldPos() {
-  const w = App.world; if (!w || !w.open || App.mode === 'client' || App.shot) return;
+  const w = App.world; if (!w || !w.open || w.surv || App.mode === 'client' || App.shot) return;
   const L = App.locals[0], p = L && w.players.find(q => q.id === L.id); if (!p) return;
   progress.wpos = [Math.round(p.cur.p.x * 10) / 10, Math.round(p.cur.p.y * 10) / 10, Math.round(p.cur.p.z * 10) / 10]; progress.wyaw = Math.round(L.yaw * 100) / 100; saveProgress();
 }
 function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.p; if (Math.hypot(c.x - p.x, c.z - p.z) < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(c.y - p.y) < 2.6 && v.seats.some(q => !q)) return v; } return null; }
 function vehSpeed(v, dt) { if (App.mode !== 'client') return v.speed(); const m = v.mesh; if (!v._lp) v._lp = m.position.clone(); const d = m.position.distanceTo(v._lp) / Math.max(dt, 1e-3); v._lp.copy(m.position); v._sp = (v._sp || 0) + (d - (v._sp || 0)) * 0.15; return v._sp; }
 let hudT = 0, wposT = 0, miniBase = null;
+function survHud(w) {
+  let el = $('#svHud'); if (!el) { el = document.createElement('div'); el.id = 'svHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(14,18,30,.62);backdrop-filter:blur(6px);border-radius:16px;padding:8px 12px;font:800 15px system-ui,sans-serif;color:#fff;line-height:1.55;pointer-events:none;min-width:190px;box-shadow:0 6px 18px rgba(0,0,0,.25)'; document.body.appendChild(el); }
+  const S = w && w.surv, on = !!(S && (App.screen === 'game' || App.screen === 'pause') && !App.shot); if (el.hidden !== !on) el.hidden = !on; if (!on) return;
+  const L = App.locals[0], id = L ? L.id : 1, hp = S.hp.get(id) ?? 6, rs = S.res.get(id) || [0, 0];
+  const day = !S.isNight, left = day ? Math.max(0, Math.ceil(150 - S.clock)) : Math.max(0, Math.ceil(260 - S.clock));
+  const html = `<div>${'❤️'.repeat(hp)}${'🖤'.repeat(Math.max(0, 6 - hp))}</div><div>🪵 ${rs[0]} &nbsp; 🪨 ${rs[1]} &nbsp; 💖 ${S.lives}</div><div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</div><div class="svk" style="font-size:12px;opacity:.8;font-weight:700">${esc(t('svKeys'))}</div>`;
+  if (el._h !== html) { el._h = html; el.innerHTML = html; }
+  const sc = $('#starc'); if (sc) sc.style.visibility = 'hidden';
+}
+function survEnd(win, n) {
+  if (App.screen !== 'game' && App.screen !== 'pause') return; App.screen = 'done';
+  exitLock(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
+  on('#bAgain', () => startLevel(SURV_N)); on('#bMenu', () => goMenu());
+}
 function coinHud(w) {
   let el = $('#coinHud'); if (!el) { el = document.createElement('div'); el.id = 'coinHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(255,255,255,.9);border-radius:14px;padding:6px 12px;font:900 16px system-ui,sans-serif;color:#26324a;box-shadow:0 4px 14px rgba(0,0,0,.15);pointer-events:none'; document.body.appendChild(el); }
   const on = !!(w && w.coins && w.coins.length && !w.open && App.screen === 'game' && !App.shot); if (el.hidden !== !on) el.hidden = !on;
   if (on) { const txt = '🪙 ' + w.coinGot + ' / ' + w.coins.length; if (el.textContent !== txt) el.textContent = txt; }
 }
 function updateWorldHud(dt) {
-  coinHud(App.world);
+  coinHud(App.world); survHud(App.world);
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
+  const svT = !!(w && w.surv && App.screen === 'game' && touch.on && !App.shot); for (const id of ['#tWood', '#tStone', '#tTorch']) { const b = $(id); if (b && b.hidden === svT) b.hidden = !svT; }
   if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && (w.magnetic || w.hooks) && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? (w.hooks ? '🪝' : '🧲') : '🚗'; } $('#touch').classList.remove('drive'); return; }
   const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
   const me = v.root.position, seat = mySeat(L);
@@ -290,12 +307,13 @@ function updateWorldHud(dt) {
   const k = devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🚗' : 'R';
   let pr = '';
   if (seat) pr = t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k });
+  else if (w.surv && w.surv.nearRes({ cur: { p: me } })) pr = t('svGather', { k: k === '🚗' ? '🪓' : k });
   else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
   const pe = $('#prompt'); if (pe.textContent !== pr) pe.textContent = pr; pe.hidden = !pr || App.screen !== 'game';
   const sd = $('#speedo');
   if (seat && seat.i === 0) { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; if (sd._k !== kmh) { sd._k = kmh; sd.innerHTML = kmh + '<small>km/h</small>'; } engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0 }); App.engOn = true; }
   else { sd.hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } }
-  const tu = $('#tUse'), showU = touch.on && (!!seat || !!nearVehicleAt(w, me)); if (tu.hidden === showU) tu.hidden = !showU; $('#touch').classList.toggle('drive', !!seat); document.body.classList.toggle('touchon', touch.on);
+  const tu = $('#tUse'), svU = !!(w.surv && !seat), showU = touch.on && (!!seat || svU || !!nearVehicleAt(w, me)); if (tu.hidden === showU) tu.hidden = !showU; const tIco = svU && !nearVehicleAt(w, me) ? '🪓' : '🚗'; if (tu.textContent !== tIco) tu.textContent = tIco; $('#touch').classList.toggle('drive', !!seat); document.body.classList.toggle('touchon', touch.on);
   const rb = $('#racebox');
   if (App.race) { const R = RACES[App.race.r], tt = (performance.now() - App.race.t0) / 1000; rb.hidden = false; rb.innerHTML = `${fmtRace(tt)}<small>${esc(t(R.id))} · ${Math.min(App.race.next, App.race.n)}/${App.race.n}</small>`; if (tt > 400 || !seat) App.race = null; } else rb.hidden = true;
   const tm = performance.now() / 1000;
@@ -375,6 +393,21 @@ function playEvent(e) {
     case 'zap': strikeFx(v3); shakeAll(0.35); break;
     case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
     case 'rumble': shakeAll(0.7); break;
+    case 'night': bigText('🌙 ' + t('svNightN', { n: e.k, m: 5 })); toast(t('svNightTip'), 3500); break;
+    case 'dawn': bigText('☀️ ' + t('svDawn')); break;
+    case 'chop': fx.bits(v3, 8, ['#a9773f', '#7a5230', '#c99a5e']); break;
+    case 'mine': fx.bits(v3, 8, ['#9a958c', '#cfc8bd', '#6e6a64']); break;
+    case 'blk': if (App.mode === 'client' && w.surv) w.surv.addBlock(e.k[0], e.k[1], e.x, e.y, e.z, e.k[2], e.k[3], e.k[4]); fx.dust(v3.clone().setY(e.y - 0.5), 8, dustCol(), 1.4, 0.12); break;
+    case 'blkx': if (App.mode === 'client' && w.surv) w.surv.removeBlock(e.k); fx.bits(v3, 18, ['#a9773f', '#7a5230', '#9a958c']); fx.dust(v3, 14, dustCol(), 2.2, 0.2); break;
+    case 'blkhit': fx.bits(v3, 4, ['#a9773f', '#9a958c']); break;
+    case 'zhit': if (isLocalSlot(e.s)) { shake(e.s, 0.8); gfx.flash = 0.5; } fx.puff(v3, 8, '#ff6b6b', 1.4, 0.12); break;
+    case 'zpunch': fx.puff(v3, 6, '#ffffff', 1.2, 0.1); fx.stars(v3, 3); break;
+    case 'zdie': case 'zsplat': fx.puff(v3, 22, '#7d8a6a', 2.6, 0.25); fx.bits(v3, 12, ['#6e7a5a', '#4d5a3f']); break;
+    case 'zburn': fx.puff(v3, 26, '#3a3a3a', 2.8, 0.3); fx.sparkle(v3, 10, '#ff9a3c'); break;
+    case 'down': if (isLocalSlot(e.s)) toast(t('svDown', { n: e.k }), 3000); break;
+    case 'nores': if (isLocalSlot(e.s)) toast(t('svNoRes'), 1600); break;
+    case 'svwin': survEnd(true, e.k); fx.confetti(v3.clone().setY(e.y + 3), 120); break;
+    case 'svover': survEnd(false, Math.max(0, (e.k | 0) - 1)); break;
     case 'hook': fx.sparkle(v3, 12, '#ffe27a'); if (isLocalSlot(e.s) && !App.hookTip) { App.hookTip = 1; } break;
     case 'unhook': fx.puff(v3, 6, '#ffffff', 1.2, 0.1); break;
     case 'tether': if (App.mode !== 'menu') toast(t('tetherOn'), 2600); break;
@@ -498,7 +531,7 @@ function autoQuality(fps) {
 function readMerged(dev, dt) {
   if (dev !== 'any') return readDevice(dev, dt, settings);
   const a = readDevice('km', dt, settings);
-  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; break; }
+  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; a.build = a.build || b.build; a.stone = a.stone || b.stone; a.torch = a.torch || b.torch; break; }
   return a;
 }
 function gatherInput(dt) {
@@ -512,7 +545,7 @@ function gatherInput(dt) {
     if (active && (keyEdge('KeyV') || (L.dev !== 'km' && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
     if (!active) L.selfie = false;
     const v = L.selfie && w.views.get(L.id);
-    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use };
+    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk: (o.build ? 1 : 0) | (o.stone ? 2 : 0) | (o.torch ? 4 : 0) };
   }
   App.selfieToggle = false;
 }
@@ -698,7 +731,7 @@ function hostMsg(conn, m) {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
     const f = v => (typeof v === 'number' && isFinite(v) ? v : 0);
     let mx = f(m.mx), mz = f(m.mz); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u };
+    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 7 };
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
   } else if (m.t === 'ping') {
@@ -763,8 +796,8 @@ function setFace(id, f) { if (f !== null && !(typeof f === 'string' && f.length 
 function clientSendInput(dt) {
   const L = App.locals[0]; if (!L || !L.input || !App.hostConn) return;
   App.sendT -= dt; const i = L.input;
-  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0 };
-  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + msg.u + ',' + msg.dx + ',' + msg.dy + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
+  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0, bk: i.bk | 0 };
+  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + msg.u + msg.bk + ',' + msg.dx + ',' + msg.dy + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
   if (App.sendT <= 0 || key !== App.lastSent) { App.hostConn.send(msg); App.lastSent = key; App.sendT = 0.1; }
 }
 // ping the host every 2 s; drop players who stay disconnected for 30 s
@@ -857,7 +890,7 @@ function menuScreen() {
   const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
   const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
   panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>
-    ${btn('bWorld', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}
+    <div class="row">${btn('bWorld', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
     <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
     ${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}
@@ -868,6 +901,7 @@ function menuScreen() {
   on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
   on('#bPlay', () => levelsScreen('solo'));
   on('#bWorld', () => { App.mode = 'solo'; App.roster = [me()]; startWorld(); });
+  on('#bSurv', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(SURV_N); });
   on('#bOnline', () => onlineScreen());
   on('#bLocal', () => localLobby());
   on('#bCustom', () => customScreen());
@@ -924,9 +958,9 @@ function lobbyScreen() {
     <div class="small" style="margin:0 0 4px">${App.pub ? '🌍 ' + esc(t('pubOn')) : '🔒 ' + esc(t('pubOff'))}</div>
     ${btn('bCopy', '🔗 ' + esc(t('copyLink')))}
     <h3>${esc(t('players'))} · ${App.roster.filter(r => !r.away).length}/${MAXP}</h3>${plist()}
-    ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
+    ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bSurvOn', '🧟 ' + esc(t('survival')), 'blue') + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
     ${btn('bBack', esc(t('back')))}<div class="small">💬 ${esc(t('chatTip'))}</div>`);
-  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld());
+  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => startLevel(SURV_N));
   on('#bStoryOn', () => { const cp = progress.cp; if (cp && LEVELS[cp.lv]) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
 }
 function localLobby(keep) {
@@ -934,8 +968,8 @@ function localLobby(keep) {
   if (!keep || !App.roster.length) App.roster = [me('km')];
   panel(`<h2>🎮 ${esc(t('local'))}</h2><div class="small" style="margin:0 0 6px">${esc(t('localJoin'))}</div>
     <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
-    ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
-  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld());
+    ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurvL', '🧟 ' + esc(t('survival')), 'blue')}${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
+  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => startLevel(SURV_N));
 }
 function localJoinPad(i) {
   const dev = 'gp' + i; if (App.roster.some(r => r.dev === dev)) return;
@@ -995,6 +1029,7 @@ function settingsScreen(back) {
     <div class="field">${esc(t('music'))}<input type="range" id="sMus" min="0" max="1" step="0.05" value="${settings.music}"></div>
     <div class="field">${esc(t('fps'))}${tg('sFps', settings.fps)}</div>
     <div class="field">${esc(t('fullscreen'))}${tg('sFull', !!document.fullscreenElement)}</div>
+    <h3 style="margin:14px 0 6px">🎮 ${esc(t('controls'))}</h3>${controlsHtml()}
     ${btn('bBack', esc(t('back')), 'primary')}`);
   $('#sLang').addEventListener('change', e => { lang = e.target.value; store.set('lang', lang); document.documentElement.lang = lang; if (App.world) App.world.refreshSigns(); settingsScreen(back); });
   $('#sQ').addEventListener('change', e => { settings.quality = e.target.value; if (settings.quality === 'auto') settings.autoQ = 'high'; saveSettings(); applyQuality(); });
@@ -1008,9 +1043,8 @@ function settingsScreen(back) {
   on('#sFull', (e, el) => { if (window.pkDesktop) { window.pkDesktop.toggleFullscreen(); el.classList.toggle('on'); return; } if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); setTimeout(() => el.classList.toggle('on', !!document.fullscreenElement), 300); });
   on('#bBack', () => back());
 }
-function howScreen(back) {
-  App.screen = App.screen === 'pause' ? 'pause' : 'how';
-  panel(`<h2>❔ ${esc(t('how'))}</h2><div class="keys">
+function controlsHtml() {
+  return `<div class="keys">
     <kbd>W A S D</kbd><span>${esc(t('h_move'))}</span><kbd>🖱️</kbd><span>${esc(t('h_look'))}</span><kbd>Space</kbd><span>${esc(t('h_jump'))}</span>
     <kbd>🖱️ L · Q</kbd><span>${esc(t('h_grabL'))}</span><kbd>🖱️ R · E</kbd><span>${esc(t('h_grabR'))}</span><kbd>🖱️ ⇕</kbd><span>${esc(t('h_zoom'))}</span><kbd>Esc</kbd><span>${esc(t('h_pause'))}</span>
     <kbd>F</kbd><span>${esc(t('h_flop'))}</span><kbd>T</kbd><span>${esc(t('h_shout'))}</span><kbd>1 · 2 · 3</kbd><span>${esc(t('h_emote'))}</span><kbd>H</kbd><span>${esc(t('h_guide'))}</span>
@@ -1018,7 +1052,12 @@ function howScreen(back) {
     <kbd>V</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
     <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span><kbd>🎮 Y</kbd><span>${esc(t('h_use'))}</span><kbd>W · S · A · D</kbd><span>${esc(t('h_drive'))}</span>
-  </div><p class="small" style="text-align:left">🧗 ${esc(t('h_climb'))}<br>💡 ${esc(t('h_tip'))}</p>${btn('bBack', esc(t('back')), 'primary')}`);
+    <kbd>Z · C · J · L</kbd><span>${esc(t('h_turn'))}</span><kbd>B · X · G</kbd><span>${esc(t('h_build'))}</span><kbd>🎮 L3 · Select · ▲</kbd><span>${esc(t('h_build'))}</span>
+  </div>`;
+}
+function howScreen(back) {
+  App.screen = App.screen === 'pause' ? 'pause' : 'how';
+  panel(`<h2>❔ ${esc(t('how'))}</h2>${controlsHtml()}<p class="small" style="text-align:left">🧗 ${esc(t('h_climb'))}<br>💡 ${esc(t('h_tip'))}</p>${btn('bBack', esc(t('back')), 'primary')}`);
   on('#bBack', () => back());
 }
 function aboutScreen() {
@@ -1181,6 +1220,22 @@ function shot(name) {
       ps[0].input.use = true; hold(ps, 3, w); ps[0].input.mz = 1; hold(ps, 24, w); ps[0].input.mz = 0; face(ps[2], 0, 40); face(ps[3], 0, 40); ps[2].cheer = 4; hold(ps, 4, w);
       w.views.get(ps[0].id).say('Wiii!', 5); w.views.get(ps[3].id).say('🪢', 5);
       App.camOverride = { p: [6.5, 4.2, 26], t: [-0.5, 3.4, 37], fov: 56, span: 26 };
+    } else if (name === 'survival') {
+      const { w, ps } = shotSetup(SURV_N, BOTS); $('#ow').hidden = true;
+      const S = w.surv, T = terrain(), G = 1.25, cx = -96, cz = -18, ix0 = Math.round(cx / G), iz0 = Math.round(cz / G); S.instant = true; S.clock = 146; S.night = 1;
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+        if (Math.abs(a) < 2 && Math.abs(b) < 2) continue; if (b === 2 && a === 1) continue;
+        const x = (ix0 + a) * G, z = (iz0 + b) * G, base = S.groundAt(x, z, T.at(x, z) + 2) - 0.12, hgt = Math.abs(a) === 2 && Math.abs(b) === 2 ? 2 : 1;
+        for (let k = 0; k < hgt; k++) S.addBlock(S.bid, (Math.abs(a) === 2 && Math.abs(b) === 2) || k === 1 ? 2 : 1, x, base + k * G + G / 2, z, ix0 + a, iz0 + b, base);
+      }
+      for (const [dx, dz] of [[-1.3, -1.2], [1.4, 1.3], [-3.6, 3.4]]) { const x = ix0 * G + dx, z = iz0 * G + dz; S.addBlock(S.bid, 3, x, S.groundAt(x, z, T.at(x, z) + 6), z); }
+      const C = [ix0 * G, iz0 * G], put = (p, dx, dz) => p.teleport(C[0] + dx, T.at(C[0] + dx, C[1] + dz) + 1.0, C[1] + dz);
+      put(ps[0], 0.6, 1.0); put(ps[1], -0.9, 0.3); put(ps[2], 0.9, -0.5); put(ps[3], -0.3, -1.1);
+      const zp = [[-2.6, 4.6, 0], [1.3, 3.4, 0], [3.8, 6.8, 1], [-5.8, 2.6, 0], [6.0, 1.4, 0], [0.2, 9.0, 0], [-3.4, 8.6, 1], [-5.2, -4.8, 0], [5.4, -5.6, 0]];
+      for (const [dx, dz, run] of zp) { const x = C[0] + dx, z = C[1] + dz; S.addZombie(x, T.at(x, z) + 0.12, z, Math.atan2(-dx, -dz), !!run); }
+      hold(ps, 30, w); ps.forEach(p => face(p, C[0] + 0.5, C[1] + 6)); ps[0].input.gl = true; ps[0].input.gr = true; ps[2].cheer = 3; hold(ps, 12, w);
+      w.views.get(ps[0].id).say('🔥🧟', 5); w.views.get(ps[3].id).say(t('svNightTip').split('!')[0] + '!', 5);
+      App.camOverride = { p: [C[0] + 4.8, T.at(C[0], C[1]) + 5.4, C[1] - 10.5], t: [C[0] - 0.4, T.at(C[0], C[1]) + 1.1, C[1] + 2.2], fov: 54, span: 26 };
     } else if (name === 'world' || name === 'drive') {
       const { w, ps } = shotSetup(WORLD_N, BOTS); $('#ow').hidden = true;
       if (name === 'world') {
@@ -1220,6 +1275,7 @@ window.__pk = {
   addBot: (color, hat) => { const w = App.world, id = 50 + w.players.length, slot = w.players.length; App.roster.push({ id, name: 'Bot', color, hat, slot, kind: 'bot' }); const p = w.addPlayer(slot, { id, name: 'Bot', color, hat }); return p; },
   input: (id, inp) => { const p = App.world.players.find(q => q.id === id); Object.assign(p.input, inp); const L = App.locals.find(l => l.id === id); if (L) { L.input = Object.assign({}, p.input); if (inp.yaw != null) L.yaw = inp.yaw; if (inp.pitch != null) L.pitch = inp.pitch; } },
   step: (n = 1) => { for (let i = 0; i < n; i++) { applyInputs(); App.world.step(); } },
+  netStep: (n = 1) => { for (let i = 0; i < n; i++) { applyInputs(); App.world.step(); App.stepN++; if (App.stepN % 2 === 0) sendSnapshot(); } },
   player: (id = 1) => App.world.players.find(q => q.id === id),
   cam: (yaw, pitch, dist) => { const L = App.locals[0]; if (L) { if (yaw != null) L.yaw = yaw; if (pitch != null) L.pitch = pitch; if (dist != null) { L.dist = dist; L.cd = dist; } } },
   setQuality: q => { settings.quality = q; applyQuality(); },

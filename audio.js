@@ -114,6 +114,18 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'zap': { const d = out(pos, 1); noise(t, 0.18, 1.0, d, 'highpass', 1500); noise(t + 0.02, 1.6, 0.8, d, 'lowpass', 900, 60); osc('sawtooth', 70, 30, t, 1.0, 0.25, d); break; }
     case 'thunder': { const d = out(null, 0.7); noise(t, 2.4, 0.5, d, 'lowpass', 260, 50, 0.7); break; }
     case 'crumble': { const d = out(pos, 0.8); noise(t, 0.5, 0.6, d, 'lowpass', 1200, 200); for (let i = 0; i < 4; i++) noise(t + 0.05 + i * 0.07, 0.05, 0.3, d, 'bandpass', 1800 + Math.random() * 900, 0, 3); break; }
+    case 'chop': { const d = out(pos, 0.6); osc('triangle', 220, 140, t, 0.09, 0.35, d); noise(t, 0.08, 0.5, d, 'bandpass', 900, 1600); break; }
+    case 'mine': { const d = out(pos, 0.6); osc('square', 900, 700, t, 0.05, 0.12, d); noise(t, 0.1, 0.5, d, 'highpass', 2500); break; }
+    case 'blk': { const d = out(pos, 0.5); osc('triangle', 180, 120, t, 0.12, 0.3, d); noise(t, 0.06, 0.3, d, 'lowpass', 700, 300); break; }
+    case 'blkx': { const d = out(pos, 0.8); noise(t, 0.4, 0.8, d, 'lowpass', 1200, 200); osc('sawtooth', 120, 50, t, 0.3, 0.2, d); break; }
+    case 'zspawn': { const d = out(pos, 0.5); osc('sawtooth', 110 + Math.random() * 30, 70, t, 0.9, 0.12, d); noise(t, 0.8, 0.12, d, 'lowpass', 400, 150); break; }
+    case 'zhit': { const d = out(pos, 0.9); osc('square', 160, 60, t, 0.2, 0.3, d); noise(t, 0.15, 0.6, d, 'lowpass', 900, 200); break; }
+    case 'zpunch': { const d = out(pos, 0.7); noise(t, 0.08, 0.8, d, 'lowpass', 1500, 400); osc('sine', 150, 80, t, 0.12, 0.3, d); break; }
+    case 'zdie': case 'zsplat': case 'zburn': { const d = out(pos, 0.7); osc('sawtooth', 140, 45, t, 0.7, 0.18, d); noise(t, 0.5, 0.4, d, 'lowpass', 600, 100); break; }
+    case 'night': { const d = out(null, 0.9); osc('sine', 82, 78, t, 3.0, 0.25, d); osc('sine', 123, 116, t + 0.4, 2.6, 0.12, d); noise(t, 2.5, 0.15, d, 'lowpass', 300, 120, 1.2); break; }
+    case 'dawn': { const d = out(null, 0.7); [523, 659, 784, 1046].forEach((f, i) => osc('sine', f, f, t + i * 0.14, 0.6, 0.12, d)); break; }
+    case 'svwin': { const d = out(null, 0.9); [523, 659, 784, 1046, 1318].forEach((f, i) => osc('triangle', f, f, t + i * 0.12, 0.8, 0.14, d)); break; }
+    case 'svover': { const d = out(null, 0.9); [392, 330, 262, 196].forEach((f, i) => osc('triangle', f, f * 0.98, t + i * 0.25, 0.7, 0.14, d)); break; }
     case 'hook': { const d = out(pos, 0.6); osc('triangle', 900, 1400, t, 0.06, 0.2, d); noise(t, 0.25, 0.3, d, 'bandpass', 1200, 3000); break; }
     case 'unhook': { const d = out(pos, 0.5); noise(t, 0.3, 0.35, d, 'bandpass', 2400, 700); break; }
     case 'tether': { const d = out(pos, 0.5); osc('sawtooth', 140, 110, t, 0.35, 0.08, d); noise(t, 0.3, 0.2, d, 'lowpass', 600, 200); break; }

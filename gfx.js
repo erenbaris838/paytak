@@ -295,7 +295,7 @@ export class Gfx {
     this.setTheme('morning');
   }
   setTheme(name) {
-    const t = THEMES[name] || THEMES.morning; this.theme = t; this.themeName = name;
+    this._dayBase = null; this._envK = null; const t = THEMES[name] || THEMES.morning; this.theme = t; this.themeName = name;
     this.mats = new Mats(t);
     const u = this.skyMat.uniforms; u.top.value.set(t.top); u.horizon.value.set(t.horizon); u.bottom.value.set(t.bottom); u.sunCol.value.set(t.sun); u.sunDir.value.set(...t.sunDir).normalize(); u.stars.value = name === 'dusk' ? 1 : 0; u.clouds.value = name === 'dusk' ? 0.45 : name === 'sunset' ? 0.7 : name === 'storm' ? 1.0 : 0.85;
     this.setRain(name === 'storm'); this.lightning = 0;
@@ -308,6 +308,21 @@ export class Gfx {
     this.renderer.toneMappingExposure = t.exposure;
     const f = this.floorMat.uniforms; f.col.value.set(t.cloud); f.shade.value.set(t.cloudShade); f.fogCol.value.set(t.fog);
     this.floor.visible = !t.sea; this.sun.shadow.camera.far = t.sea ? 220 : 160; this.sun.shadow.camera.updateProjectionMatrix();
+  }
+  // survival: blend from the current day theme (k = 0) to moonlit night (k = 1); sun moves across the sky
+  setDayNight(k, arc = 0.5, water = null) {
+    if (!this._dayBase) { const t = this.theme; this._dayBase = { top: new THREE.Color(t.top), horizon: new THREE.Color(t.horizon), bottom: new THREE.Color(t.bottom), sun: new THREE.Color(t.sun), fog: new THREE.Color(t.fog), hemiSky: new THREE.Color(t.hemiSky), hemiGround: new THREE.Color(t.hemiGround), sunInt: t.sunInt, hemiInt: t.hemiInt, exposure: t.exposure, env: t.env, fogNear: t.fogNear, fogFar: t.fogFar }; this._night = { top: new THREE.Color('#050a1f'), horizon: new THREE.Color('#1c2b4d'), bottom: new THREE.Color('#0b1222'), sun: new THREE.Color('#9fb7ff'), fog: new THREE.Color('#18233d'), hemiSky: new THREE.Color('#5a6fa8'), hemiGround: new THREE.Color('#1a2030') }; }
+    const D = this._dayBase, N = this._night, u = this.skyMat.uniforms, L = (a, b) => a.clone().lerp(b, k);
+    const dusk = Math.max(0, 1 - Math.abs(k - 0.5) * 2.4);
+    u.top.value.copy(L(D.top, N.top)); u.horizon.value.copy(L(D.horizon, N.horizon)).lerp(new THREE.Color('#ff9a62'), dusk * 0.55); u.bottom.value.copy(L(D.bottom, N.bottom));
+    u.sunCol.value.copy(L(D.sun, N.sun)).lerp(new THREE.Color('#ffb070'), dusk * 0.6); u.stars.value = Math.max(0, k * 1.3 - 0.3); u.clouds.value = 0.85 - k * 0.45;
+    const el = 0.15 + Math.sin(arc * Math.PI) * 0.75; this.sunDir.set(Math.cos(arc * Math.PI) * 0.8, el, 0.45).normalize(); u.sunDir.value.copy(this.sunDir);
+    this.sun.color.copy(u.sunCol.value); this.sun.intensity = D.sunInt * (1 - k) + 0.55 * k;
+    this.hemi.color.copy(L(D.hemiSky, N.hemiSky)); this.hemi.groundColor.copy(L(D.hemiGround, N.hemiGround)); this.hemi.intensity = D.hemiInt * (1 - k) + 0.45 * k;
+    this.scene.fog.color.copy(L(D.fog, N.fog)).lerp(new THREE.Color('#f0a07a'), dusk * 0.3); this.scene.fog.near = D.fogNear * (1 - k * 0.6); this.scene.fog.far = D.fogFar * (1 - k * 0.55);
+    this.renderer.toneMappingExposure = D.exposure * (1 - k) + 1.15 * k; this.scene.environmentIntensity = D.env * 1.5 * (1 - k * 0.75);
+    if (water) { const wu = water.material.uniforms; wu.uSky.value.copy(u.horizon.value); wu.uTop.value.copy(u.top.value); wu.uSun.value.copy(u.sunCol.value).multiplyScalar(1 - k * 0.6); wu.uSunDir.value.copy(this.sunDir); wu.uDeep.value.set('#0d5a93').lerp(new THREE.Color('#04182e'), k); wu.uShallow.value.set('#37cdc4').lerp(new THREE.Color('#0f3b4a'), k); }
+    if (Math.abs(k - (this._envK ?? -1)) > 0.07) { this._envK = k; this.updateEnv(); }
   }
   updateEnv() {
     const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 100); this.scene.environment = rt.texture;
@@ -1227,6 +1242,50 @@ export class RopeVis {
   }
   hide() { this.m.visible = false; }
   dispose() { this.m.parent && this.m.parent.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); }
+}
+// a shambling zombie: grey-green skin, sunken glowing eyes, torn clothes, arms reaching forward
+const ZCLOTH = ['#7d8f62', '#8a6f52', '#5f7795', '#93504a', '#6f6585', '#a08a4f'];
+let _zGlow = null;
+function zGlowTex() { if (_zGlow) return _zGlow; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,90,60,1)'); gr.addColorStop(0.35, 'rgba(255,40,20,.45)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); _zGlow = new THREE.CanvasTexture(c); _zGlow.colorSpace = THREE.SRGBColorSpace; return _zGlow; }
+export function zombieMesh(seed = 0) {
+  const r = mulberry(seed * 131 + 7), g = new THREE.Group(), root = new THREE.Group(); g.add(root);
+  const skin = new THREE.MeshStandardMaterial({ color: new THREE.Color('#a3bb8a').offsetHSL((r() - 0.5) * 0.06, -0.05, (r() - 0.5) * 0.08), roughness: 0.8, map: tex('stone'), normalMap: texN('stone', 3), normalScale: new THREE.Vector2(0.5, 0.5), emissive: '#3b5226', emissiveIntensity: 0.32 });
+  const cloth = new THREE.MeshStandardMaterial({ color: ZCLOTH[Math.floor(r() * ZCLOTH.length)], roughness: 0.95, map: tex('fur'), normalMap: texN('fur', 3) });
+  const pants = new THREE.MeshStandardMaterial({ color: ['#4a5262', '#5a4c3e', '#3f4a3c'][Math.floor(r() * 3)], roughness: 0.95, map: tex('fur'), emissive: '#151a22', emissiveIntensity: 0.3 }), eyeM = new THREE.MeshBasicMaterial({ color: '#ff3b2f', toneMapped: false });
+  const torso = new THREE.Mesh(rbox(0.62, 0.78, 0.36, 0.12), cloth); torso.position.y = 1.18; root.add(torso);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.18, 10), skin); neck.position.y = 1.62; root.add(neck);
+  const head = new THREE.Group(); head.position.y = 1.86; root.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), skin); skull.scale.set(1, 1.12, 1); head.add(skull);
+  const jaw = new THREE.Mesh(rbox(0.3, 0.12, 0.24, 0.05), skin); jaw.position.set(0, -0.2, 0.04); head.add(jaw);
+  for (const sx of [-1, 1]) { const sock = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshStandardMaterial({ color: '#1a1410', roughness: 1 })); sock.position.set(sx * 0.09, 0.03, 0.2); sock.scale.set(1, 0.8, 0.5); head.add(sock); const e = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), eyeM); e.position.set(sx * 0.09, 0.03, 0.225); head.add(e);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: zGlowTex(), depthWrite: false, transparent: true, blending: THREE.AdditiveBlending, toneMapped: false })); gl.scale.setScalar(0.2); gl.position.set(sx * 0.09, 0.03, 0.26); head.add(gl); }
+  // torn shirt: ragged strips hanging from the hem
+  for (let i = 0; i < 5; i++) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.1 + r() * 0.06, 0.12 + r() * 0.14, 0.02), cloth); st.position.set(-0.24 + i * 0.12, 0.74, 0.17 * (i % 2 ? 1 : -1)); st.rotation.z = (r() - 0.5) * 0.4; root.add(st); }
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.02), new THREE.MeshStandardMaterial({ color: '#2a0f0f' })); mouth.position.set(0, -0.12, 0.22); head.add(mouth);
+  const arms = [], legs = [];
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Group(); sh.position.set(sx * 0.4, 1.5, 0); root.add(sh);
+    const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.42, 4, 10), cloth); up.position.y = -0.26; sh.add(up);
+    const lo = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.4, 4, 10), skin); lo.position.y = -0.66; sh.add(lo);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), skin); hand.position.y = -0.92; hand.scale.set(1, 1.2, 0.8); sh.add(hand);
+    sh.rotation.x = -1.35 + r() * 0.2; arms.push(sh);
+    const hip = new THREE.Group(); hip.position.set(sx * 0.16, 0.8, 0); root.add(hip);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.55, 4, 10), pants); leg.position.y = -0.38; hip.add(leg);
+    const foot = new THREE.Mesh(rbox(0.16, 0.1, 0.28, 0.04), new THREE.MeshStandardMaterial({ color: '#2b2622', roughness: 0.9 })); foot.position.set(0, -0.78, 0.06); hip.add(foot); legs.push(hip);
+  }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  g.userData = { root, head, arms, legs, skin, cloth, phase: r() * 6 };
+  return g;
+}
+export function torchMesh() {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.3, 8), new THREE.MeshStandardMaterial({ color: '#6b4a2e', roughness: 0.9 })); pole.position.y = 0.65; g.add(pole);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.08, 0.14, 10), new THREE.MeshStandardMaterial({ color: '#3a3f48', roughness: 0.5, metalness: 0.6 })); cup.position.y = 1.33; g.add(cup);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 10), new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false, transparent: true, opacity: 0.95 })); flame.position.y = 1.55; g.add(flame);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff2b0', toneMapped: false })); core.position.y = 1.47; g.add(core);
+  g.traverse(o => { if (o.isMesh) o.castShadow = o !== flame && o !== core; });
+  g.userData = { flame };
+  return g;
 }
 export function starMesh() {
   const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? 0.24 : 0.55; if (i) sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } sh.closePath();

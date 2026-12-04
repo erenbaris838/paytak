@@ -2,7 +2,7 @@
 const keys = new Set();
 let mouse = { dx: 0, dy: 0, l: false, r: false, wheel: 0 }, locked = false;
 const edges = new Set();
-export const touch = { on: false, mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, flop: false, shout: false, use: false };
+export const touch = { on: false, mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, flop: false, shout: false, use: false, build: false, stone: false, torch: false };
 let canvas = null, onPauseCb = null, lastDevice = 'km', devCb = null;
 export function lastInputDevice() { return lastDevice; }
 function setDev(d) { if (d !== lastDevice) { lastDevice = d; devCb && devCb(d); } }
@@ -23,7 +23,7 @@ export function initInput(cv, opts) {
     if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true;
   });
   addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
-  addEventListener('mousemove', e => { if (locked) { mouse.dx += e.movementX; mouse.dy += e.movementY; } });
+  addEventListener('mousemove', e => { if (locked) { mouse.dx += e.movementX; mouse.dy += e.movementY; } else if (opts.inGame() && e.target === cv && Math.abs(e.movementX) < 200) { const k = (e.buttons & 3) ? 1 : 0.55; mouse.dx += e.movementX * k; mouse.dy += e.movementY * k; } });
   cv.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('wheel', e => { if (opts.inGame()) mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
   document.addEventListener('pointerlockchange', () => {
@@ -55,19 +55,19 @@ export function padAnyEdge() {
 // returns { mx, my (forward), lookX, lookY (radians this frame), jump, gl, gr, zoom, flop, shout, emote }
 export function readDevice(dev, dt, settings) {
   const sens = settings.sens || 1, inv = settings.invertY ? -1 : 1;
-  const o = { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0, flop: false, shout: false, emote: 0, use: false };
+  const o = { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0, flop: false, shout: false, emote: 0, use: false, build: false, stone: false, torch: false };
   if (dev === 'km') {
     o.mx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     o.my = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
     o.lookX = mouse.dx * 0.0024 * sens; o.lookY = mouse.dy * 0.0024 * sens * inv;
     o.jump = keys.has('Space'); o.gl = mouse.l || keys.has('KeyQ'); o.gr = mouse.r || keys.has('KeyE');
     o.zoom = mouse.wheel;
-    o.flop = keys.has('KeyF'); o.shout = keys.has('KeyT'); o.use = keys.has('KeyR');
+    o.flop = keys.has('KeyF'); o.shout = keys.has('KeyT'); o.use = keys.has('KeyR'); o.build = keys.has('KeyB'); o.stone = keys.has('KeyX'); o.torch = keys.has('KeyG');
     o.emote = keys.has('Digit1') ? 1 : keys.has('Digit2') ? 2 : keys.has('Digit3') ? 3 : 0;
     // keyboard-only look fallback (J/L/I/K)
-    o.lookX += ((keys.has('KeyL') ? 1 : 0) - (keys.has('KeyJ') ? 1 : 0)) * 2.4 * dt * sens;
+    o.lookX += ((keys.has('KeyL') || keys.has('KeyC') ? 1 : 0) - (keys.has('KeyJ') || keys.has('KeyZ') ? 1 : 0)) * 2.4 * dt * sens;
     o.lookY += ((keys.has('KeyK') ? 1 : 0) - (keys.has('KeyI') ? 1 : 0)) * 1.8 * dt * sens * inv;
-    if (touch.on) { o.mx += touch.mx; o.my += touch.my; o.lookX += touch.lookX * 0.006 * sens; o.lookY += touch.lookY * 0.006 * sens * inv; o.jump = o.jump || touch.jump; o.gl = o.gl || touch.gl; o.gr = o.gr || touch.gr; o.flop = o.flop || touch.flop; o.shout = o.shout || touch.shout; o.use = o.use || touch.use; if (touch.mx || touch.my || touch.jump || touch.gl || touch.gr || touch.flop || touch.shout) setDev('touch'); }
+    if (touch.on) { o.mx += touch.mx; o.my += touch.my; o.lookX += touch.lookX * 0.006 * sens; o.lookY += touch.lookY * 0.006 * sens * inv; o.jump = o.jump || touch.jump; o.gl = o.gl || touch.gl; o.gr = o.gr || touch.gr; o.flop = o.flop || touch.flop; o.shout = o.shout || touch.shout; o.use = o.use || touch.use; { const n = performance.now(); o.build = o.build || touch.build || n < (touch.buildU || 0); o.stone = o.stone || touch.stone || n < (touch.stoneU || 0); o.torch = o.torch || touch.torch || n < (touch.torchU || 0); } if (touch.mx || touch.my || touch.jump || touch.gl || touch.gr || touch.flop || touch.shout) setDev('touch'); }
   } else if (dev.startsWith('gp')) {
     const p = padByIndex(+dev.slice(2)); if (!p) return o;
     const ax = p.axes;
@@ -76,7 +76,7 @@ export function readDevice(dev, dt, settings) {
     o.lookX = rx * Math.abs(rx) * 2.8 * dt * sens; o.lookY = ry * Math.abs(ry) * 2.2 * dt * sens * inv;
     const b = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.35));
     o.jump = b(0); o.gl = b(6) || b(4); o.gr = b(7) || b(5);
-    if (b(12)) o.zoom = -0.05; if (b(13)) o.zoom = 0.05;
+    if (b(12)) o.zoom = -0.05; if (b(13)) o.zoom = 0.05; o.build = b(10); o.stone = b(8); o.torch = b(12);
     o.flop = b(1); o.shout = b(2); o.emote = b(14) ? 1 : b(3) ? 2 : b(15) ? 3 : 0; o.use = b(3);
     if (o.mx || o.my || rx || ry || o.jump || o.gl || o.gr || o.flop || o.shout || o.emote) setDev('gp');
   }
@@ -89,8 +89,8 @@ function initTouch(opts) {
   const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   touch.available = coarse;
   let stickId = null, lookId = null, lx = 0, ly = 0, cx = 0, cy = 0;
-  const btn = (id, key) => { const el = document.getElementById(id); el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); touch[key] = true; el.classList.add('on'); el.setPointerCapture(e.pointerId); }); const up = () => { touch[key] = false; el.classList.remove('on'); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); };
-  btn('tJump', 'jump'); btn('tGL', 'gl'); btn('tGR', 'gr'); btn('tFlop', 'flop'); btn('tShout', 'shout'); btn('tUse', 'use');
+  const btn = (id, key) => { const el = document.getElementById(id); el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); touch[key] = true; touch[key + 'U'] = performance.now() + 160; el.classList.add('on'); el.setPointerCapture(e.pointerId); }); const up = () => { touch[key] = false; el.classList.remove('on'); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); };
+  btn('tJump', 'jump'); btn('tGL', 'gl'); btn('tGR', 'gr'); btn('tFlop', 'flop'); btn('tShout', 'shout'); btn('tUse', 'use'); btn('tWood', 'build'); btn('tStone', 'stone'); btn('tTorch', 'torch');
   document.getElementById('tPause').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); onPauseCb && onPauseCb(); });
   root.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse') return;
