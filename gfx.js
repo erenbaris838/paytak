@@ -993,6 +993,7 @@ export class CharacterView {
       const au = this.auras[i]; au.visible = !!s.mag; if (s.mag) { au.position.copy(hand); au.scale.setScalar(1 + Math.sin(this.time * 18 + i * 2) * 0.18); }
     }
     if (s.mag) this.auraMat.color.set(s.mag > 0 ? '#ff4a5a' : '#3f8cff');
+    this.hookAt = s.hookAt || null;
   }
 }
 
@@ -1210,6 +1211,22 @@ export function monsterMesh(color = '#6e46b6') {
   g.userData = { root, jaw, eyes, pupils, lids, arms, legs, body };
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
   return g;
+}
+// a hanging rope drawn as a chain of short cylinders along a sagging curve
+export class RopeVis {
+  constructor(parent, color = '#e2b878', r = 0.06, n = 14) {
+    this.n = n; const g = new THREE.CylinderGeometry(r, r, 1, 6); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2);
+    this.m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }), n); this.m.castShadow = true; this.m.frustumCulled = false; this.m.visible = false; this.m.userData.noBatch = true; parent.add(this.m);
+    this._a = new V3(); this._b = new V3(); this._p = new V3(); this._q = new V3(); this._o = new THREE.Object3D();
+  }
+  set(a, b, sag) {
+    const m = this.m, n = this.n, o = this._o; m.visible = true;
+    const pt = (t, out) => out.lerpVectors(a, b, t).setY(a.y + (b.y - a.y) * t - sag * 4 * t * (1 - t));
+    for (let i = 0; i < n; i++) { pt(i / n, this._p); pt((i + 1) / n, this._q); o.position.copy(this._p); o.lookAt(this._q); o.scale.set(1, 1, Math.max(0.001, this._p.distanceTo(this._q))); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }
+    m.instanceMatrix.needsUpdate = true;
+  }
+  hide() { this.m.visible = false; }
+  dispose() { this.m.parent && this.m.parent.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); }
 }
 export function starMesh() {
   const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? 0.24 : 0.55; if (i) sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } sh.closePath();

@@ -3,6 +3,8 @@
 A 3D physics co-op game: clumsy little friends grab, climb, carry and solve puzzles across floating islands in the sky.
 Play the story alone, with up to 4 friends online (quick match, open rooms or a room code), or on the same screen with gamepads.
 
+**3.3:** Rope Canyon: swing from golden hooks, and with friends you are tied together in pairs by a rope. Sky stairs and bridges connect the open world to every floating level, high fives with friends, victory dances, and a big "add your face" button in the menu.
+
 **3.2:** easier and more fun to play: higher jumps, more air control and a ledge assist that pops you up onto platforms, a golden light beam that always shows the way to the next flag, gold coins to collect in every level, and cinematic sun rays.
 
 **3.1:** Monster Chase (wake a giant furry monster and run for your life through the jungle), Magnet Workshop (It Takes Two style red and blue magnet powers: fly to pads, launch, carry magnet boxes, pull your friend up), characters with a real head and neck that shows your photo face, and much more realistic graphics: sky lighting, leafy trees, houses with windows, sparkling sea.

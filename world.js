@@ -1,7 +1,7 @@
 import R from './vendor/rapier.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, Ferry } from './vehicle.js';
-import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh } from './gfx.js';
+import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh, RopeVis } from './gfx.js';
 
 export async function initPhysics() { await R.init(); }
 export const DT = 1 / 60, GRAV = -18;
@@ -307,7 +307,7 @@ export class Player {
   state(alpha) {
     const a = alpha;
     const q = this.flop > 0 ? this.body.rotation() : null;
-    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0, sit: !!this.seat, swim: this.swim && !this.seat, mag: this.magOn ? (this.pol || 1) : 0 };
+    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0, sit: !!this.seat, swim: this.swim && !this.seat, mag: this.magOn ? (this.pol || 1) : 0, hookAt: this.hook ? [this.hook.h.x, this.hook.h.y, this.hook.h.z] : null };
   }
 }
 
@@ -960,6 +960,68 @@ export class World {
     }
     for (const h of this.magHandles || []) { if (h.on) continue; for (const p of ps) if (p.magOn && p.pol !== h.pol && Math.hypot(p.cur.p.x - h.x, p.cur.p.y - h.y, p.cur.p.z - h.z) < 4.5) { h.on = true; this.ev('handle', h, p.slot, h.pol); break; } }
   }
+  /* ---------- swing hooks: hold R near one to swing from it on a rope ---------- */
+  hook(x, y, z, o = {}) {
+    const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: '#ffcf4d', metalness: 0.8, roughness: 0.25, emissive: '#7a5200', emissiveIntensity: 0.4 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 12, 30), gold); g.add(ring);
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 6), this.M.get('metal')); chain.position.y = 1.05; g.add(chain);
+    const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), this.M.get('stone')); cap.position.y = 1.85; cap.scale.set(1.3, 0.55, 1.3); g.add(cap);
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.72, 32), new THREE.MeshBasicMaterial({ color: '#fff2b0', transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); g.add(halo);
+    this.shadow(g); g.userData.noBatch = true; this.add(g, x, y, z);
+    const hk = { x, y, z, range: o.range || 6.8, i: (this.hooks || (this.hooks = [])).length };
+    this.hooks.push(hk);
+    this.anim.push(t => { ring.rotation.y = t * 1.2 + hk.i; gold.emissiveIntensity = 0.35 + 0.25 * Math.sin(t * 4 + hk.i); halo.scale.setScalar(1 + Math.sin(t * 3 + hk.i) * 0.12); });
+    return hk;
+  }
+  nearHook(p) { let best = null, bd = 9; for (const h of this.hooks || []) { const d = Math.hypot(h.x - p.x, h.y - p.y, h.z - p.z); if (d < bd) { bd = d; best = h; } } return best ? [best.x, best.y, best.z] : null; }
+  hookStep(dt) {
+    for (const p of this.players) {
+      const want = !!p.input.use && !p.seat && !(p.flop > 0);
+      if (!want) { if (p.hook) this.unhook(p, true); p.hookWant = false; continue; }
+      if (!p.hook && !p.hookWant) {
+        let best = null, bd = 1e9; const P = p.cur.p, fx = Math.sin(p.facing), fz = Math.cos(p.facing);
+        for (const h of this.hooks) { const dx = h.x - P.x, dz = h.z - P.z, d = Math.hypot(dx, h.y - P.y, dz); if (d > h.range || h.y < P.y + 0.3) continue; const sc = d - (dx * fx + dz * fz) * 0.35; if (sc < bd) { bd = sc; best = h; } }
+        if (best) {
+          const d = Math.hypot(best.x - P.x, best.y - P.y, best.z - P.z), L = clamp(d * 0.92, 1.8, best.range);
+          p.releaseAll(); p.hook = { h: best, j: this.pw.createImpulseJoint(R.JointData.rope(L, { x: best.x, y: best.y, z: best.z }, { x: 0, y: 0.25, z: 0 }), this.ground, p.body, true) };
+          this.ev('hook', best, p.slot, best.i);
+        }
+      }
+      p.hookWant = true;
+      if (p.hook) { const b = p.body, m = b.mass(), inp = p.input; b.applyImpulse({ x: m * (inp.mx || 0) * 12 * dt, y: 0, z: m * (inp.mz || 0) * 12 * dt }, true); p.launched = Math.max(p.launched, 0.25); p.airT = 0; p.screamed = true; }
+    }
+  }
+  unhook(p, boost) {
+    if (!p.hook) return; try { this.pw.removeImpulseJoint(p.hook.j, true); } catch (e) {}
+    if (boost) { const v = p.body.linvel(); p.body.setLinvel({ x: v.x * 1.12, y: Math.max(v.y, 0) + 3.8, z: v.z * 1.12 }, true); p.launched = 0.6; this.ev('unhook', p.cur.p, p.slot); }
+    p.hook = null;
+  }
+  /* ---------- tethered: in some levels friends are tied together in pairs by a rope ---------- */
+  tetherMate(p) { if (!this.tethers) return null; for (const t of this.tethers) { if (t.a === p) return t.b; if (t.b === p) return t.a; } return null; }
+  tetherStep() {
+    const ps = this.players.filter(p => !p.seat).sort((a, b) => a.slot - b.slot), want = [];
+    for (let i = 0; i + 1 < ps.length; i += 2) want.push([ps[i], ps[i + 1]]);
+    const key = want.map(([a, b]) => a.id + '-' + b.id).join(','); if (key === this.tetherKey) return;
+    for (const t of this.tethers || []) { try { this.pw.removeImpulseJoint(t.j, true); } catch (e) {} }
+    this.tethers = want.map(([a, b]) => ({ a, b, j: this.pw.createImpulseJoint(R.JointData.rope(this.tetherLen, { x: 0, y: 0.15, z: 0 }, { x: 0, y: 0.15, z: 0 }), a.body, b.body, true) }));
+    this.tetherKey = key; if (this.tethers.length) this.ev('tether', this.tethers[0].a.cur.p, -1, this.tethers.length);
+  }
+  // wave next to a friend: high five!
+  highFives() {
+    for (const p of this.players) {
+      if (p.emote !== 1 || !(p.emoteT > 2.15) || (p.hfT || 0) > this.time) continue;
+      for (const q of this.players) { if (q === p || (q.hfT || 0) > this.time) continue; const d = p.cur.p.distanceTo(q.cur.p); if (d > 1.7) continue;
+        p.hfT = q.hfT = this.time + 2.5; q.emote = 1; q.emoteT = 2.2; p.cheer = q.cheer = 2.2; p.facing = Math.atan2(q.cur.p.x - p.cur.p.x, q.cur.p.z - p.cur.p.z); q.facing = p.facing + Math.PI;
+        this.ev('highfive', { x: (p.cur.p.x + q.cur.p.x) / 2, y: (p.cur.p.y + q.cur.p.y) / 2 + 0.9, z: (p.cur.p.z + q.cur.p.z) / 2 }, p.slot, q.slot); break; }
+    }
+  }
+  ropeVisuals() {
+    const pool = this.ropes || (this.ropes = []); let k = 0; const get = () => pool[k] || (pool[k] = new RopeVis(this.root)), A = new V3(), Bv = new V3();
+    for (const [id, v] of this.views) { if (!v.hookAt) continue; const r = get(); k++; A.copy(v.hands[1].position); Bv.set(v.hookAt[0], v.hookAt[1] - 0.35, v.hookAt[2]); r.set(A, Bv, 0.05); }
+    const pairs = this.tethers ? this.tethers.map(t => [t.a.id, t.b.id]) : this.tetherIds || [];
+    for (const [ia, ib] of pairs) { const va = this.views.get(ia), vb = this.views.get(ib); if (!va || !vb) continue; const r = get(); k++; A.copy(va.root.position).y += 0.1; Bv.copy(vb.root.position).y += 0.1; const d = A.distanceTo(Bv); r.set(A, Bv, Math.max(0.04, ((this.tetherLen || 3.6) - d) * 0.45)); }
+    for (let i = k; i < pool.length; i++) pool[i].hide();
+  }
   // grab the bar and ride the cable across the gap; it returns once nobody holds it
   zipline(a, c, o = {}) {
     const A = new V3(...a), C = new V3(...c), L = A.distanceTo(C), dir = C.clone().sub(A).normalize(), yaw = Math.atan2(dir.x, dir.z);
@@ -1012,8 +1074,8 @@ export class World {
   ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
-  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); }
-  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); }
+  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); }
+  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
@@ -1286,11 +1348,13 @@ export class World {
   }
   respawnPlayer(p) {
     if (p.seat) this.leaveSeat(p);
+    if (p.hook) this.unhook(p);
     const sp = this.spawnPoint(this.cp, p.slot);
     for (const o of this.players) for (let i = 0; i < 2; i++) if (o !== p && o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i);
     p.stats.falls++;
     p.teleport(sp.x + (this.rng() - 0.5) * 0.6, sp.y + 9, sp.z + (this.rng() - 0.5) * 0.6); p.dropIn = true;
     p.input.yaw = sp.yaw; p.facing = sp.yaw; p.respawnYaw = sp.yaw;
+    const mate = this.tetherMate && this.tetherMate(p); if (mate) { if (mate.hook) this.unhook(mate); if (mate.seat) this.leaveSeat(mate); mate.teleport(sp.x + Math.cos(sp.yaw) * 1.2, sp.y + 9.5, sp.z - Math.sin(sp.yaw) * 1.2); mate.dropIn = true; }
     this.ev('respawn', { x: sp.x, y: sp.y, z: sp.z }, p.slot);
   }
   step() {
@@ -1303,6 +1367,9 @@ export class World {
     for (const f of this.ferries) f.step(dt);
     for (const p of this.players) { p.savePrev(); p.step(dt); }
     if (this.magnetic) this.magnetStep(dt);
+    if (this.hooks) this.hookStep(dt);
+    if (this.tetherLen) this.tetherStep();
+    this.highFives();
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
     this.pw.step();
     for (const v of this.vehicles) v.postStep(dt);
@@ -1334,7 +1401,7 @@ export class World {
     for (let i = this.cp + 1; i < this.checkpoints.length; i++) { const c = this.checkpoints[i]; if (c) return { x: c.x, y: c.y, z: c.z }; }
     const z = this.zones.find(q => q.kind === 'exit' || q.kind === 'lantern'); return z ? { x: z.x, y: z.y, z: z.z } : null;
   }
-  finish(p) { if (this.finished) return; this.finished = true; this.players.forEach(q => q.cheer = 999); this.awards = this.computeAwards(); this.ev('finish', p ? p.cur.p : null, p ? p.slot : -1, this.awards); }
+  finish(p) { if (this.finished) return; this.finished = true; this.players.forEach(q => { q.cheer = 999; q.emote = 2; q.emoteT = 6; }); this.awards = this.computeAwards(); this.ev('finish', p ? p.cur.p : null, p ? p.slot : -1, this.awards); }
   // funny end-of-level awards: [slot, award, value]
   computeAwards() {
     const ps = this.players; if (!ps.length) return [];
@@ -1359,13 +1426,14 @@ export class World {
     for (const d of this.devices) if (d.visual) d.visual();
     for (const f of this.anim) f(this.time, dt);
     this.updateGuide(dt || 0.016);
+    if (this.hooks || this.tetherLen) this.ropeVisuals();
     for (const f of this.ropesVis) f();
     for (const c of this.checkpoints) if (c && c.flagMat) { const on = c.idx <= this.cp; c.flagMat.color.set(on ? '#ff6b57' : '#b9c2cf'); }
   }
 
   /* ---------- networking ---------- */
   snapshot(full) {
-    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0) | (p.magOn ? 2048 : 0) | ((p.pol || 1) < 0 ? 4096 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
+    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0) | (p.magOn ? 2048 : 0) | ((p.pol || 1) < 0 ? 4096 : 0) | (p.hook ? 8192 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
     const os = [];
     for (const o of this.sync) {
       const c = o.cur; const s = o.sent;
@@ -1400,7 +1468,7 @@ export class World {
     for (const [id, g] of this.ghosts) {
       const v = this.views.get(id); if (!v) continue; const r = pick(g.buf); if (!r) continue; const [a, b, k] = r;
       let rot = null; if (b.q) { const qq = a.q ? new Q().slerpQuaternions(a.q, b.q, k) : b.q; rot = [qq.x, qq.y, qq.z, qq.w]; }
-      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256), sit: !!(b.f & 512), swim: !!(b.f & 1024), seat: b.seat, mag: (b.f & 2048) ? ((b.f & 4096) ? -1 : 1) : 0 };
+      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256), sit: !!(b.f & 512), swim: !!(b.f & 1024), seat: b.seat, mag: (b.f & 2048) ? ((b.f & 4096) ? -1 : 1) : 0, hookAt: (b.f & 8192) ? this.nearHook(b.p) : null };
       v.update(st, dt); g.state = st;
     }
     for (const v of this.vehicles) v.visualClient(dt);

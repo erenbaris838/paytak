@@ -191,6 +191,28 @@ function station(B, T, S, idx) {
     if (on.length && st.cd <= 0) { const b4 = st.t; st.t += dt; if (Math.floor(st.t * 2) > Math.floor(b4 * 2)) B.ev('ptick', { x: S.x, y: top, z: S.z }, on[0].slot, st.t); if (st.t >= 1.6) { st.t = 0; st.cd = 6; B.ev('portal', { x: S.x, y: top, z: S.z }, on[0].slot, idx); } } else st.t = Math.max(0, st.t - dt * 2);
   } });
   if (B.gfx.quality !== 'low' && def) replica(B, def, S.x, S.z + 0, y + S.h, S.yaw);
+  skyStairs(B, S, idx, lvIdx, y, y + S.h);
+}
+// sky stairs: hop your way up from the balloon station to the floating level, then walk the bridge into it
+function skyStairs(B, S, idx, lvIdx, y0, topY) {
+  const cy = Math.cos(S.yaw), sy = Math.sin(S.yaw), W = (lx, lz) => [S.x + lx * cy + lz * sy, S.z - lx * sy + lz * cy];
+  const R0 = 7.2, dA = 0.46, rise = 1.05, endY = topY - 10, n = Math.max(0, Math.floor((endY - (y0 + rise)) / rise));
+  for (let i = 0; i <= n; i++) {
+    const th = -Math.PI / 2 - (n - i) * dA, hy = endY - (n - i) * rise, big = i % 10 === 5;
+    const [x, z] = W(R0 * Math.sin(th), R0 * Math.cos(th));
+    B.block(x, hy - 0.25, z, big ? 3.4 : 2.3, 0.5, big ? 3.4 : 2.3, { mat: i % 2 ? 'wood' : 'stoneplain', rot: S.yaw - th });
+  }
+  for (let k = 1; k <= 9; k++) { const [x, z] = W(-R0 - 2.25 * k, 0); B.block(x, endY + k * rise - 0.25, z, 2.3, 0.5, 2.3, { mat: k % 2 ? 'wood' : 'stoneplain', rot: S.yaw }); }
+  const px = -R0 - 2.25 * 9 - 2.6, [tx, tz] = W(px, 0); B.block(tx, topY - 0.3, tz, 4, 0.6, 4, { mat: 'stoneplain', rot: S.yaw });
+  const bx0 = px + 2, bx1 = -9.6, [mx, mz] = W((bx0 + bx1) / 2, 0); B.block(mx, topY - 0.2, mz, bx1 - bx0, 0.4, 2.2, { mat: 'wood', rot: S.yaw });
+  for (const sd of [-1, 1]) { const [a1, b1] = W(bx0, sd * 1.05), [a2, b2] = W(bx1, sd * 1.05); B.fence(a1, b1, a2, b2, topY, { mat: 'white' }); }
+  const [rx, rz] = W(-11, 0); B.exit(rx, topY, rz, { kind: 'portal', lv: lvIdx, yaw: S.yaw + Math.PI / 2 });
+  const [sx, sz] = W(-R0 - 2.4, 1.6); B.sign(sx, y0, sz, S.yaw + Math.PI, 'wStairs', { w: 2.6, h: 1 });
+  const st = { t: 0, cd: 0 };
+  B.devices.push({ kind: 'skyportal', step: (dt) => {
+    st.cd -= dt; const on = B.players.filter(p => !p.seat && Math.hypot(p.cur.p.x - rx, p.cur.p.z - rz) < 1.7 && p.cur.p.y > topY - 0.5 && p.cur.p.y < topY + 3);
+    if (on.length && st.cd <= 0) { const b4 = st.t; st.t += dt; if (Math.floor(st.t * 2) > Math.floor(b4 * 2)) B.ev('ptick', { x: rx, y: topY, z: rz }, on[0].slot, st.t); if (st.t >= 1.2) { st.t = 0; st.cd = 6; B.ev('portal', { x: rx, y: topY, z: rz }, on[0].slot, idx); } } else st.t = Math.max(0, st.t - dt * 2);
+  } });
 }
 // build a level's scenery in its own throwaway physics world and keep only the meshes
 function replica(B, def, x, z, y, yaw) {

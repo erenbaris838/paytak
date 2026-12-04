@@ -11,7 +11,8 @@ export const LEVELS = [
   { id: 'lighthouse', theme: 'dusk', music: 3, build: lighthouse, story: true },
   { id: 'park', theme: 'noon', music: 0, build: park, free: true },
   { id: 'chase', theme: 'jungle', music: 5, build: chase, free: true },
-  { id: 'magnet', theme: 'noon', music: 2, build: magnet, free: true }
+  { id: 'magnet', theme: 'noon', music: 2, build: magnet, free: true },
+  { id: 'ropes', theme: 'sunset', music: 1, build: ropes, free: true }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
 
@@ -575,4 +576,41 @@ function gear(B, x, y, z, r) {
   g.position.set(x, y + r + 0.4, z); g.rotation.y = x > 0 ? -0.6 : 0.6; B.shadow(g); g.userData.noBatch = true; B.root.add(g);
   B.cyl(x, y + (r + 0.4) / 2, z, 0.18, r + 0.4, { mat: 'rubber' });
   B.anim.push((t, dt) => { g.children.forEach(() => {}); g.rotateZ(dt * 0.4); });
+}
+
+/* ---------------- 9. Rope Canyon: swing from hooks, and with friends you are tied together in pairs ---------------- */
+function ropes(B) {
+  B.killY = -25; B.tetherLen = 3.8;
+  // A: start + first little swing
+  B.island(0, 0, 2, 16, 16, { h: 2.6 });
+  B.checkpoint(0, 0, 0, 0, { w: 12, d: 6, hidden: true });
+  B.sign(-4.6, 0, 4.4, PI + 0.3, 'sRope', { w: 3.4, h: 1.6 });
+  B.hook(0, 4.9, 12.6);
+  B.tree(-6.4, 0, -2, 1.1); B.tree(6.6, 0, 0, 1.2, 'pine'); B.rock(6, 0, 7, 1.1); B.lamp(-3, 0, -5); B.lamp(3, 0, -5);
+  // B: two hooks over a wide gap
+  B.island(0, 0, 24, 14, 18, { h: 2.6 });
+  B.checkpoint(0, 0, 18, 1, { w: 12, d: 4, flag: [-5.6, 16.5] });
+  B.sign(4.6, 0, 30.6, PI - 0.3, 'sRope2');
+  B.hook(0, 5.3, 36.2); B.hook(0, 5.3, 40.8);
+  B.tree(-5.8, 0, 26, 1.1); B.bush(5.6, 0, 22, 1.2);
+  // C: swinging logs and a high wall: climb the crates, or boost your friend
+  B.island(0, 0, 52, 14, 18, { h: 2.6 });
+  B.checkpoint(0, 0, 46, 2, { w: 12, d: 4, flag: [5.6, 44.5] });
+  B.sweeper(0, 0, 49.5, 5.4, 1.2, { arms: 2, h: 0.5 });
+  B.block(0, 1.6, 56, 14, 3.2, 1, { mat: 'stone' });
+  B.sign(-5.6, 0, 53.4, PI + 0.4, 'sWall');
+  B.crate(-3.6, 0, 54.4, 1.2); B.crate(-5, 0, 54.6, 1.0); B.crate(3.8, 0, 53.8, 1.1);
+  B.block(-4.6, 0.5, 55.0, 2.4, 1.0, 1.0, { mat: 'wood' });
+  // D: a canyon crossed hook to hook
+  B.sign(4.4, 0, 59.6, PI - 0.3, 'sRope3');
+  for (const [z, x] of [[64.6, 0], [69.6, 1.2], [74.6, -1.2], [79.6, 0]]) B.hook(x, 5.6, z);
+  B.island(0, 0, 93, 16, 16, { h: 2.6 });
+  B.checkpoint(0, 0, 88, 3, { w: 14, d: 4, flag: [-6.4, 86.5] });
+  // E: the finish arch
+  for (const s of [-1, 1]) { B.block(s * 3, 2, 98, 1, 4, 1, { mat: 'stone' }); B.tree(s * 6.6, 0, 94, 1.2); }
+  B.block(0, 4.3, 98, 7, 0.6, 1.2, { mat: 'stone' });
+  B.exit(0, 0, 98.6);
+  B.decoIsland(-22, 3, 20, 9, 8); B.decoIsland(23, -3, 48, 10, 9); B.decoIsland(-24, 6, 78, 9, 9); B.decoIsland(22, 4, 100, 9, 9);
+  B.scenery(0, 50, 100, 28, -5);
+  landmark(B, 'castle', -40, 8, -120, 1.6); landmark(B, 'lighthouse', 40, 14, 260, 1.8);
 }

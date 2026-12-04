@@ -29,7 +29,8 @@ export const STATIONS = [
   { lv: 'lighthouse', x: -140, z: 300, yaw: -0.52, h: 42 },
   { lv: 'park', x: -64, z: 104, yaw: 0.25, h: 36 },
   { lv: 'chase', x: -95, z: -52, yaw: -2.4, h: 60 },
-  { lv: 'magnet', x: 60, z: 66, yaw: 0.9, h: 50 }
+  { lv: 'magnet', x: 60, z: 66, yaw: 0.9, h: 50 },
+  { lv: 'ropes', x: 240, z: 62, yaw: -2.6, h: 45 }
 ];
 export const SPAWN = { x: -15, z: 44, yaw: Math.PI };
 // ferry loop (waypoints offshore) and its stops as path fractions (filled in by the world builder)

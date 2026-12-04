@@ -13,7 +13,7 @@ const WORLD_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '3.2.0';
+const VERSION = '3.3.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -35,7 +35,7 @@ const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', world: '🌍' };
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', world: '🌍' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -282,7 +282,7 @@ function updateWorldHud(dt) {
   coinHud(App.world);
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
-  if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && w.magnetic && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? '🧲' : '🚗'; } $('#touch').classList.remove('drive'); return; }
+  if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && (w.magnetic || w.hooks) && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? (w.hooks ? '🪝' : '🧲') : '🚗'; } $('#touch').classList.remove('drive'); return; }
   const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
   const me = v.root.position, seat = mySeat(L);
   if (w.npcs) updateNpcs(w, dt, me, view => say(view, pick('npc', 6), 2.4));
@@ -375,6 +375,10 @@ function playEvent(e) {
     case 'zap': strikeFx(v3); shakeAll(0.35); break;
     case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
     case 'rumble': shakeAll(0.7); break;
+    case 'hook': fx.sparkle(v3, 12, '#ffe27a'); if (isLocalSlot(e.s) && !App.hookTip) { App.hookTip = 1; } break;
+    case 'unhook': fx.puff(v3, 6, '#ffffff', 1.2, 0.1); break;
+    case 'tether': if (App.mode !== 'menu') toast(t('tetherOn'), 2600); break;
+    case 'highfive': fx.sparkle(v3, 26, '#fff2a8'); fx.stars(v3, 6); fx.confetti(v3.clone().setY(e.y + 0.4), 18); if (isLocalSlot(e.s) || isLocalSlot(e.k)) bigText('🙌 ' + t('highFive')); break;
     case 'coin': { w.gotCoin(e.k); fx.sparkle(v3, 14, '#ffd84d'); const el = $('#coinHud'); if (el) { el.style.transform = 'scale(1.18)'; setTimeout(() => { el.style.transform = ''; }, 140); } if (w.coins && w.coinGot === w.coins.length && isLocalSlot(e.s)) { bigText('🪙 ' + t('allCoins')); fx.confetti(v3.clone().setY(e.y + 1.5), 60); } break; }
     case 'roar': shakeAll(1.0); if (w.monsterObj) w.monsterObj.roarVis = 1.8; bigText(t('roarTxt')); fx.puff(v3.clone().setY(e.y + 1), 20, '#ffffff', 3, 0.3); break;
     case 'dig': fx.dust(v3, 30, dustCol(), 4, 0.3); fx.puff(v3, 16, '#d8c9a8', 3, 0.3); if (w.monsterObj) w.monsterObj.roarVis = 1.2; break;
@@ -856,6 +860,7 @@ function menuScreen() {
     ${btn('bWorld', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}
     <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
+    ${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}
     <div class="row">${btn('bCustom', '🎨 ' + esc(t('customize')))}${btn('bSet', '⚙️ ' + esc(t('settings')))}</div>
     <div class="row">${btn('bHow', '❔ ' + esc(t('how')))}${btn('bAbout', 'ℹ️ ' + esc(t('about')))}</div>
     ${window.pkDesktop ? btn('bQuit', esc(t('quit'))) : ''}
@@ -866,13 +871,14 @@ function menuScreen() {
   on('#bOnline', () => onlineScreen());
   on('#bLocal', () => localLobby());
   on('#bCustom', () => customScreen());
+  on('#bFace', () => customScreen('photo'));
   on('#bSet', () => settingsScreen(menuScreen));
   on('#bHow', () => howScreen(menuScreen));
   on('#bAbout', () => aboutScreen());
   on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
 }
 // world map: the islands are connected by the balloon route; the park floats off to the side
-const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [60, 86], magnet: [80, 84] };
+const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [60, 86], magnet: [80, 84], ropes: [42, 88] };
 function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
@@ -1169,6 +1175,12 @@ function shot(name) {
       ps[0].input.use = true; ps[1].input.use = true; ps[2].input.use = true; hold(ps, 90, w); face(ps[3], 0, 70); ps[3].cheer = 5;
       w.views.get(ps[3].id).say('🧲!', 5);
       App.camOverride = { p: [-2.6, 9.9, 53.2], t: [0.6, 8.5, 66], fov: 58, span: 26 };
+    } else if (name === 'ropes') {
+      const { w, ps } = shotSetup(LEVELS.findIndex(L => L.id === 'ropes'), BOTS);
+      ps[0].teleport(-0.4, 3.6, 36.4); ps[1].teleport(0.6, 1.0, 31.4); ps[2].teleport(-2.2, 0.9, 29.8); ps[3].teleport(2.4, 0.9, 28.6);
+      ps[0].input.use = true; hold(ps, 3, w); ps[0].input.mz = 1; hold(ps, 24, w); ps[0].input.mz = 0; face(ps[2], 0, 40); face(ps[3], 0, 40); ps[2].cheer = 4; hold(ps, 4, w);
+      w.views.get(ps[0].id).say('Wiii!', 5); w.views.get(ps[3].id).say('🪢', 5);
+      App.camOverride = { p: [6.5, 4.2, 26], t: [-0.5, 3.4, 37], fov: 56, span: 26 };
     } else if (name === 'world' || name === 'drive') {
       const { w, ps } = shotSetup(WORLD_N, BOTS); $('#ow').hidden = true;
       if (name === 'world') {
