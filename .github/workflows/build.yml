@@ -161,7 +161,7 @@ jobs:
         run: |
           pip install pillow
           mkdir -p desktop/web desktop/build
-          cp index.html lang.js lang2.js lang3.js lang4.js main.js gfx.js world.js levels.js story.js custom.js openworld.js survival.js islandmap.js vehicle.js input.js audio.js net.js manifest.webmanifest icon.svg privacy.html desktop/web/
+          cp index.html lang.js lang2.js lang3.js lang4.js lang5.js main.js gfx.js world.js levels.js story.js custom.js openworld.js survival.js weather.js skyroad.js islandmap.js vehicle.js input.js audio.js net.js manifest.webmanifest icon.svg privacy.html desktop/web/
           cp -r vendor desktop/web/vendor
           python .github/store/icons.py desktop/web
           cp desktop/web/icon-512.png desktop/build/icon.png
