@@ -173,7 +173,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 #racebox small{display:block;font-size:12px;color:#fff;opacity:.8}
 #bigmap{position:fixed;inset:0;margin:auto;width:min(88vmin,760px);height:min(88vmin,760px);border-radius:26px;box-shadow:0 0 0 4px #fff,0 20px 60px rgba(0,0,0,.45);z-index:12;background:#1f6aa5;pointer-events:none}
 #tUse{width:64px;height:64px;font-size:28px;right:calc(max(24px,env(safe-area-inset-right)) + 96px);bottom:max(30px,env(safe-area-inset-bottom))}
-#touch .sv{width:50px;height:50px;font-size:22px;bottom:max(16px,env(safe-area-inset-bottom))}#tWood{left:calc(max(18px,env(safe-area-inset-left)) + 180px)}#tStone{left:calc(max(18px,env(safe-area-inset-left)) + 240px)}#tTorch{left:calc(max(18px,env(safe-area-inset-left)) + 300px)}.touchon #svHud .svk{display:none}@media (max-height:500px){#svHud{font-size:13px!important;padding:6px 10px!important;min-width:0!important}}
+#touch .sv{width:50px;height:50px;font-size:22px;bottom:max(16px,env(safe-area-inset-bottom))}#tWood{left:calc(max(18px,env(safe-area-inset-left)) + 180px)}#tStone{left:calc(max(18px,env(safe-area-inset-left)) + 240px)}#tTorch{left:calc(max(18px,env(safe-area-inset-left)) + 300px)}#tSpike{left:calc(max(18px,env(safe-area-inset-left)) + 360px)}#tCraft{left:calc(max(18px,env(safe-area-inset-left)) + 420px)}.touchon #svHud .svk{display:none}@media (max-height:500px){#svHud{font-size:13px!important;padding:6px 10px!important;min-width:0!important}}
 #touch.drive #tGL,#touch.drive #tGR,#touch.drive #tFlop,#touch.drive #tSelfie{display:none}
 .touchon #speedo{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 200px)}
 @media (max-width:620px){#mini{width:112px;height:112px}}
@@ -191,7 +191,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 </div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div><div class="tb sv" id="tWood" hidden>🪵</div><div class="tb sv" id="tStone" hidden>🪨</div><div class="tb sv" id="tTorch" hidden>🔥</div>
+  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div><div class="tb sv" id="tWood" hidden>🪵</div><div class="tb sv" id="tStone" hidden>🪨</div><div class="tb sv" id="tTorch" hidden>🔥</div><div class="tb sv" id="tSpike" hidden>📍</div><div class="tb sv" id="tCraft" hidden>🔨</div>
   <div class="tb" id="tPause">☰</div>
 </div>
 <div id="ow" hidden><div id="starc"></div><canvas id="mini" width="328" height="328"></canvas><div id="prompt" hidden></div><div id="speedo" hidden></div><div id="racebox" hidden></div></div>
@@ -211,6 +211,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 <script src="lang2.js"></script>
 <script src="lang3.js"></script>
 <script src="lang4.js"></script>
+<script src="lang5.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

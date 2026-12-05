@@ -292,7 +292,7 @@ export function lighthouseTower(B, x, y, z) {
   beam.geometry.translate(0, -20, 0); beam.rotation.z = PI / 2; const beamPiv = new THREE.Group(); beamPiv.userData.noBatch = true; beamPiv.position.set(x, y + h + 1.45, z); beamPiv.add(beam); B.root.add(beamPiv);
   const light = new THREE.PointLight('#ffcf66', 0, 30, 1.5); light.position.set(x, y + h + 1.45, z); B.root.add(light);
   B.lantern(x, y + h + 1.35, z);
-  B.anim.push((t, dt) => { const lit = B.finished; lamp.material.emissiveIntensity += ((lit ? 5 : 0.15) - lamp.material.emissiveIntensity) * Math.min(1, dt * 2); beam.material.opacity += ((lit ? 0.22 : 0) - beam.material.opacity) * Math.min(1, dt * 2); light.intensity = lamp.material.emissiveIntensity * 6; beamPiv.rotation.y = t * 0.8; });
+  B.anim.push((t, dt) => { const lit = B.finished || !!(B.road && B.road.open); lamp.material.emissiveIntensity += ((lit ? 5 : 0.15) - lamp.material.emissiveIntensity) * Math.min(1, dt * 2); beam.material.opacity += ((lit ? 0.22 : 0) - beam.material.opacity) * Math.min(1, dt * 2); light.intensity = lamp.material.emissiveIntensity * 6; beamPiv.rotation.y = t * 0.8; });
   // stepping stones spiralling around the tower (outside the balcony)
   const n = 13;
   for (let i = 0; i < n; i++) {

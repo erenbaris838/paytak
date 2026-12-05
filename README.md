@@ -3,6 +3,8 @@
 A 3D physics co-op game: clumsy little friends grab, climb, carry and solve puzzles across floating islands in the sky.
 Play the story alone, with up to 4 friends online (quick match, open rooms or a room code), or on the same screen with gamepads.
 
+**5.0:** One long journey: every level now continues into a sky road parkour, and walking through its gate takes you straight into the next level (no end screens, no forced cutscenes). Random weather everywhere: rain that makes the ground wet and shiny, snow that settles on the ground and roofs, thick fog and thunderstorms with lightning. Survival is much bigger: aim-and-release building with a preview, spike traps, axes, pickaxes and swords, hunger and food, supply crates dropped by parachute, three radio parts to find and a radio tower to repair before the rescue ship comes, brutes and the Zombie King, and friends can pick each other up when they go down. Shift to run, smaller hops when you tap jump, and the Microsoft Store version now runs the whole game offline from its own package.
+
 **4.0:** Survival mode: gather wood and stone in the open world, build wooden and stone walls and torches, and live through five ever harder nights of zombies with friends. Real day and night cycle with stars and torch light, the mouse now turns the camera even without pointer lock (and Z/C turn it with keys), and the settings show all controls.
 
 **3.3:** Rope Canyon: swing from golden hooks, and with friends you are tied together in pairs by a rope. Sky stairs and bridges connect the open world to every floating level, high fives with friends, victory dances, and a big "add your face" button in the menu.

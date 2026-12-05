@@ -1,6 +1,7 @@
 import R from './vendor/rapier.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, Ferry } from './vehicle.js';
+import { WX } from './weather.js';
 import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh, RopeVis } from './gfx.js';
 
 export async function initPhysics() { await R.init(); }
@@ -111,15 +112,17 @@ export class Player {
     // facing
     const grabbing = inp.gl || inp.gr; let mv = Math.hypot(inp.mx, inp.mz); if (mv > 1) { inp.mx /= mv; inp.mz /= mv; mv = 1; }
     let tf = this.facing; if (grabbing) tf = inp.yaw; else if (mv > 0.15) tf = Math.atan2(inp.mx, inp.mz);
-    this.facing = lerpAng(this.facing, tf, Math.min(1, dt * (grabbing ? 16 : 11)));
+    this.facing = lerpAng(this.facing, tf, Math.min(1, dt * (grabbing ? 16 : 14)));
     // locomotion
     const hanging = !this.ground && this.grab.some(g => g && g.fixed);
-    const spd = PLAYER.speed * (this.dizzy > 0 ? 0.35 : 1) * (this.carryHeavy ? 0.8 : 1);
+    // Shift (or the stick pushed all the way) runs
+    const sprint = (inp.bk & 8) && !this.carryHeavy && this.dizzy <= 0 && !hanging ? 1.5 : 1; this.sprinting = sprint > 1 && mv > 0.5;
+    const spd = PLAYER.speed * (this.dizzy > 0 ? 0.35 : 1) * (this.carryHeavy ? 0.8 : 1) * sprint;
     const dx = inp.mx * spd, dz = inp.mz * spd;
     let tx, tz, acc;
     if (this.ground) { tx = dx + this.gvel.x; tz = dz + this.gvel.z; acc = mv > 0.05 ? 36 : 28; }
     else if (this.launched > 0) { tx = v.x; tz = v.z; acc = 0; }
-    else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 15; }
+    else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 19; }
     else { tx = v.x; tz = v.z; acc = 0; }
     let ddx = tx - v.x, ddz = tz - v.z; const dl = Math.hypot(ddx, ddz), lim = acc * dt; if (dl > lim) { ddx *= lim / dl; ddz *= lim / dl; }
     if (acc > 0) b.applyImpulse({ x: m * ddx, y: 0, z: m * ddz }, true);
@@ -127,9 +130,11 @@ export class Player {
     if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.2; else this.jumpBuf -= dt;
     if (this.jumpBuf > 0 && (this.ground || this.coyote > 0) && this.jumpCD <= 0 && this.dizzy <= 0) {
       const nv = b.linvel(); b.setLinvel({ x: nv.x, y: PLAYER.jump + Math.max(0, this.gvel.y), z: nv.z }, true);
-      this.jumpCD = 0.3; this.coyote = 0; this.jumpBuf = 0; this.ground = false; this.stats.jumps++;
+      this.jumpCD = 0.3; this.coyote = 0; this.jumpBuf = 0; this.ground = false; this.stats.jumps++; this.jumpAt = this.w.time;
       this.w.ev('jump', this.cur.p, this.slot);
     }
+    // letting go of jump early makes a smaller hop (only for your own jumps, never trampolines or launches)
+    if (!inp.jump && this.jumpHeld && !this.ground && this.launched <= 0 && this.w.time - (this.jumpAt ?? -9) < 0.45) { const nv = b.linvel(); if (nv.y > 3) b.setLinvel({ x: nv.x, y: nv.y * 0.6, z: nv.z }, true); }
     this.jumpHeld = inp.jump;
     // easy mantle: jumping into a ledge that is a little too high pops you up and over it
     this.mantleCD = (this.mantleCD || 0) - dt;
@@ -326,6 +331,15 @@ export class World {
     this.root = gfx.level; this.M = gfx.mats; this.rng = mulberry(5); this.RAY = R.Ray; this.QF = R.QueryFilterFlags;
     this.bouncy = new Map(); this.tramps = new Map(); this.grassAreas = []; this.awards = null;
     this.vehicles = []; this.ferries = []; this.water = null;
+    this.wx = 'clear'; this.wxAuto = false; this.wxT = 120 + Math.random() * 80; this.wxPool = null;
+  }
+  // the host changes the weather every few minutes in the open world and in survival
+  weatherStep(dt) {
+    this.wxT -= dt; if (this.wxT > 0) return;
+    this.wxT = 150 + Math.random() * 170;
+    const pool = this.wxPool || ['clear', 'clear', 'cloudy', 'cloudy', 'rain', 'rain', 'storm', 'snow', 'fog'];
+    let n = this.wx; for (let i = 0; i < 6 && n === this.wx; i++) n = pool[Math.floor(Math.random() * pool.length)];
+    if (n !== this.wx) { this.wx = n; this.ev('wx', null, -1, WX.indexOf(n)); }
   }
   ev(type, p, slot, k) { const e = { type, x: p ? r3(p.x) : 0, y: p ? r3(p.y) : 0, z: p ? r3(p.z) : 0, s: slot, k }; this.events.push(e); this.onEvent(e); }
   setSig(name, v) { if (!name) return; this.sigNext[name] = Math.max(this.sigNext[name] || 0, v); }
@@ -1074,12 +1088,13 @@ export class World {
   ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
-  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); }
-  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); }
+  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; }
+  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
-    const pts = this.checkpoints.filter(Boolean).sort((a, b) => a.idx - b.idx).map(c => new V3(c.x, c.y, c.z)); const ex = this.zones.find(z => z.kind === 'exit'); if (ex) pts.push(new V3(ex.x, ex.y, ex.z));
+    if (!this.qpReady) { this.qpReady = true; this.pw.step(); } // ray casts only see colliders after the first physics step
+    const pts = this.checkpoints.filter(Boolean).sort((a, b) => a.idx - b.idx).map(c => new V3(c.x, c.y, c.z)); const ex = this.zones.find(z => z.kind === 'gate') || this.zones.find(z => z.kind === 'exit'); if (ex) pts.push(new V3(ex.x, ex.y, ex.z));
     const list = [], fixedOnly = c => { const bb = c.parent(); return !bb || bb.isFixed(); };
     for (let k = 0; k < pts.length - 1; k++) {
       const A = pts[k], B = pts[k + 1], L = A.distanceTo(B), n = Math.floor(L / 2.4);
@@ -1112,8 +1127,8 @@ export class World {
       g.userData.noBatch = true; this.root.add(g); this.beacon = { g, mat, ring, a: 0 };
     }
     const B = this.beacon; let tgt = null;
-    for (const c of this.checkpoints) if (c && c.idx > this.cp && (!tgt || c.idx < tgt.idx)) tgt = c;
-    if (!tgt) tgt = this.zones.find(z => z.kind === 'exit');
+    const lim = this.road && !this.road.open ? this.road.cpStart : 1e9; for (const c of this.checkpoints) if (c && c.idx > this.cp && c.idx < lim && (!tgt || c.idx < tgt.idx)) tgt = c;
+    if (!tgt) tgt = (this.road && this.road.open && this.zones.find(z => z.kind === 'gate')) || this.zones.find(z => z.kind === 'exit');
     let near = 1e9; for (const v of this.views.values()) near = Math.min(near, tgt ? v.root.position.distanceTo(new V3(tgt.x, tgt.y, tgt.z)) : 0);
     const want = tgt && !this.finished && near > 4 ? Math.min(1, (near - 4) / 6) : 0;
     B.a += (want - B.a) * Math.min(1, dt * 3); B.mat.uniforms.uA.value = B.a * 0.55; B.mat.uniforms.uT.value = this.time; B.ring.material.opacity = B.a * 0.6; B.ring.scale.setScalar(1 + Math.sin(this.time * 3) * 0.12);
@@ -1124,7 +1139,7 @@ export class World {
     for (const v of this.vehicles) { const t = v.body.translation(), d = Math.hypot(t.x - p.cur.p.x, t.z - p.cur.p.z); if (d < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(t.y - p.cur.p.y) < 2.6 && d < bd && v.freeSeat() >= 0) { best = v; bd = d; } }
     return best;
   }
-  useAction(p) { if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; if (this.surv && this.surv.nearRes(p)) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
+  useAction(p) { if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; if (this.surv && this.surv.nearAction(p)) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
   enterSeat(p, v) {
     const i = v.freeSeat(); if (i < 0) return;
     p.releaseAll(); for (const o of this.players) for (let k = 0; k < 2; k++) if (o.grab[k] && p.parts.has(o.grab[k].body.handle)) o.release(k);
@@ -1370,6 +1385,7 @@ export class World {
     if (this.hooks) this.hookStep(dt);
     if (this.tetherLen) this.tetherStep();
     if (this.surv) this.surv.step(dt);
+    if (this.wxAuto) this.weatherStep(dt);
     this.highFives();
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
     this.pw.step();
@@ -1394,13 +1410,22 @@ export class World {
     for (const p of this.players) {
       const pp = p.cur.p;
       for (let i = this.cp + 1; i < this.checkpoints.length; i++) { const c = this.checkpoints[i]; if (!c) continue; if (Math.abs(pp.x - c.x) < c.w / 2 && Math.abs(pp.z - c.z) < c.d / 2 && pp.y > c.y - 1 && pp.y < c.y + 4) { this.cp = i; this.ev('checkpoint', c.flagPos || pp, p.slot, i); } }
-      if (!this.finished) for (const z of this.zones) if (z.kind === 'exit' && Math.hypot(pp.x - z.x, pp.z - z.z) < z.r && pp.y > z.y && pp.y < z.y + 3.5) { this.finish(p); break; }
+      if (!this.finished) for (const z of this.zones) if ((z.kind === 'exit' || z.kind === 'gate') && Math.hypot(pp.x - z.x, pp.z - z.z) < z.r && pp.y > z.y - 0.5 && pp.y < z.y + 4) { if (z.kind === 'gate') { if (!this.road || this.road.open) { this.finish(p); break; } } else { this.reachExit(p); break; } }
     }
-    if (!this.finished && this.sparkObj) for (const z of this.zones) if (z.kind === 'lantern' && this.sparkObj.cur.p.distanceTo(new V3(z.x, z.y, z.z)) < z.r) { this.finish(null); this.ev('lit', z); }
+    if (!this.finished && !(this.road && this.road.open) && this.sparkObj) for (const z of this.zones) if (z.kind === 'lantern' && this.sparkObj.cur.p.distanceTo(new V3(z.x, z.y, z.z)) < z.r) { this.reachExit(null); this.ev('lit', z); }
+  }
+  // the old finish: with a sky road it opens the road to the next level's gate, otherwise the level is done
+  reachExit(p) {
+    if (!this.road) { this.finish(p); return; }
+    if (this.road.open) return;
+    this.road.open = true; this.cp = Math.max(this.cp, this.road.cpStart - 1);
+    this.players.forEach(q => { q.cheer = 2.5; });
+    this.ev('roadopen', p ? p.cur.p : this.road.gate, p ? p.slot : -1, 0);
   }
   nextGoal() {
-    for (let i = this.cp + 1; i < this.checkpoints.length; i++) { const c = this.checkpoints[i]; if (c) return { x: c.x, y: c.y, z: c.z }; }
-    const z = this.zones.find(q => q.kind === 'exit' || q.kind === 'lantern'); return z ? { x: z.x, y: z.y, z: z.z } : null;
+    const lim = this.road && !this.road.open ? this.road.cpStart : this.checkpoints.length;
+    for (let i = this.cp + 1; i < lim; i++) { const c = this.checkpoints[i]; if (c) return { x: c.x, y: c.y, z: c.z }; }
+    const z = (this.road && this.road.open && this.zones.find(q => q.kind === 'gate')) || this.zones.find(q => q.kind === 'exit' || q.kind === 'lantern'); return z ? { x: z.x, y: z.y, z: z.z } : null;
   }
   finish(p) { if (this.finished) return; this.finished = true; this.players.forEach(q => { q.cheer = 999; q.emote = 2; q.emoteT = 6; }); this.awards = this.computeAwards(); this.ev('finish', p ? p.cur.p : null, p ? p.slot : -1, this.awards); }
   // funny end-of-level awards: [slot, award, value]

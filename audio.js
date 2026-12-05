@@ -126,6 +126,20 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'dawn': { const d = out(null, 0.7); [523, 659, 784, 1046].forEach((f, i) => osc('sine', f, f, t + i * 0.14, 0.6, 0.12, d)); break; }
     case 'svwin': { const d = out(null, 0.9); [523, 659, 784, 1046, 1318].forEach((f, i) => osc('triangle', f, f, t + i * 0.12, 0.8, 0.14, d)); break; }
     case 'svover': { const d = out(null, 0.9); [392, 330, 262, 196].forEach((f, i) => osc('triangle', f, f * 0.98, t + i * 0.25, 0.7, 0.14, d)); break; }
+    case 'zgroan': { const d = out(pos, k === 2 ? 0.55 : 0.38), f = (k === 2 ? 70 : 95) + Math.random() * 40; osc('sawtooth', f, f * 0.7, t, 0.9 + Math.random() * 0.5, 0.12, d); osc('square', f * 1.5, f, t + 0.05, 0.7, 0.04, d); noise(t, 0.8, 0.1, d, 'bandpass', 500, 300, 2); break; }
+    case 'zroar': case 'boss': { const d = out(pos, 0.95); osc('sawtooth', 62, 38, t, 1.8, 0.3, d); osc('square', 93, 55, t, 1.6, 0.12, d); noise(t, 1.6, 0.45, d, 'lowpass', 600, 120, 1.5); break; }
+    case 'swing': { const d = out(pos, 0.4); noise(t, 0.14, 0.4, d, 'bandpass', 1800, 700, 1.4); break; }
+    case 'eat': { const d = out(pos, 0.5); for (let i = 0; i < 3; i++) noise(t + i * 0.13, 0.07, 0.4, d, 'bandpass', 1200 + i * 200, 900, 3); break; }
+    case 'fruit': { const d = out(pos, 0.4); osc('sine', 660, 990, t, 0.12, 0.2, d); break; }
+    case 'craft': { const d = out(pos, 0.7); [0, 0.16, 0.32].forEach((o, i) => { osc('square', 1400 - i * 120, 900, t + o, 0.08, 0.1, d); noise(t + o, 0.05, 0.3, d, 'highpass', 3000); }); osc('triangle', 784, 784, t + 0.5, 0.4, 0.14, d); break; }
+    case 'downed': { const d = out(null, 0.7); [392, 349, 294].forEach((f, i) => osc('triangle', f, f * 0.97, t + i * 0.22, 0.5, 0.13, d)); break; }
+    case 'revive': { const d = out(null, 0.7); [523, 659, 784, 1046].forEach((f, i) => osc('sine', f, f, t + i * 0.09, 0.4, 0.13, d)); break; }
+    case 'radio': { const d = out(null, 0.9); for (let i = 0; i < 6; i++) osc('square', 1200 + (i % 2) * 400, 1200 + (i % 2) * 400, t + i * 0.11, 0.07, 0.07, d); [523, 659, 784, 1046].forEach((f, i) => osc('triangle', f, f, t + 0.8 + i * 0.12, 0.9, 0.12, d)); break; }
+    case 'crates': { const d = out(null, 0.5); osc('sawtooth', 95, 105, t, 2.4, 0.05, d); noise(t, 2.4, 0.08, d, 'lowpass', 300, 400); break; }
+    case 'crate': { const d = out(pos, 0.7); noise(t, 0.25, 0.5, d, 'lowpass', 900, 300); [784, 988, 1175].forEach((f, i) => osc('sine', f, f, t + 0.2 + i * 0.08, 0.3, 0.12, d)); break; }
+    case 'bossdie': { const d = out(pos, 0.95); osc('sawtooth', 90, 30, t, 2.2, 0.25, d); noise(t, 1.8, 0.5, d, 'lowpass', 500, 60); [523, 659, 784, 1046, 1318].forEach((f, i) => osc('triangle', f, f, t + 1.2 + i * 0.12, 0.8, 0.12, d)); break; }
+    case 'spike': { const d = out(pos, 0.5); noise(t, 0.08, 0.5, d, 'highpass', 2200); osc('sawtooth', 160, 70, t, 0.15, 0.1, d); break; }
+    case 'nobuild': { const d = out(null, 0.4); osc('square', 180, 160, t, 0.12, 0.08, d); break; }
     case 'hook': { const d = out(pos, 0.6); osc('triangle', 900, 1400, t, 0.06, 0.2, d); noise(t, 0.25, 0.3, d, 'bandpass', 1200, 3000); break; }
     case 'unhook': { const d = out(pos, 0.5); noise(t, 0.3, 0.35, d, 'bandpass', 2400, 700); break; }
     case 'tether': { const d = out(pos, 0.5); osc('sawtooth', 140, 110, t, 0.35, 0.08, d); noise(t, 0.3, 0.2, d, 'lowpass', 600, 200); break; }
@@ -216,6 +230,18 @@ function pad(t, f, dur, d) {
 function mulb(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 /* ---------------- engine: one continuous voice for the vehicle you drive ---------------- */
+// weather ambience: rain hiss and wind, looping filtered noise
+let amb = null;
+export function ambientSet(rain, wind) {
+  if (!ctx || !noiseBuf) return;
+  if (!amb) {
+    const mk = (type, f, q) => { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = 0.7 + Math.random() * 0.3; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; src.connect(fl); fl.connect(g); g.connect(sfxBus); src.start(); return { src, fl, g }; };
+    amb = { hiss: mk('bandpass', 2800, 0.5), drum: mk('lowpass', 700, 0.4), wind: mk('lowpass', 380, 1.4) };
+  }
+  const n = ctx.currentTime, r = Math.min(1.7, Math.max(0, rain)), wd = Math.min(1.6, Math.max(0, wind));
+  amb.hiss.g.gain.setTargetAtTime(r * 0.09, n, 0.6); amb.drum.g.gain.setTargetAtTime(r * 0.07, n, 0.6);
+  amb.wind.g.gain.setTargetAtTime(Math.max(0, wd - 0.15) * 0.07, n, 0.9); amb.wind.fl.frequency.setTargetAtTime(260 + Math.sin(n * 0.37) * 110 + wd * 180, n, 1.2);
+}
 let eng = null;
 export function engineSet(st) {
   if (!ctx) return;

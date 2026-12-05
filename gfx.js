@@ -16,6 +16,25 @@ const noise = new SimplexNoise({ random: mulberry(7) });
 // shared animated uniforms: wind time + up to 4 player positions (grass bends away from feet)
 export const WIND = { value: 0 };
 export const FEET = { value: [new THREE.Vector4(0, -999, 0, 0), new THREE.Vector4(0, -999, 0, 0), new THREE.Vector4(0, -999, 0, 0), new THREE.Vector4(0, -999, 0, 0)] };
+// weather on surfaces: rain makes things darker and shinier, snow settles on everything that faces up
+export const WET = { value: 0 }, SNOWC = { value: 0 };
+export function weatherize(mat) {
+  if (!mat || mat.transparent || mat.userData.wx) return mat;
+  const prev = mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile ? mat.onBeforeCompile : null, prevKey = mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.userData.wx = true;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uWet = WET; sh.uniforms.uSnowC = SNOWC;
+    sh.fragmentShader = 'uniform float uWet, uSnowC;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float upv = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+        float wetK = uWet * smoothstep(-0.2, 0.6, upv);
+        diffuseColor.rgb *= 1.0 - wetK * 0.25; roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.32, wetK);
+        float sn = uSnowC * smoothstep(0.42, 0.82, upv);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 1.0), sn); roughnessFactor = mix(roughnessFactor, 0.75, sn); }`);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|wx';
+  return mat;
+}
 function windify(mat, amp = 0.05) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uWind = WIND;
@@ -209,20 +228,21 @@ export class Mats {
         else if (name.startsWith('windowglass')) { const l = +name.slice(11) || 0; m = new THREE.MeshStandardMaterial({ color: '#7d9fb8', roughness: 0.06, metalness: 0.2, envMapIntensity: 2.2, emissive: '#ffd27a', emissiveIntensity: l * 1.4 }); }
         else m = std({ color: name });
     }
+    if (!['glow', 'glowblue', 'glass', 'cloud', 'fan'].includes(name) && !name.startsWith('windowglass')) weatherize(m);
     this.cache[name] = m; return m;
   }
 }
 
 /* ---------------- colour grading: saturation, warm highlights, cool shadows, vignette, fine grain ---------------- */
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uShake: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunAmt: { value: 0 }, uSunCol: { value: new THREE.Color(1, 0.86, 0.62) } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uShake: { value: 0 }, uDesat: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunAmt: { value: 0 }, uSunCol: { value: new THREE.Color(1, 0.86, 0.62) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime,uShake,uSunAmt; uniform vec2 uSun; uniform vec3 uSunCol; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime,uShake,uSunAmt,uDesat; uniform vec2 uSun; uniform vec3 uSunCol; varying vec2 vUv;
     float hs(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
     void main(){ vec4 c=texture2D(tDiffuse,vUv); vec3 col=c.rgb;
       if(uSunAmt>0.01){ vec2 dl=(uSun-vUv)/30.; vec2 tc=vUv; float il=1., acc=0.; for(int i=0;i<30;i++){ tc+=dl; vec3 sm=texture2D(tDiffuse,clamp(tc,0.,1.)).rgb; acc+=max(0.,dot(sm,vec3(.3,.59,.11))-.8)*il; il*=.955; } col+=uSunCol*acc*.11*uSunAmt; }
       float l=dot(col,vec3(.2126,.7152,.0722));
-      col=mix(vec3(l),col,1.08); col=mix(col,col*col*(3.-2.*col),0.18);
+      col=mix(vec3(l),col,1.08-uDesat); col=mix(col,col*col*(3.-2.*col),0.18);
       col+=vec3(0.035,0.016,-0.02)*smoothstep(0.45,1.,l)+vec3(-0.012,0.0,0.022)*(1.-smoothstep(0.0,0.35,l));
       vec2 q=vUv-.5; col*=clamp(1.-dot(q,q)*0.62,0.,1.);
       col=mix(col,vec3(1.),uShake*0.35);
@@ -246,9 +266,9 @@ export class Gfx {
     this.scene.add(sun); this.scene.add(sun.target);
     // sky dome
     this.skyMat = new THREE.ShaderMaterial({
-      uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, stars: { value: 0 }, time: { value: 0 }, clouds: { value: 0.8 }, envMode: { value: 0 }, envGround: { value: new THREE.Color() } },
+      uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, stars: { value: 0 }, time: { value: 0 }, clouds: { value: 0.8 }, cover: { value: 0 }, envMode: { value: 0 }, envGround: { value: new THREE.Color() } },
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = modelViewMatrix*vec4(position,1.); gl_Position = projectionMatrix*p; gl_Position.z = gl_Position.w*0.99999; }',
-      fragmentShader: `uniform vec3 top,horizon,bottom,sunDir,sunCol,envGround; uniform float stars,time,clouds,envMode; varying vec3 vD;
+      fragmentShader: `uniform vec3 top,horizon,bottom,sunDir,sunCol,envGround; uniform float stars,time,clouds,cover,envMode; varying vec3 vD;
         float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
         float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
         float fbm(vec2 p){ float v=0.,a=.5; for(int i=0;i<6;i++){ v+=a*vn(p); p=p*2.07+vec2(1.7,9.2); a*=.5; } return v; }
@@ -257,7 +277,7 @@ export class Gfx {
           if(envMode>0.5 && h<0.) c=mix(horizon*0.8,envGround,smoothstep(0.,0.25,-h));
           if(h>0.0 && clouds>0.0 && envMode<0.5){
             vec2 cp=d.xz/(h+0.09)*0.55+vec2(time*0.0045,time*0.0018);
-            float f=fbm(cp*1.6); float cov=smoothstep(0.5,0.8,f)*smoothstep(0.0,0.16,h);
+            float f=fbm(cp*1.6); float cov=smoothstep(0.5-cover*0.42,0.8-cover*0.32,f)*smoothstep(0.0,0.16-cover*0.1,h);
             float shade=fbm(cp*1.6+sd.xz*0.08);
             vec3 lit=mix(horizon*0.9+vec3(0.1), vec3(1.0)*0.95+sunCol*0.12, clamp(0.35+(f-shade)*3.2,0.,1.));
             lit += sunCol*pow(s,5.)*0.55*(1.-cov*0.5);
@@ -298,7 +318,7 @@ export class Gfx {
     this._dayBase = null; this._envK = null; const t = THEMES[name] || THEMES.morning; this.theme = t; this.themeName = name;
     this.mats = new Mats(t);
     const u = this.skyMat.uniforms; u.top.value.set(t.top); u.horizon.value.set(t.horizon); u.bottom.value.set(t.bottom); u.sunCol.value.set(t.sun); u.sunDir.value.set(...t.sunDir).normalize(); u.stars.value = name === 'dusk' ? 1 : 0; u.clouds.value = name === 'dusk' ? 0.45 : name === 'sunset' ? 0.7 : name === 'storm' ? 1.0 : 0.85;
-    this.setRain(name === 'storm'); this.lightning = 0;
+    this.lightning = 0;
     this.sunDir = new V3(...t.sunDir).normalize();
     this.sun.color.set(t.sun); this.sun.intensity = t.sunInt;
     this.hemi.color.set(t.hemiSky); this.hemi.groundColor.set(t.hemiGround); this.hemi.intensity = t.hemiInt;
@@ -308,6 +328,7 @@ export class Gfx {
     this.renderer.toneMappingExposure = t.exposure;
     const f = this.floorMat.uniforms; f.col.value.set(t.cloud); f.shade.value.set(t.cloudShade); f.fogCol.value.set(t.fog);
     this.floor.visible = !t.sea; this.sun.shadow.camera.far = t.sea ? 220 : 160; this.sun.shadow.camera.updateProjectionMatrix();
+    if (this.weather) this.weather.capture();
   }
   // survival: blend from the current day theme (k = 0) to moonlit night (k = 1); sun moves across the sky
   setDayNight(k, arc = 0.5, water = null) {
@@ -323,6 +344,7 @@ export class Gfx {
     this.renderer.toneMappingExposure = D.exposure * (1 - k) + 1.15 * k; this.scene.environmentIntensity = D.env * 1.5 * (1 - k * 0.75);
     if (water) { const wu = water.material.uniforms; wu.uSky.value.copy(u.horizon.value); wu.uTop.value.copy(u.top.value); wu.uSun.value.copy(u.sunCol.value).multiplyScalar(1 - k * 0.6); wu.uSunDir.value.copy(this.sunDir); wu.uDeep.value.set('#0d5a93').lerp(new THREE.Color('#04182e'), k); wu.uShallow.value.set('#37cdc4').lerp(new THREE.Color('#0f3b4a'), k); }
     if (Math.abs(k - (this._envK ?? -1)) > 0.07) { this._envK = k; this.updateEnv(); }
+    if (this.weather) this.weather.capture();
   }
   updateEnv() {
     const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 100); this.scene.environment = rt.texture;
@@ -354,32 +376,18 @@ export class Gfx {
     const c = this.composer = new EffectComposer(this.renderer, rt);
     c.setPixelRatio(this.pr); c.setSize(w, h);
     c.addPass(new RenderPass(this.scene, this.camera));
-    if (this.quality === 'high') {
-      const ao = this.ao = new GTAOPass(this.scene, this.camera, w, h);
+    if (this.quality === 'high' || this.quality === 'medium') {
+      const hi = this.quality === 'high', ao = this.ao = new GTAOPass(this.scene, this.camera, w, h);
       ao.output = GTAOPass.OUTPUT.Default; ao.blendIntensity = 0.85;
       // sprites (speech bubbles, labels) and see-through effects must not cast ambient occlusion
       ao.overrideVisibility = function () { const cache = this._visibilityCache; this.scene.traverse(o => { cache.set(o, o.visible); if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent && o.material.depthWrite === false)) o.visible = false; }); };
-      ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
-      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: hi ? 12 : 6, distanceFallOff: 1, screenSpaceRadius: false });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: hi ? 6 : 4, rings: 2, samples: hi ? 12 : 6 });
       c.addPass(ao);
     } else this.ao = null;
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.6, 0.9); c.addPass(this.bloom);
     c.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE); c.addPass(this.grade);
-  }
-  // rain: streaks in a box that follows the camera
-  setRain(on) {
-    if (!on) { if (this.rain) { this.scene.remove(this.rain); this.rain.geometry.dispose(); this.rain = null; } return; }
-    if (this.rain) return;
-    const n = 1100, pos = new Float32Array(n * 6), r = mulberry(9); this.rainSeed = [];
-    for (let i = 0; i < n; i++) { const x = (r() - 0.5) * 44, y = r() * 30, z = (r() - 0.5) * 44; this.rainSeed.push(x, y, z, 14 + r() * 6); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#cfdcf0', transparent: true, opacity: 0.4, depthWrite: false, fog: false })); this.rain.frustumCulled = false; this.scene.add(this.rain);
-  }
-  updateRain(cam, time) {
-    const a = this.rain.geometry.attributes.position.array, S = this.rainSeed, n = S.length / 4, c = cam.position;
-    for (let i = 0; i < n; i++) { const x = S[i * 4], z = S[i * 4 + 2], sp = S[i * 4 + 3]; let y = (S[i * 4 + 1] - time * sp) % 30; if (y < 0) y += 30; const wx = c.x + x, wy = c.y - 12 + y, wz = c.z + z; a[i * 6] = wx; a[i * 6 + 1] = wy; a[i * 6 + 2] = wz; a[i * 6 + 3] = wx + 0.08; a[i * 6 + 4] = wy - 0.7; a[i * 6 + 5] = wz + 0.05; }
-    this.rain.geometry.attributes.position.needsUpdate = true;
   }
   resize(w, h) {
     this.w = w; this.h = h; this.renderer.setSize(w, h, false);
@@ -396,8 +404,9 @@ export class Gfx {
     this.skyMat.uniforms.time.value = time; this.floorMat.uniforms.time.value = time; WIND.value = time;
     if (this.grade) { const gu = this.grade.uniforms; gu.uTime.value = time; gu.uShake.value = Math.max(this.flash || 0, (this.lightning || 0) * 0.8);
       const cam = views[0].camera, sp = this._sp || (this._sp = new V3()); sp.copy(cam.position).addScaledVector(this.sunDir, 400).project(cam); const vis = sp.z < 1 ? Math.max(0, 1 - Math.max(Math.abs(sp.x), Math.abs(sp.y)) * 0.55) : 0; gu.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); gu.uSunAmt.value = vis * (this.themeName === 'storm' ? 0.2 : this.themeName === 'dusk' ? 0.6 : 1); gu.uSunCol.value.copy(this.sun.color); }
-    if (this.rain) this.updateRain(views[0].camera, time);
-    if (this.lightning > 0) { this.hemi.intensity = this.theme.hemiInt * (1 + this.lightning * 2.5); this.lightning = Math.max(0, this.lightning - 0.05); if (this.lightning === 0) this.hemi.intensity = this.theme.hemiInt; }
+    const wdt = Math.min(0.1, Math.max(0, time - (this._lt ?? time))); this._lt = time;
+    if (this.weather) this.weather.update(wdt, views[0].camera, time);
+    this.lightning = Math.max(0, (this.lightning || 0) - wdt * 3);
     const r = this.renderer;
     if (views.length === 1 && this.composer) {
       const cam = views[0].camera; cam.aspect = this.w / this.h; cam.updateProjectionMatrix();
@@ -599,7 +608,7 @@ export function grassField(mats, pts, theme) {
       vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = 'varying float vGH;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.5, 1.12, vGH);');
   };
-  mat.customProgramCacheKey = () => 'grassBlades';
+  mat.customProgramCacheKey = () => 'grassBlades'; weatherize(mat);
   const m = new THREE.InstancedMesh(bladeGeo(), mat, n), mx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new V3(), c = new THREE.Color(), up = new V3(0, 1, 0);
   const g1 = new THREE.Color(theme.grass), g2 = new THREE.Color(theme.grass2), dry = new THREE.Color('#d8c77a');
   for (let i = 0; i < n; i++) {
@@ -1067,7 +1076,7 @@ export function terrainMesh(T, theme) {
     col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: tex('grass'), normalMap: texN('grass', 3), normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.95 }));
+  const m = new THREE.Mesh(g, weatherize(new THREE.MeshStandardMaterial({ vertexColors: true, map: tex('grass'), normalMap: texN('grass', 3), normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.95 })));
   m.receiveShadow = true; m.castShadow = false; m.userData.noBatch = true; return m;
 }
 let ROADT = null;

@@ -2,7 +2,9 @@ import { THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh }
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge } from './input.js';
-import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet } from './audio.js';
+import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet } from './audio.js';
+import { Weather, WX, WX_ICON } from './weather.js';
+import { buildSkyRoad } from './skyroad.js';
 import { OPEN_WORLD, SURVIVAL_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs } from './openworld.js';
 import { NET, genCode, PROTO } from './net.js';
 import { openFaceEditor } from './custom.js';
@@ -15,7 +17,7 @@ const SURV_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '4.0.0';
+const VERSION = '5.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -71,6 +73,7 @@ async function boot() {
   canvas = $('#view');
   $('#loadTxt').textContent = t('loading');
   try { gfx = new Gfx(canvas); } catch (e) { $('#loadTxt').textContent = 'WebGL is not available on this device.'; return; }
+  gfx.weather = new Weather(gfx); gfx.weather.capture(); gfx.weather.onThunder = d => setTimeout(() => sfx('thunder'), d);
   env.gfx = gfx; cine = new Cine(env);
   $('#cine').addEventListener('pointerdown', () => skipCine());
   initChat();
@@ -105,7 +108,9 @@ function makeWorld(def, client) {
   clearTfx(); $('#big').hidden = true;
   gfx.clearLevel(); gfx.setTheme(def.theme);
   const w = new World(gfx, { client, text: signText, onEvent: e => onWorldEvent(e) });
+  w.sfxLocal = (type, pos, k) => sfx(type, pos, -1, k);
   def.build(w);
+  if ((def.story || def.free) && !def.world) buildSkyRoad(w, { id: def.id, next: roadNextKey(def) });
   w.grass(QS.has('nograss') ? 0 : { high: 30, medium: 14, low: 0 }[gfx.quality] ?? 14);
   if (!QS.has('nobatch')) w.batchStatic();
   App.world = w; App.acc = 0; App.netEv = []; App.stepN = 0;
@@ -134,6 +139,7 @@ function startLevel(n, o = {}) {
   App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
   if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
   const def = LEVELS[n], w = makeWorld(def, false);
+  w.wx = o.wx || chooseWeather(def); w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = null; gfx.weather.set(w.wx, true);
   const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
@@ -141,11 +147,22 @@ function startLevel(n, o = {}) {
   else { w.guide = !App.shot; w.placeCoins(); }
   setupLocals();
   if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
-  const intro = o.intro !== false && !cp && def.story && !App.shot && !QS.has('nocine');
+  progress.intros = progress.intros || {};
+  const intro = o.intro !== false && !o.seamless && !cp && def.story && !App.shot && !QS.has('nocine') && !progress.intros[def.id];
+  if (intro) progress.intros[def.id] = 1;
   App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
   if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic() }); App.forceFull = true; }
   if (!def.world) progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
   if (intro) playIntro(); else { showTitle(n); unfade(); grabMouse(); }
+}
+// random weather for a level: storms where the story says so, otherwise mostly fair with a chance of rain, snow or fog
+function chooseWeather(def) {
+  const q = QS.get('wx'); if (q && WX.includes(q)) return q;
+  if (App.shot) return 'clear';
+  if (def.theme === 'storm') return 'storm';
+  if (def.world) return 'clear';
+  const r = Math.random(), jungle = def.theme === 'jungle';
+  return r < 0.4 ? 'clear' : r < 0.58 ? 'cloudy' : r < 0.72 ? 'rain' : r < 0.78 ? 'storm' : r < 0.88 ? (jungle ? 'rain' : 'snow') : 'fog';
 }
 function clientStartLevel(n, roster, cp = 0) {
   if (cine && cine.active) cine.finish(true);
@@ -153,6 +170,7 @@ function clientStartLevel(n, roster, cp = 0) {
   App.roster = roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote' }));
   const def = LEVELS[n], w = makeWorld(def, true); if (cp) w.cp = cp;
   for (const r of App.roster) w.addView(infoOf(r, true));
+  if (!def.world) { w.guide = true; w.placeCoins(); }
   setupLocals();
   App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music); unfade();
   if (!touch.on) requestLock();
@@ -217,7 +235,25 @@ function showTitle(n) {
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
+// the levels form one long journey: each level's sky road ends at a gate into the next one
+const CHAIN = ['meadow', 'windmill', 'castle', 'storm', 'lighthouse', 'park', 'chase', 'magnet', 'ropes'];
+function chainNext(i) { const k = CHAIN.indexOf(LEVELS[i] && LEVELS[i].id); if (k < 0 || k + 1 >= CHAIN.length) return -1; return LEVELS.findIndex(L => L.id === CHAIN[k + 1]); }
+function stationOf(id) { return STATIONS.findIndex(s => s.lv === id); }
+function roadNextKey(def) { if (App.fromWorld != null) return 'lv_world'; const i = LEVELS.indexOf(def), nx = chainNext(i); return nx < 0 ? 'lv_world' : 'lv_' + LEVELS[nx].id; }
+function seamlessNext() {
+  if (App.done || App.shot) return; App.done = true; App.doneT = 99; sfx('portal');
+  if (App.mode === 'client') return;
+  const def = LEVELS[App.level], tm = App.levelTime, from = App.fromWorld;
+  progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
+  if (!progress.best[def.id] || tm < progress.best[def.id]) progress.best[def.id] = Math.round(tm);
+  if (def.id === 'lighthouse') progress.done = true;
+  const nx = from != null ? -1 : chainNext(App.level);
+  if (nx >= 0) { progress.cp = { lv: nx, cp: 0 }; } saveProgress();
+  cine.fade('#ffffff', 1, 0.35);
+  setTimeout(() => { if (App.world === null || App.screen === 'menu') return; if (nx >= 0) startLevel(nx, { intro: false, seamless: true }); else startWorld({ station: from != null ? from : stationOf(def.id) }); App.passTime = tm; }, 380);
+}
 function levelDone(awards) {
+  if (App.world && App.world.road) { seamlessNext(); return; }
   if (App.done || App.shot) return; App.done = true; App.doneT = awards && awards.length ? 9 : 6;
   const w = App.world; sfx('finish');
   for (const v of w.views.values()) gfx.fx.confetti(v.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 50);
@@ -276,17 +312,45 @@ function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.
 function vehSpeed(v, dt) { if (App.mode !== 'client') return v.speed(); const m = v.mesh; if (!v._lp) v._lp = m.position.clone(); const d = m.position.distanceTo(v._lp) / Math.max(dt, 1e-3); v._lp.copy(m.position); v._sp = (v._sp || 0) + (d - (v._sp || 0)) * 0.15; return v._sp; }
 let hudT = 0, wposT = 0, miniBase = null;
 function survHud(w) {
-  let el = $('#svHud'); if (!el) { el = document.createElement('div'); el.id = 'svHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(14,18,30,.62);backdrop-filter:blur(6px);border-radius:16px;padding:8px 12px;font:800 15px system-ui,sans-serif;color:#fff;line-height:1.55;pointer-events:none;min-width:190px;box-shadow:0 6px 18px rgba(0,0,0,.25)'; document.body.appendChild(el); }
-  const S = w && w.surv, on = !!(S && (App.screen === 'game' || App.screen === 'pause') && !App.shot); if (el.hidden !== !on) el.hidden = !on; if (!on) return;
-  const L = App.locals[0], id = L ? L.id : 1, hp = S.hp.get(id) ?? 6, rs = S.res.get(id) || [0, 0];
-  const day = !S.isNight, left = day ? Math.max(0, Math.ceil(150 - S.clock)) : Math.max(0, Math.ceil(260 - S.clock));
-  const html = `<div>${'❤️'.repeat(hp)}${'🖤'.repeat(Math.max(0, 6 - hp))}</div><div>🪵 ${rs[0]} &nbsp; 🪨 ${rs[1]} &nbsp; 💖 ${S.lives}</div><div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</div><div class="svk" style="font-size:12px;opacity:.8;font-weight:700">${esc(t('svKeys'))}</div>`;
+  let el = $('#svHud'); if (!el) { el = document.createElement('div'); el.id = 'svHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(14,18,30,.62);backdrop-filter:blur(6px);border-radius:16px;padding:8px 12px;font:800 15px system-ui,sans-serif;color:#fff;line-height:1.5;pointer-events:none;min-width:200px;max-width:min(360px,46vw);box-shadow:0 6px 18px rgba(0,0,0,.25)'; document.body.appendChild(el); }
+  let bb = $('#svBoss'); if (!bb) { bb = document.createElement('div'); bb.id = 'svBoss'; bb.style.cssText = 'position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:6;width:min(420px,60vw);pointer-events:none;font:900 14px system-ui,sans-serif;color:#fff;text-align:center;text-shadow:0 2px 6px #000'; document.body.appendChild(bb); }
+  let ub = $('#svUse'); if (!ub) { ub = document.createElement('div'); ub.id = 'svUse'; ub.style.cssText = 'position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:6;width:120px;height:10px;border-radius:6px;background:rgba(0,0,0,.45);overflow:hidden;pointer-events:none;box-shadow:0 0 0 2px rgba(255,255,255,.7)'; ub.innerHTML = '<div style="height:100%;width:0;background:linear-gradient(90deg,#ffd35a,#7dff9a)"></div>'; document.body.appendChild(ub); }
+  const S = w && w.surv, on = !!(S && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
+  if (el.hidden !== !on) el.hidden = !on; if (!on) { bb.hidden = true; ub.hidden = true; return; }
+  const L = App.locals[0], id = L ? L.id : 1, d = S.info(id), day = !S.isNight;
+  const left = day ? Math.max(0, Math.ceil(150 - S.clock)) : Math.max(0, Math.ceil(260 - S.clock));
+  const hun = Math.ceil(d.hunger), tools = SV_TOOLS.map((ic, i) => `<span style="opacity:${d.tools & (1 << i) ? 1 : 0.28}">${ic}</span>`).join('');
+  const goal = S.radioFixed ? (S.night >= 5 ? t('svGoalShip') : t('svGoalHold', { n: 5 })) : S.parts >= 3 ? t('svGoalRepair') : t('svGoalParts', { n: S.parts, m: 3 });
+  const W = gfx.weather ? (WX_ICON[gfx.weather.type] || '') : '';
+  let mates = ''; for (const r of App.roster) { if (r.id === id || r.away) continue; const m = S.info(r.id); mates += `<div style="font-size:12px;font-weight:800;opacity:.92"><span style="color:${r.color}">●</span> ${esc(r.name || t('player', { n: r.slot + 1 }))} ${m.down > 0 ? '💀 ' + m.down + 's' : '❤️'.repeat(Math.max(0, m.hp)) || '🖤'}</div>`; }
+  const html = `<div>${'❤️'.repeat(Math.max(0, d.hp))}${'🖤'.repeat(Math.max(0, 6 - d.hp))} <span style="letter-spacing:-2px">${'🍗'.repeat(Math.max(0, hun))}</span></div><div>🪵 ${d.inv[0]} &nbsp; 🪨 ${d.inv[1]} &nbsp; 🍎 ${d.inv[2]} &nbsp; ${tools} &nbsp; 💖 ${S.lives}</div><div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} ${W}</div><div style="color:#ffd98a;font-size:13px">${S.radioFixed ? '🚢' : '📻'} ${esc(goal)}</div>${mates}${d.down > 0 ? `<div style="color:#ff8a8a">💀 ${esc(t('svDowned', { n: d.down }))}</div>` : ''}<div class="svk" style="font-size:11.5px;opacity:.78;font-weight:700">${esc(t('svKeys'))}</div>`;
   if (el._h !== html) { el._h = html; el.innerHTML = html; }
   const sc = $('#starc'); if (sc) sc.style.visibility = 'hidden';
+  const bh = S.boss ? [Math.max(0, S.boss.hp), S.boss.maxHp] : S.bossHp; bb.hidden = !bh;
+  if (bh) { const hb = `👑 ${esc(t('svBoss'))}<div style="margin-top:4px;height:12px;border-radius:7px;background:rgba(0,0,0,.5);overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.6)"><div style="height:100%;width:${Math.round(bh[0] / bh[1] * 100)}%;background:linear-gradient(90deg,#ff4d4d,#ffb347)"></div></div>`; if (bb._h !== hb) { bb._h = hb; bb.innerHTML = hb; } }
+  ub.hidden = !(d.useK > 0.02 && d.useK < 1); if (!ub.hidden) ub.firstChild.style.width = Math.round(d.useK * 100) + '%';
+}
+const SV_TOOLS = ['🪓', '⛏️', '🗡️'];
+// show where the next block goes while a build key is held
+function survPrompt(w, me, myId, k) {
+  const S = w.surv;
+  for (const [id, vv] of w.views) if (id !== myId && S.info(id).down > 0 && vv.root.position.distanceTo(me) < 2.3) return t('svRevive', { k });
+  if (S.nearRadio(me)) return S.radioFixed ? t('svRadioOn') : S.parts >= 3 ? t('svRadio', { k }) : t('svNeedParts', { n: S.parts, m: 3 });
+  if (S.crates.some(c => !c.open && c.h <= 0 && Math.hypot(c.x - me.x, c.z - me.z) < 2.2)) return t('svOpen', { k });
+  if (S.nearRes({ cur: { p: me } })) return t('svGather', { k });
+  return '';
+}
+function survPreview(w) {
+  const S = w && w.surv; if (!S) return;
+  const L = App.locals[0], v = L && w.views.get(L.id), bk = L && L.input ? L.input.bk | 0 : 0;
+  const type = App.screen !== 'game' ? 0 : bk & 1 ? 1 : bk & 2 ? 2 : bk & 4 ? 3 : bk & 16 ? 4 : 0;
+  S.setPreview(v ? v.root.position : null, L ? L.yaw : 0, v ? type : 0);
 }
 function survEnd(win, n) {
   if (App.screen !== 'game' && App.screen !== 'pause') return; App.screen = 'done';
-  exitLock(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
+  const S = App.world && App.world.surv, st = S ? S.stats : { kills: 0, built: 0, crates: 0 };
+  let best = null; if (S) for (const r of App.roster) { const k = S.info(r.id).kills; if (!best || k > best.k) best = { k, r }; }
+  exitLock(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p><p class="small">🧟 ${esc(t('svKills', { n: st.kills }))} · 🧱 ${esc(t('svBuilt', { n: st.built }))} · 📦 ${esc(t('svCrates', { n: st.crates }))}${best && App.roster.length > 1 && best.k > 0 ? '<br>🏅 ' + esc(t('svBest', { name: best.r.name || t('player', { n: best.r.slot + 1 }), n: best.k })) : ''}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
   on('#bAgain', () => startLevel(SURV_N)); on('#bMenu', () => goMenu());
 }
 function coinHud(w) {
@@ -295,10 +359,10 @@ function coinHud(w) {
   if (on) { const txt = '🪙 ' + w.coinGot + ' / ' + w.coins.length; if (el.textContent !== txt) el.textContent = txt; }
 }
 function updateWorldHud(dt) {
-  coinHud(App.world); survHud(App.world);
+  coinHud(App.world); survHud(App.world); survPreview(App.world);
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
-  const svT = !!(w && w.surv && App.screen === 'game' && touch.on && !App.shot); for (const id of ['#tWood', '#tStone', '#tTorch']) { const b = $(id); if (b && b.hidden === svT) b.hidden = !svT; }
+  const svT = !!(w && w.surv && App.screen === 'game' && touch.on && !App.shot); for (const id of ['#tWood', '#tStone', '#tTorch', '#tSpike', '#tCraft']) { const b = $(id); if (b && b.hidden === svT) b.hidden = !svT; }
   if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && (w.magnetic || w.hooks) && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? (w.hooks ? '🪝' : '🧲') : '🚗'; } $('#touch').classList.remove('drive'); return; }
   const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
   const me = v.root.position, seat = mySeat(L);
@@ -307,7 +371,7 @@ function updateWorldHud(dt) {
   const k = devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🚗' : 'R';
   let pr = '';
   if (seat) pr = t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k });
-  else if (w.surv && w.surv.nearRes({ cur: { p: me } })) pr = t('svGather', { k: k === '🚗' ? '🪓' : k });
+  else if (w.surv && (pr = survPrompt(w, me, L.id, k === '🚗' ? '🪓' : k))) { /* survival hint */ }
   else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
   const pe = $('#prompt'); if (pe.textContent !== pr) pe.textContent = pr; pe.hidden = !pr || App.screen !== 'game';
   const sd = $('#speedo');
@@ -337,6 +401,7 @@ function mapMarks(w, g, tp, me, sc, big) {
   if (w.ferryObj) { const p = w.ferryObj.tr.cur.p; dot(p.x, p.z, big ? 6 : 5, '#ffffff', 0); }
   for (const v of w.vehicles) { const p = v.tr.cur.p; dot(p.x, p.z, big ? 3.5 : 3, v.kind === 'boat' ? '#e8f6ff' : '#3a3f4a', 0); }
   g.font = `${big ? 22 : 18}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (w.surv) { const S = w.surv; for (const c of S.crates) if (!c.open) { const [X, Y] = dot(c.x, c.z, big ? 11 : 9, c.kind === 1 ? 'rgba(255,211,90,.95)' : c.kind === 2 ? 'rgba(198,155,255,.95)' : 'rgba(255,255,255,.85)', 0); g.fillText(c.kind === 1 ? '📻' : '📦', X, Y + 1); } const [RX, RY] = dot(S.radio.x, S.radio.z, big ? 13 : 11, S.radioFixed ? 'rgba(125,255,154,.95)' : 'rgba(255,120,100,.9)', 0); g.fillText('📡', RX, RY + 1); }
   for (const st of w.stations) { const [X, Y] = dot(st.x, st.z, big ? 13 : 11, 'rgba(255,255,255,.85)', 0); g.fillText(LV_ICON[LEVELS[st.lv].id] || '🎈', X, Y + 1); if (big) { g.font = '800 15px system-ui,sans-serif'; g.fillStyle = '#16243a'; g.fillText(t('lv_' + LEVELS[st.lv].id), X, Y + 24); g.font = '22px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; } }
   for (const [id, vv] of w.views) { if (vv === w.views.get(App.locals[0].id)) continue; const r = App.roster.find(q => q.id === id); dot(vv.root.position.x, vv.root.position.z, big ? 6 : 5, r ? r.color : '#ff8a5b', 2); }
 }
@@ -393,6 +458,8 @@ function playEvent(e) {
     case 'zap': strikeFx(v3); shakeAll(0.35); break;
     case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
     case 'rumble': shakeAll(0.7); break;
+    case 'roadopen': if (!quiet) { const nk = App.world && App.world.road ? App.world.road.next : ''; bigText('🌈 ' + t('roadOpen')); toast('➡️ ' + t('roadNext', { lv: nk ? t(nk) : '' }), 4200); } fx.confetti(v3.clone().setY(e.y + 2), 50); break;
+    case 'wx': if (App.screen === 'game' && WX[e.k]) toast(WX_ICON[WX[e.k]] + ' ' + t('wx_' + WX[e.k]), 2600); break;
     case 'night': bigText('🌙 ' + t('svNightN', { n: e.k, m: 5 })); toast(t('svNightTip'), 3500); break;
     case 'dawn': bigText('☀️ ' + t('svDawn')); break;
     case 'chop': fx.bits(v3, 8, ['#a9773f', '#7a5230', '#c99a5e']); break;
@@ -405,7 +472,20 @@ function playEvent(e) {
     case 'zdie': case 'zsplat': fx.puff(v3, 22, '#7d8a6a', 2.6, 0.25); fx.bits(v3, 12, ['#6e7a5a', '#4d5a3f']); break;
     case 'zburn': fx.puff(v3, 26, '#3a3a3a', 2.8, 0.3); fx.sparkle(v3, 10, '#ff9a3c'); break;
     case 'down': if (isLocalSlot(e.s)) toast(t('svDown', { n: e.k }), 3000); break;
-    case 'nores': if (isLocalSlot(e.s)) toast(t('svNoRes'), 1600); break;
+    case 'nores': if (isLocalSlot(e.s)) toast(e.k >= 10 ? t('svNoTool', { c: ['3🪵 2🪨', '2🪵 3🪨', '2🪵 4🪨'][e.k - 10] }) : t('svNoRes'), 1800); break;
+    case 'nobuild': if (isLocalSlot(e.s)) toast(t('svNoBuild'), 1200); break;
+    case 'swing': break;
+    case 'eat': if (isLocalSlot(e.s)) toast('🍎 ' + t('svEat'), 1400); break;
+    case 'fruit': fx.sparkle(v3, 6, '#ff6b5a'); break;
+    case 'craft': fx.sparkle(v3.clone().setY(e.y + 1), 16, '#ffd35a'); if (isLocalSlot(e.s)) toast(['🪓', '⛏️', '🗡️'][e.k] + ' ' + t(['svAxe', 'svPick', 'svSword'][e.k]), 2600); break;
+    case 'downed': { const r = App.roster.find(q => q.slot === e.s); toast('💀 ' + (isLocalSlot(e.s) ? t('svDownedMe') : t('svDownedFriend', { name: r ? r.name : t('player', { n: e.s + 1 }) })), 3600); break; }
+    case 'revive': fx.sparkle(v3.clone().setY(e.y + 1), 22, '#7dff9a'); toast('💚 ' + t('svRevived'), 2200); break;
+    case 'radio': fx.confetti(v3, 60); bigText('📻 ' + t('svRadioOk')); break;
+    case 'crates': if (App.screen === 'game') toast('🪂 ' + t('svCratesDrop'), 3400); break;
+    case 'crate': fx.sparkle(v3, 24, e.k >= 10 ? '#ffd35a' : e.k === 2 ? '#c69bff' : '#bfe6ff'); if (isLocalSlot(e.s)) toast(e.k >= 10 ? '📻 ' + t('svPart', { n: e.k - 10, m: 3 }) : '📦 ' + t('svLoot'), 2600); else if (e.k >= 10) toast('📻 ' + t('svPart', { n: e.k - 10, m: 3 }), 2600); break;
+    case 'boss': bigText('👑 ' + t('svBoss')); shakeAll(0.5); break;
+    case 'bossdie': fx.confetti(v3, 80); toast('👑 ' + t('svBossDown'), 3200); break;
+    case 'spike': fx.puff(v3, 4, '#9a2a2a', 0.8, 0.08); break;
     case 'svwin': survEnd(true, e.k); fx.confetti(v3.clone().setY(e.y + 3), 120); break;
     case 'svover': survEnd(false, Math.max(0, (e.k | 0) - 1)); break;
     case 'hook': fx.sparkle(v3, 12, '#ffe27a'); if (isLocalSlot(e.s) && !App.hookTip) { App.hookTip = 1; } break;
@@ -507,7 +587,7 @@ function tick(now, dt, render) {
     if (render) {
       if (cine.active) cine.update(dt);
       updateTfx(dt);
-      if (gfx.themeName === 'storm' && App.screen === 'game' && Math.random() < dt / 9) { gfx.lightning = Math.max(gfx.lightning || 0, 0.35); setTimeout(() => sfx('thunder'), 400 + Math.random() * 900); }
+      { const W = gfx.weather; W.set(App.mode === 'menu' ? 'clear' : (w.wx || 'clear')); const on = App.screen === 'game' || App.screen === 'pause'; ambientSet(on ? W.cur.rain : 0, on ? W.cur.wind + W.cur.snow * 0.4 : 0); }
       updateFeet(w); updateCameras(dt); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
     }
   }
@@ -531,7 +611,7 @@ function autoQuality(fps) {
 function readMerged(dev, dt) {
   if (dev !== 'any') return readDevice(dev, dt, settings);
   const a = readDevice('km', dt, settings);
-  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; a.build = a.build || b.build; a.stone = a.stone || b.stone; a.torch = a.torch || b.torch; break; }
+  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; a.bk |= b.bk; break; }
   return a;
 }
 function gatherInput(dt) {
@@ -545,7 +625,7 @@ function gatherInput(dt) {
     if (active && (keyEdge('KeyV') || (L.dev !== 'km' && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
     if (!active) L.selfie = false;
     const v = L.selfie && w.views.get(L.id);
-    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk: (o.build ? 1 : 0) | (o.stone ? 2 : 0) | (o.torch ? 4 : 0) };
+    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk: o.bk | 0 };
   }
   App.selfieToggle = false;
 }
@@ -731,7 +811,7 @@ function hostMsg(conn, m) {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
     const f = v => (typeof v === 'number' && isFinite(v) ? v : 0);
     let mx = f(m.mx), mz = f(m.mz); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 7 };
+    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 511 };
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
   } else if (m.t === 'ping') {
@@ -1052,7 +1132,7 @@ function controlsHtml() {
     <kbd>V</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
     <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span><kbd>🎮 Y</kbd><span>${esc(t('h_use'))}</span><kbd>W · S · A · D</kbd><span>${esc(t('h_drive'))}</span>
-    <kbd>Z · C · J · L</kbd><span>${esc(t('h_turn'))}</span><kbd>B · X · G</kbd><span>${esc(t('h_build'))}</span><kbd>🎮 L3 · Select · ▲</kbd><span>${esc(t('h_build'))}</span>
+    <kbd>Shift · 🎮 LB</kbd><span>${esc(t('h_sprint'))}</span><kbd>Z · C · J · L</kbd><span>${esc(t('h_turn'))}</span><kbd>B · X · G · N</kbd><span>${esc(t('h_build'))}</span><kbd>4 · 5 · 6</kbd><span>${esc(t('h_craft'))}</span><kbd>🎮 L3 · Select · ▲ · ▼</kbd><span>${esc(t('h_build'))}</span><kbd>🎮 ◀</kbd><span>${esc(t('h_craft'))}</span>
   </div>`;
 }
 function howScreen(back) {
@@ -1220,6 +1300,19 @@ function shot(name) {
       ps[0].input.use = true; hold(ps, 3, w); ps[0].input.mz = 1; hold(ps, 24, w); ps[0].input.mz = 0; face(ps[2], 0, 40); face(ps[3], 0, 40); ps[2].cheer = 4; hold(ps, 4, w);
       w.views.get(ps[0].id).say('Wiii!', 5); w.views.get(ps[3].id).say('🪢', 5);
       App.camOverride = { p: [6.5, 4.2, 26], t: [-0.5, 3.4, 37], fov: 56, span: 26 };
+    } else if (name === 'snow') {
+      const { w, ps } = shotSetup(0, BOTS); w.wx = 'snow'; gfx.weather.set('snow', true);
+      ps.forEach((p, i) => p.teleport(-2.6 + i * 1.7, 1.0, 6 + (i % 2) * 0.9)); hold(ps, 40, w); ps.forEach(p => face(p, 0.3, -4)); ps[1].cheer = 5; ps[3].input.emote = 2; hold(ps, 2, w); ps[3].input.emote = 0; hold(ps, 12, w);
+      w.views.get(ps[0].id).say('❄️⛄', 5);
+      App.camOverride = { p: [1.2, 2.4, -2.8], t: [-0.2, 1.1, 6.2], fov: 55, span: 24 };
+    } else if (name === 'skyroad') {
+      const { w, ps } = shotSetup(0, BOTS); const RD = w.road; RD.open = true;
+      const cps = w.checkpoints.filter(c => c && c.idx >= RD.cpStart).sort((a, b) => a.idx - b.idx), c0 = cps[0], G = RD.gate;
+      let fx = G.x - c0.x, fz = G.z - c0.z; const fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
+      ps.forEach((p, i) => p.teleport(c0.x + fx * (1.5 - i * 0.8) + fz * (i % 2 ? 1.2 : -1.2), c0.y + 1, c0.z + fz * (1.5 - i * 0.8) - fx * (i % 2 ? 1.2 : -1.2)));
+      hold(ps, 40, w); ps.forEach(p => face(p, G.x, G.z)); ps[0].input.jump = true; hold(ps, 8, w); ps[0].input.jump = false; ps[2].cheer = 4; hold(ps, 4, w);
+      w.views.get(ps[1].id).say(t('roadOpen'), 5);
+      App.camOverride = { p: [c0.x - fx * 9 + fz * 6, c0.y + 7, c0.z - fz * 9 - fx * 6], t: [c0.x + fx * 26, c0.y + 1, c0.z + fz * 26], fov: 58, span: 40 };
     } else if (name === 'survival') {
       const { w, ps } = shotSetup(SURV_N, BOTS); $('#ow').hidden = true;
       const S = w.surv, T = terrain(), G = 1.25, cx = -96, cz = -18, ix0 = Math.round(cx / G), iz0 = Math.round(cz / G); S.instant = true; S.clock = 146; S.night = 1;
