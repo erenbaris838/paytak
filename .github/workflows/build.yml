@@ -46,7 +46,8 @@ jobs:
           if git diff --cached --quiet; then echo "vendor up to date"; else git commit -m "Add three.js 0.170.0, Rapier 0.19.3 and PeerJS 1.5.4" && git push; fi
 
   deploy:
-    needs: vendor
+    needs: [vendor, desktop]
+    if: always() && needs.vendor.result == 'success'
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
@@ -65,7 +66,14 @@ jobs:
           rsync -a --exclude .git --exclude .github --exclude desktop ./ /tmp/site/
           python .github/store/icons.py /tmp/site
           touch /tmp/site/.nojekyll
-          ls -la /tmp/site /tmp/site/vendor
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: paytak-store
+          path: /tmp/site/store
+      - name: List site
+        run: |
+          ls -la /tmp/site /tmp/site/vendor; ls -la /tmp/site/store || true
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -157,6 +165,7 @@ jobs:
           cp -r vendor desktop/web/vendor
           python .github/store/icons.py desktop/web
           cp desktop/web/icon-512.png desktop/build/icon.png
+          python .github/store/appx_assets.py desktop/build/appx
       - name: Build Windows installer and zip
         working-directory: desktop
         shell: bash
@@ -170,6 +179,10 @@ jobs:
           path: |
             desktop/dist/*.exe
             desktop/dist/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paytak-store
+          path: desktop/dist/*.appx
       - name: Publish GitHub release
         shell: bash
         env:
