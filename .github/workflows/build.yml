@@ -173,6 +173,18 @@ jobs:
           npm install --no-audit --no-fund
           npx electron-builder --win --x64 --publish never
           ls -la dist
+      - name: Bundle the Store package (appxbundle)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $mk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $appx = Get-ChildItem dist\*.appx | Select-Object -First 1
+          $ver = (node -p "require('./package.json').version") + '.0'
+          New-Item -ItemType Directory -Force bundle | Out-Null
+          Copy-Item $appx.FullName bundle\
+          & $mk.FullName bundle /d bundle /p ("dist\" + $appx.BaseName + ".appxbundle") /bv $ver /o
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
           name: paytak-windows
@@ -182,7 +194,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: paytak-store
-          path: desktop/dist/*.appx
+          path: |
+            desktop/dist/*.appx
+            desktop/dist/*.appxbundle
       - name: Publish GitHub release
         shell: bash
         env:
