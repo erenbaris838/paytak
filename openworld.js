@@ -4,6 +4,8 @@ import { THREE, waterMesh, terrainMesh, roadMesh, palmMesh, starMesh, buoyMesh, 
 import { World } from './world.js';
 import { Survival } from './survival.js';
 import { LEVELS } from './levels.js';
+import { realTerrain, grassCarpet, realTree, realRock, realBush } from './nature.js';
+import R from './vendor/rapier.mjs';
 import { MAP, STATIONS, SPAWN, FERRY, FERRY_STOPS, RACES, STARS, BRIDGE, TOWN, MOUNTAIN, buildTerrain, smoothPath } from './islandmap.js';
 
 export const OPEN_WORLD = { id: 'world', theme: 'island', music: 7, build: B => buildWorld(B, false), world: true, free: true };
@@ -26,7 +28,7 @@ function buildWorld(B, surv) {
   const T = terrain(), gy = (x, z) => T.at(x, z), r = mulberry(2026);
   B.killY = -40; B.water = 0; B.open = true; B.T = T; B.stars = []; B.races = []; B.stations = []; B.npcs = [];
   B.heightfield(T);
-  B.root.add(terrainMesh(T, B.gfx.theme));
+  B.root.add(realTerrain(T, B.gfx.theme, { snowLine: 999, detail: B.gfx.quality === 'low' ? 0 : 1 })); B.chunkSize = 140; B.cullDist = 700;
   const wm = waterMesh(heightTex(T), B.gfx.theme); B.root.add(wm); B.anim.push(t => wm.userData.tick(t)); B.waterMesh = wm;
   B.checkpoint(SPAWN.x, gy(SPAWN.x, SPAWN.z), SPAWN.z, 0, { w: 8, d: 8, yaw: SPAWN.yaw, hidden: true });
   const roadPts = [];
@@ -81,7 +83,7 @@ function town(B, T, r) {
     const w = 7 + r() * 3, d = 6.5 + r() * 2.5, h = 3.4 + r() * 2.8, gy = T.at(x, z);
     B.house(x, gy - 0.1, z, w, d, h, yaw, { wall: PASTEL[Math.floor(r() * PASTEL.length)] });
     if (r() < 0.35) awning(B, x + Math.sin(yaw) * (d / 2 + 0.6), gy + 2.2, z + Math.cos(yaw) * (d / 2 + 0.6), w * 0.8, yaw, ['#ff5f57', '#4f9dff', '#3fcf86', '#ffb020'][Math.floor(r() * 4)]);
-    if (r() < 0.5) B.tree(x + Math.sin(yaw) * (d / 2 + 3) + Math.cos(yaw) * (w / 2 + 1.5), gy, z + Math.cos(yaw) * (d / 2 + 3) - Math.sin(yaw) * (w / 2 + 1.5), 0.75 + r() * 0.3);
+    if (r() < 0.5) rtree(B, x + Math.sin(yaw) * (d / 2 + 3) + Math.cos(yaw) * (w / 2 + 1.5), gy, z + Math.cos(yaw) * (d / 2 + 3) - Math.sin(yaw) * (w / 2 + 1.5), 0.6 + r() * 0.25, r() < 0.4 ? 'birch' : 'oak', Math.floor(x * 7 + z));
   }
   // climbable crates up to a roof star
   const sx = -48, sz = -6; B.crate(sx + 4, T.at(sx + 4, sz + 4), sz + 4, 1.2); B.crate(sx + 5.4, T.at(sx + 5.4, sz + 4.2), sz + 4.2, 1); B.barrel(sx + 4.8, T.at(sx + 4.8, sz + 6), sz + 6);
@@ -154,10 +156,10 @@ function umbrella(B, x, y, z, col) {
 function islets(B, T, r) {
   for (const I of [[-300, -170], [330, 252], [-330, 150], [75, 338], [-70, -345], [62, -300]]) {
     const [x, z] = I; for (let k = 0; k < 3; k++) { const a = r() * PI * 2, d = 5 + r() * 7, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; palm(B, px, T.at(px, pz), pz, 0.7 + r() * 0.4, k + x); }
-    for (let k = 0; k < 4; k++) { const a = r() * PI * 2, d = 8 + r() * 6, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; B.rock(px, T.at(px, pz) - 0.2, pz, 0.9 + r() * 1.2); }
+    for (let k = 0; k < 4; k++) { const a = r() * PI * 2, d = 8 + r() * 6, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; rrock(B, px, T.at(px, pz) - 0.2, pz, 0.9 + r() * 1.2, k); }
   }
   // storm islet: dark rocks; lighthouse islet: an old little lighthouse
-  for (let k = 0; k < 10; k++) { const a = k / 10 * PI * 2, px = 215 + Math.cos(a) * (14 + r() * 8), pz = -262 + Math.sin(a) * (12 + r() * 8); B.rock(px, T.at(px, pz) - 0.3, pz, 1.4 + r() * 1.6); }
+  for (let k = 0; k < 10; k++) { const a = k / 10 * PI * 2, px = 215 + Math.cos(a) * (14 + r() * 8), pz = -262 + Math.sin(a) * (12 + r() * 8); rrock(B, px, T.at(px, pz) - 0.3, pz, 1.4 + r() * 1.6, k + 5); }
   const lx = -150, lz = 314, ly = T.at(lx, lz);
   for (let i = 0; i < 4; i++) B.cyl(lx, ly + 1 + i * 2, lz, 1.6 - i * 0.15, 2, { mat: i % 2 ? 'red' : 'white' });
   B.cyl(lx, ly + 9.2, lz, 1.1, 0.4, { mat: 'rubber' }); const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.7, 14, 10), B.M.get('glow')); lamp.position.set(lx, ly + 9.9, lz); B.root.add(lamp);
@@ -325,17 +327,21 @@ function scatter(B, T, r, nearRoad) {
   let n = 0;
   for (let i = 0; i < 900 && n < 210; i++) {
     const x = -175 + r() * 350, z = -130 + r() * 260, y = T.at(x, z); if (y < 2.2 || !ok(x, z) || nearRoad(x, z, 7)) continue;
-    const sl = Math.abs(T.at(x + 2, z) - T.at(x - 2, z)) + Math.abs(T.at(x, z + 2) - T.at(x, z - 2)); if (sl > 3) { if (r() < 0.5) B.rock(x, y - 0.2, z, 0.8 + r() * 1.4); continue; }
-    if (y > 9) B.tree(x, y - 0.1, z, 0.8 + r() * 0.5, 'pine'); else if (r() < 0.75) B.tree(x, y - 0.1, z, 0.75 + r() * 0.55, r() < 0.3 ? 'pine' : null); else B.bush(x, y, z, 0.8 + r() * 0.5);
+    const sl = Math.abs(T.at(x + 2, z) - T.at(x - 2, z)) + Math.abs(T.at(x, z + 2) - T.at(x, z - 2)); if (sl > 3) { if (r() < 0.5) rrock(B, x, y - 0.2, z, 0.8 + r() * 1.4, i); continue; }
+    if (y > 9) rtree(B, x, y - 0.1, z, 0.75 + r() * 0.4, 'pine', i); else if (r() < 0.75) rtree(B, x, y - 0.1, z, 0.7 + r() * 0.45, r() < 0.3 ? 'pine' : r() < 0.3 ? 'birch' : 'oak', i); else { const b = realBush(i, 0.8 + r() * 0.5); B.add(b, x, y - 0.05, z); }
     n++;
   }
   // sandy coast palms on the main island
   for (let i = 0; i < 400 && n < 260; i++) { const a = r() * PI * 2, x = Math.cos(a) * 180 * (0.84 + r() * 0.08), z = Math.sin(a) * 135 * (0.84 + r() * 0.08), y = T.at(x, z); if (y < 0.7 || y > 2.4 || !ok(x, z) || nearRoad(x, z, 6) || (z > 110 && Math.abs(x + 8) < 50)) continue; palm(B, x, y, z, 0.75 + r() * 0.4, i); n++; }
   // grass blades around the town and fields
-  const q = B.gfx.quality, dens = q === 'high' ? 2.2 : q === 'medium' ? 1 : 0; if (!dens) return;
-  const pts = [], R = 120, cnt = Math.floor(PI * R * R * dens * 0.35);
-  for (let i = 0; i < cnt; i++) { const a = r() * PI * 2, d = Math.sqrt(r()) * R, x = TOWN.x + Math.cos(a) * d, z = 10 + Math.sin(a) * d, y = T.at(x, z); if (y < 2.1 || y > 12 || Math.hypot(x - TOWN.x, z - 18) < 18 || nearRoad(x, z, 5) || (Math.abs(x - 40) < 23 && Math.abs(z + 34) < 15)) continue; pts.push([x, y, z, r()]); }
-  if (pts.length) { const m = grassField(B.M, pts, B.gfx.theme); m.userData.noBatch = true; B.root.add(m); }
+  const q = B.gfx.quality; if (q === 'low') return;
+  // road mask on a coarse grid so grass never grows on the asphalt
+  const S = 512, mask = new Uint8Array(S * S), cs = T.size / S;
+  for (const R0 of T.roads) { const rad = R0.w / 2 + 1.2, rc = Math.ceil(rad / cs); for (const p of R0.pts) { const ci = Math.floor((p.x - T.x0) / cs), cj = Math.floor((p.z - T.z0) / cs); for (let a = -rc; a <= rc; a++) for (let b = -rc; b <= rc; b++) { const ii = ci + a, jj = cj + b; if (ii < 0 || jj < 0 || ii >= S || jj >= S) continue; if (Math.hypot(a, b) * cs <= rad) mask[jj * S + ii] = 1; } } }
+  const onRoad = (x, z) => { const ii = Math.floor((x - T.x0) / cs), jj = Math.floor((z - T.z0) / cs); return ii >= 0 && jj >= 0 && ii < S && jj < S && mask[jj * S + ii] === 1; };
+  const dens = (x, z) => { const y = T.at(x, z); if (y < 2.0 || y > 30 || onRoad(x, z) || Math.hypot(x - TOWN.x, z - 18) < 18 || (Math.abs(x - 40) < 23 && Math.abs(z + 34) < 15)) return 0; const sl = Math.abs(T.at(x + 2, z) - T.at(x - 2, z)) + Math.abs(T.at(x, z + 2) - T.at(x, z - 2)); return Math.max(0, 1 - sl / 2.4) * Math.min(1, (y - 2.0) * 1.5); };
+  const g = grassCarpet(T, dens, { count: q === 'high' ? 48000 : 24000, radius: q === 'high' ? 32 : 24, c1: '#4d7a2a', c2: '#9cbb55' }); B.root.add(g);
+  B.anim.push(() => { const cams = B.gfx._cams; if (cams && cams[0]) g.userData.follow(cams[0]); });
 }
 
 /* ---------------- dolphins, gulls ---------------- */
@@ -386,3 +392,6 @@ export function updateNpcs(w, dt, near, say) {
     v.update({ pos: new V3(x, y, z), yaw, vel: n.wave > 0 ? new V3() : vel, gvel: null, ground: true, hands, grab: [false, false], dizzy: false, cheer: false, look: 0, lookYaw: yaw, flop: false, rot: null, emote: 0, launched: false }, dt);
   }
 }
+
+function rtree(B, x, y, z, s, kind, seed) { const m = realTree(seed, s, kind); B.add(m, x, y - 0.1, z); B.staticCol(R.ColliderDesc.cylinder(1.6 * s, (kind === 'pine' ? 0.3 : 0.36) * s), x, y + 1.5 * s, z); }
+function rrock(B, x, y, z, s, seed) { const m = realRock(seed, s * 0.9, false); B.add(m, x, y - s * 0.15, z); B.staticCol(R.ColliderDesc.ball(s * 0.6), x, y + s * 0.05, z); }

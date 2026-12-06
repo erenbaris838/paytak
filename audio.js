@@ -243,19 +243,76 @@ export function ambientSet(rain, wind) {
   amb.wind.g.gain.setTargetAtTime(Math.max(0, wd - 0.15) * 0.07, n, 0.9); amb.wind.fl.frequency.setTargetAtTime(260 + Math.sin(n * 0.37) * 110 + wd * 180, n, 1.2);
 }
 let eng = null;
+// Engine sound: a small simulation of rpm and a 5-speed gearbox (cars) or an outboard motor (boats).
+// Layers: a harmonic engine tone at the firing frequency, a rough sub-rumble, intake/exhaust noise pulsing with
+// the cylinders, a load-dependent low-pass and soft saturation. Shifting cuts the throttle, drops the revs and clicks.
+const GEARS = [0, 7, 12.5, 18, 23.5, 29.5]; // speed (m/s) at the redline in each gear
+const IDLE = 850, RED = 6900;
+function shaper(k) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * k) / Math.tanh(k); } return c; }
+function shiftClick(dest, hard) {
+  const t = ctx.currentTime;
+  noise(t, 0.05, 0.35, dest, 'bandpass', 2400, 900, 4); osc('square', 120, 60, t, 0.05, 0.08, dest);
+  if (hard) noise(t + 0.02, 0.32, 0.12, dest, 'highpass', 3200, 6000, 0.7); // turbo blow-off "pssh"
+}
+function pop(dest) { const t = ctx.currentTime; noise(t, 0.06, 0.55, dest, 'lowpass', 700, 200, 1.2); osc('sine', 90, 40, t, 0.08, 0.25, dest); }
 export function engineSet(st) {
-  if (!ctx) return;
-  if (!st) { if (eng) { const e = eng; eng = null; const n = ctx.currentTime; e.g.gain.cancelScheduledValues(n); e.g.gain.setValueAtTime(e.g.gain.value, n); e.g.gain.linearRampToValueAtTime(0, n + 0.25); setTimeout(() => { try { e.o1.stop(); e.o2.stop(); e.ns.stop(); } catch (x) {} }, 400); } return; }
+  if (!ctx) return null;
+  if (!st) { if (eng) { const e = eng; eng = null; const n = ctx.currentTime; e.g.gain.cancelScheduledValues(n); e.g.gain.setValueAtTime(e.g.gain.value, n); e.g.gain.linearRampToValueAtTime(0, n + 0.3); setTimeout(() => { for (const s of e.srcs) try { s.stop(); } catch (x) {} }, 450); } return null; }
+  const boat = st.kind === 'boat';
   if (!eng || eng.kind !== st.kind) {
     engineSet(null);
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain(), ns = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
-    o1.type = 'sawtooth'; o2.type = 'square'; lp.type = 'lowpass'; lp.frequency.value = 500; g.gain.value = 0;
-    ns.buffer = noiseBuf; ns.loop = true; nf.type = 'bandpass'; nf.frequency.value = st.kind === 'boat' ? 500 : 1400; nf.Q.value = 0.8; ng.gain.value = st.kind === 'boat' ? 0.5 : 0.15;
-    o1.connect(lp); o2.connect(lp); ns.connect(nf); nf.connect(ng); ng.connect(lp); lp.connect(g); g.connect(sfxBus);
-    o1.start(); o2.start(); ns.start(); eng = { kind: st.kind, o1, o2, lp, g, ns, ng };
+    const g = ctx.createGain(); g.gain.value = 0; g.connect(sfxBus);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.9; lp.frequency.value = 600;
+    const ws = ctx.createWaveShaper(); ws.curve = shaper(boat ? 2.2 : 1.6); ws.oversample = '2x';
+    const pre = ctx.createGain(); pre.gain.value = 0.7; pre.connect(ws); ws.connect(lp); lp.connect(g);
+    // harmonic engine tone
+    const H = boat ? [0, 1, 0.9, 0.55, 0.62, 0.35, 0.4, 0.2, 0.25, 0.12, 0.14, 0.08, 0.09] : [0, 1, 0.55, 0.18, 0.42, 0.12, 0.26, 0.07, 0.16, 0.05, 0.08, 0.03, 0.05];
+    const wave = ctx.createPeriodicWave(new Float32Array(H.length), new Float32Array(H));
+    const o1 = ctx.createOscillator(); o1.setPeriodicWave(wave); const g1 = ctx.createGain(); g1.gain.value = 0.55; o1.connect(g1); g1.connect(pre);
+    // uneven firing: half-order rumble with a slow random wobble
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; const g2 = ctx.createGain(); g2.gain.value = boat ? 0.12 : 0.32; const l2 = ctx.createBiquadFilter(); l2.type = 'lowpass'; l2.frequency.value = 220; o2.connect(l2); l2.connect(g2); g2.connect(pre);
+    const wob = ctx.createOscillator(); wob.frequency.value = 3.1; const wg = ctx.createGain(); wg.gain.value = 1.5; wob.connect(wg); wg.connect(o2.frequency);
+    // intake / exhaust noise, pulsed by the cylinders
+    const ns = ctx.createBufferSource(); ns.buffer = noiseBuf; ns.loop = true; const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = 0.9; nf.frequency.value = 900;
+    const am = ctx.createGain(); am.gain.value = 0; const amo = ctx.createOscillator(); amo.type = 'sine'; const amg = ctx.createGain(); amg.gain.value = 0.5; amo.connect(amg); amg.connect(am.gain);
+    const ng = ctx.createGain(); ng.gain.value = 0; ns.connect(nf); nf.connect(am); am.connect(ng); ng.connect(pre);
+    // boats: water rushing past the hull
+    let wn = null, wf = null; if (boat) { const s2 = ctx.createBufferSource(); s2.buffer = noiseBuf; s2.loop = true; s2.playbackRate.value = 0.6; wf = ctx.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 500; wn = ctx.createGain(); wn.gain.value = 0; s2.connect(wf); wf.connect(wn); wn.connect(g); s2.start(); eng = { s2 }; }
+    const srcs = [o1, o2, wob, ns, amo]; if (eng && eng.s2) srcs.push(eng.s2);
+    for (const o of [o1, o2, wob, amo]) o.start(); ns.start(Math.random());
+    eng = { kind: st.kind, g, lp, o1, o2, nf, am, amo, ng, wn, wf, srcs, rpm: IDLE, gear: 1, shiftT: 0, t: ctx.currentTime, load: 0, popT: 0, hiLoad: 0, limT: 0 };
   }
-  const n = ctx.currentTime, sp = Math.min(1.3, Math.abs(st.speed) / 22), th = Math.abs(st.thr || 0), boat = st.kind === 'boat';
-  const f = (boat ? 38 : 48) + sp * (boat ? 70 : 120) + th * 18;
-  eng.o1.frequency.setTargetAtTime(f, n, 0.08); eng.o2.frequency.setTargetAtTime(f * 0.5, n, 0.08); eng.lp.frequency.setTargetAtTime(380 + sp * 900 + th * 500, n, 0.1);
-  eng.g.gain.setTargetAtTime((0.05 + th * 0.05 + sp * 0.04) * (st.vol ?? 1), n, 0.1);
+  const n = ctx.currentTime, dt = Math.min(0.1, Math.max(0.001, n - eng.t)); eng.t = n;
+  const v = Math.abs(st.speed || 0), thr = st.thr || 0, gas = Math.max(0, boat ? Math.abs(thr) : (st.speed < -0.5 ? -thr : thr));
+  let target, load = gas;
+  if (boat) { target = IDLE + 300 + gas * 5200 * (0.55 + 0.45 * Math.min(1, v / 14)); eng.gear = 0; }
+  else {
+    const reverse = st.speed < -0.5 || (v < 0.6 && thr < -0.05);
+    if (reverse) eng.gear = -1; else if (eng.gear < 1) eng.gear = 1;
+    if (eng.shiftT > 0) eng.shiftT -= dt;
+    const g = Math.max(1, eng.gear), rpmAt = gg => IDLE + v / GEARS[gg] * (RED - IDLE);
+    if (eng.gear > 0 && eng.shiftT <= 0) {
+      const braking = thr < -0.05 && st.speed > 0.5, up = gas > 0.6 ? 6200 : gas > 0.15 ? 3900 : 2700, down = gas > 0.6 ? 2900 : braking ? 2400 : 1500;
+      if (rpmAt(g) > up && g < 5) { eng.gear++; eng.shiftT = gas > 0.6 ? 0.2 : 0.3; shiftClick(eng.g, gas > 0.7 && eng.rpm > 5600); }
+      else if (rpmAt(g) < down && g > 1) { eng.gear--; eng.shiftT = 0.14; shiftClick(eng.g, false); eng.rpm += 600; }
+    }
+    const gr = eng.gear < 0 ? 1.4 : Math.max(1, eng.gear);
+    target = eng.gear < 0 ? IDLE + v / 7 * 3500 : rpmAt(gr);
+    if (eng.gear === 1 && v < 5) target = Math.max(target, IDLE + gas * 2600 * (1 - v / 6)); // clutch slip on take-off
+    if (v < 0.5 && gas > 0.05) target = IDLE + gas * 4200; // revving in place
+    if (eng.shiftT > 0) load *= 0.12;
+  }
+  if (target > RED) { target = RED; eng.limT += dt; if (eng.limT % 0.11 < 0.05) { load *= 0.1; target = RED - 500; } } else eng.limT = 0;
+  eng.rpm += (Math.max(IDLE * 0.95, target) - eng.rpm) * Math.min(1, dt * (eng.shiftT > 0 ? 16 : boat ? 4 : 9));
+  eng.load += (load - eng.load) * Math.min(1, dt * 10);
+  // crackle when lifting off at high revs
+  if (!boat) { if (load > 0.6) eng.hiLoad = 0.8; eng.hiLoad = Math.max(0, eng.hiLoad - dt); eng.popT -= dt; if (load < 0.1 && eng.hiLoad > 0 && eng.rpm > 3800 && eng.popT <= 0) { eng.popT = 0.07 + Math.random() * 0.12; if (Math.random() < 0.45) pop(eng.g); } }
+  const rpm = eng.rpm, f = rpm / 60 * (boat ? 1 : 2), L = eng.load, r = rpm / RED, vol = st.vol ?? 1;
+  eng.o1.frequency.setTargetAtTime(f, n, 0.03); eng.o2.frequency.setTargetAtTime(f * 0.5, n, 0.03); eng.amo.frequency.setTargetAtTime(f, n, 0.03);
+  eng.nf.frequency.setTargetAtTime(Math.min(6000, f * (boat ? 6 : 5) + 300), n, 0.05);
+  eng.lp.frequency.setTargetAtTime(260 + r * 1500 + L * 2600, n, 0.05);
+  eng.ng.gain.setTargetAtTime((0.12 + L * 0.55) * (boat ? 1.2 : 1), n, 0.05); eng.am.gain.setTargetAtTime(0.5, n, 0.1);
+  eng.g.gain.setTargetAtTime((0.05 + L * 0.07 + r * 0.06) * vol, n, 0.06);
+  if (eng.wn) { eng.wn.gain.setTargetAtTime(Math.min(0.12, v * 0.008) * vol, n, 0.2); eng.wf.frequency.setTargetAtTime(300 + v * 60, n, 0.2); }
+  return { rpm, gear: eng.gear, red: RED };
 }

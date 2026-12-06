@@ -109,6 +109,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 .split-label{position:fixed;font:900 14px var(--font);color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5}
 /* 2.0: cutscenes, map, character creator, chat */
 #cine{position:fixed;inset:0;z-index:12;pointer-events:auto;cursor:pointer}
+body.ingame #view,body.mlock #view{cursor:none}
 #cine::before,#cine::after{content:"";position:absolute;left:0;right:0;height:0;background:#0b0f1c;transition:height .5s ease}
 #cine::before{top:0}#cine::after{bottom:0}
 #cine.on::before,#cine.on::after{height:11vh}
@@ -168,12 +169,12 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 #mini{position:absolute;right:max(14px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 50px);width:164px;height:164px;border-radius:50%;box-shadow:0 0 0 3px #fff,0 6px 18px rgba(0,0,0,.25);background:#1f6aa5}
 #prompt{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 52px);transform:translateX(-50%);background:rgba(20,30,48,.84);color:#fff;border-radius:14px;padding:8px 14px;font-weight:800;white-space:nowrap}
 #speedo{position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));background:rgba(20,30,48,.8);color:#fff;border-radius:16px;padding:6px 14px;font:900 28px var(--font);text-align:center;min-width:84px}
-#speedo small{display:block;font-size:11px;opacity:.75;font-weight:800}
+#speedo small{display:block;font-size:11px;opacity:.75;font-weight:800}#speedo .gear{position:absolute;left:-34px;top:8px;width:28px;height:28px;border-radius:9px;background:rgba(20,30,48,.85);font-size:18px;line-height:28px}#speedo .rpm{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.18);margin-top:4px;overflow:hidden}#speedo .rpm i{display:block;height:100%;transition:width .08s}
 #racebox{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 46px);transform:translateX(-50%);background:rgba(20,30,48,.82);color:#ffd84a;border-radius:16px;padding:6px 16px;font:900 24px var(--font);text-align:center}
 #racebox small{display:block;font-size:12px;color:#fff;opacity:.8}
 #bigmap{position:fixed;inset:0;margin:auto;width:min(88vmin,760px);height:min(88vmin,760px);border-radius:26px;box-shadow:0 0 0 4px #fff,0 20px 60px rgba(0,0,0,.45);z-index:12;background:#1f6aa5;pointer-events:none}
 #tUse{width:64px;height:64px;font-size:28px;right:calc(max(24px,env(safe-area-inset-right)) + 96px);bottom:max(30px,env(safe-area-inset-bottom))}
-#touch .sv{width:50px;height:50px;font-size:22px;bottom:max(16px,env(safe-area-inset-bottom))}#tWood{left:calc(max(18px,env(safe-area-inset-left)) + 180px)}#tStone{left:calc(max(18px,env(safe-area-inset-left)) + 240px)}#tTorch{left:calc(max(18px,env(safe-area-inset-left)) + 300px)}#tSpike{left:calc(max(18px,env(safe-area-inset-left)) + 360px)}#tCraft{left:calc(max(18px,env(safe-area-inset-left)) + 420px)}.touchon #svHud .svk{display:none}@media (max-height:500px){#svHud{font-size:13px!important;padding:6px 10px!important;min-width:0!important}}
+#touch .sv{width:50px;height:50px;font-size:22px;bottom:max(16px,env(safe-area-inset-bottom))}#tWood{left:calc(max(18px,env(safe-area-inset-left)) + 180px)}#tStone{left:calc(max(18px,env(safe-area-inset-left)) + 240px)}#tTorch{left:calc(max(18px,env(safe-area-inset-left)) + 300px)}#tSpike{left:calc(max(18px,env(safe-area-inset-left)) + 360px)}#tCraft{left:calc(max(18px,env(safe-area-inset-left)) + 420px)}#tFire{left:calc(max(18px,env(safe-area-inset-left)) + 480px)}.touchon #svHud .svk{display:none}@media (max-height:500px){#svHud{font-size:13px!important;padding:6px 10px!important;min-width:0!important}}
 #touch.drive #tGL,#touch.drive #tGR,#touch.drive #tFlop,#touch.drive #tSelfie{display:none}
 .touchon #speedo{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 200px)}
 @media (max-width:620px){#mini{width:112px;height:112px}}
@@ -191,7 +192,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 </div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div><div class="tb sv" id="tWood" hidden>🪵</div><div class="tb sv" id="tStone" hidden>🪨</div><div class="tb sv" id="tTorch" hidden>🔥</div><div class="tb sv" id="tSpike" hidden>📍</div><div class="tb sv" id="tCraft" hidden>🔨</div>
+  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div><div class="tb sv" id="tWood" hidden>🪵</div><div class="tb sv" id="tStone" hidden>🪨</div><div class="tb sv" id="tTorch" hidden>🔥</div><div class="tb sv" id="tSpike" hidden>📍</div><div class="tb sv" id="tCraft" hidden>🔨</div><div class="tb sv" id="tFire" hidden>🏕️</div>
   <div class="tb" id="tPause">☰</div>
 </div>
 <div id="ow" hidden><div id="starc"></div><canvas id="mini" width="328" height="328"></canvas><div id="prompt" hidden></div><div id="speedo" hidden></div><div id="racebox" hidden></div></div>
@@ -212,6 +213,7 @@ input.codein{width:100%;font:900 34px var(--font);letter-spacing:.2em;text-align
 <script src="lang3.js"></script>
 <script src="lang4.js"></script>
 <script src="lang5.js"></script>
+<script src="lang6.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

@@ -1321,8 +1321,9 @@ export class World {
     const visit = (o) => {
       if (o.userData.noBatch) return;
       if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry && !o.onBeforeRender.toString().includes('pos')) {
-        const g = o.geometry, attrs = Object.keys(g.attributes).sort().join(','), key = o.material.uuid + '|' + attrs + '|' + (g.index ? 1 : 0);
-        let e = groups.get(key); if (!e) { e = { mat: o.material, list: [], cast: false, recv: false }; groups.set(key, e); }
+        const g = o.geometry, attrs = Object.keys(g.attributes).sort().join(','), C = this.chunkSize, me = o.matrixWorld.elements;
+        const ck = C ? Math.floor(me[12] / C) + ',' + Math.floor(me[14] / C) : '', key = o.material.uuid + '|' + attrs + '|' + (g.index ? 1 : 0) + '|' + ck;
+        let e = groups.get(key); if (!e) { e = { mat: o.material, list: [], cast: false, recv: false, ck }; groups.set(key, e); }
         e.list.push(o); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow;
       }
       for (const c of o.children) visit(c);
@@ -1330,11 +1331,12 @@ export class World {
     for (const c of root.children) visit(c);
     let merged = 0;
     for (const e of groups.values()) {
-      if (e.list.length < 2) continue;
+      if (e.list.length < 2 && !e.ck) continue;
       const geos = e.list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); return g; });
       let geo = null; try { geo = mergeGeometries(geos, false); } catch (err) { geo = null; }
       geos.forEach(g => g.dispose()); if (!geo) continue;
       const mesh = new THREE.Mesh(geo, e.mat); mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.userData.noBatch = true; root.add(mesh);
+      if (e.ck) { geo.computeBoundingSphere(); (this.chunkMeshes || (this.chunkMeshes = [])).push(mesh); }
       e.list.forEach(m => victims.push(m)); merged += e.list.length;
     }
     for (const m of victims) { if (m.parent) m.parent.remove(m); }
@@ -1448,7 +1450,14 @@ export class World {
     for (const v of this.vehicles) v.visual(dt);
     this.visuals(dt);
   }
+  // big maps: hide merged chunks that are far from every camera (fog hides the edge)
+  cullChunks() {
+    const cams = this.gfx._cams; if (!this.chunkMeshes || !cams || !cams.length) return;
+    const D = this.cullDist || 320;
+    for (const m of this.chunkMeshes) { const bs = m.geometry.boundingSphere; let vis = false; for (const c of cams) { const dx = bs.center.x - c.position.x, dz = bs.center.z - c.position.z; if (dx * dx + dz * dz < (D + bs.radius) * (D + bs.radius)) { vis = true; break; } } m.visible = vis; }
+  }
   visuals(dt) {
+    this.cullChunks();
     for (const d of this.devices) if (d.visual) d.visual();
     for (const f of this.anim) f(this.time, dt);
     this.updateGuide(dt || 0.016);

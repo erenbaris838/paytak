@@ -54,6 +54,7 @@ export const THEMES = {
   noon: { top: '#2b7ed6', horizon: '#c6e3f6', bottom: '#fff7e8', sun: '#fff4dc', sunDir: [-0.35, 0.8, 0.3], sunInt: 2.9, hemiSky: '#dcefff', hemiGround: '#c8b07a', hemiInt: 0.85, fog: '#cfe5f4', fogNear: 70, fogFar: 340, grass: '#91c957', grass2: '#73b04a', dirt: '#c49465', rock: '#d1b38c', rock2: '#9a7c5c', cloud: '#ffffff', cloudShade: '#e4ecf3', env: 0.45, exposure: 1.0, lamps: 0 },
   sunset: { top: '#4a5aa8', horizon: '#ffb07c', bottom: '#ffd7b0', sun: '#ffc48a', sunDir: [-0.62, 0.26, 0.6], sunInt: 2.6, hemiSky: '#ffd2b0', hemiGround: '#8a6a7a', hemiInt: 0.85, fog: '#f3c1a2', fogNear: 65, fogFar: 320, grass: '#86c262', grass2: '#6aa95a', dirt: '#b27f5f', rock: '#c49a8a', rock2: '#7e5f62', cloud: '#fff1e6', cloudShade: '#f0b8a6', env: 0.4, exposure: 1.0, lamps: 0.4 },
   storm: { top: '#2b3550', horizon: '#76839a', bottom: '#a3adbd', sun: '#d6deea', sunDir: [0.35, 0.72, 0.4], sunInt: 1.7, hemiSky: '#a9b7cc', hemiGround: '#4f5c50', hemiInt: 0.95, fog: '#7f8ca2', fogNear: 55, fogFar: 280, grass: '#6fa35a', grass2: '#57894d', dirt: '#7e6a58', rock: '#8f8c8a', rock2: '#5d5a5e', cloud: '#a3adbd', cloudShade: '#5c677c', env: 0.38, exposure: 1.06, lamps: 0.7 },
+  wild: { top: '#3a74b4', horizon: '#bccfdc', bottom: '#d3dee6', sun: '#fff0d4', sunDir: [-0.45, 0.62, 0.4], sunInt: 3.1, hemiSky: '#cde0f2', hemiGround: '#7a7258', hemiInt: 1.0, fog: '#b9cad8', fogNear: 70, fogFar: 470, grass: '#5b7f34', grass2: '#486b2a', dirt: '#6e5a40', rock: '#8a8580', rock2: '#5d5a55', cloud: '#ffffff', cloudShade: '#d6dfe8', env: 0.5, exposure: 1.0, lamps: 0, sea: true },
   island: { top: '#1f7ad8', horizon: '#bfe2f6', bottom: '#d9eefa', sun: '#fff3d6', sunDir: [-0.42, 0.74, 0.36], sunInt: 2.9, hemiSky: '#d8eeff', hemiGround: '#b9b08a', hemiInt: 0.9, fog: '#c9e4f4', fogNear: 150, fogFar: 820, grass: '#7fc457', grass2: '#62ad4b', dirt: '#c49465', rock: '#c9b08e', rock2: '#93795f', cloud: '#ffffff', cloudShade: '#e2ecf4', env: 0.45, exposure: 1.0, lamps: 0, sea: true },
   jungle: { top: '#3d86cc', horizon: '#e6dcb0', bottom: '#f1ecd6', sun: '#ffe6b8', sunDir: [0.38, 0.6, -0.5], sunInt: 2.8, hemiSky: '#d2ead8', hemiGround: '#6f8a4a', hemiInt: 0.85, fog: '#d3e2c6', fogNear: 60, fogFar: 300, grass: '#5fae4a', grass2: '#3f8f3c', dirt: '#8a6440', rock: '#a29478', rock2: '#6d6252', cloud: '#ffffff', cloudShade: '#d8e6dc', env: 0.45, exposure: 1.0, lamps: 0.2 },
   dusk: { top: '#1c2458', horizon: '#8d78b8', bottom: '#e6b9cf', sun: '#ffd1b0', sunDir: [0.55, 0.2, -0.65], sunInt: 1.7, hemiSky: '#a8a6e0', hemiGround: '#5a4a6a', hemiInt: 0.8, fog: '#9a88bf', fogNear: 60, fogFar: 300, grass: '#68b273', grass2: '#4f9a6a', dirt: '#8a6a6a', rock: '#9c8aa6', rock2: '#5e5070', cloud: '#f4e6ff', cloudShade: '#a99ac8', env: 0.35, exposure: 1.08, lamps: 1 }
@@ -380,7 +381,7 @@ export class Gfx {
       const hi = this.quality === 'high', ao = this.ao = new GTAOPass(this.scene, this.camera, w, h);
       ao.output = GTAOPass.OUTPUT.Default; ao.blendIntensity = 0.85;
       // sprites (speech bubbles, labels) and see-through effects must not cast ambient occlusion
-      ao.overrideVisibility = function () { const cache = this._visibilityCache; this.scene.traverse(o => { cache.set(o, o.visible); if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent && o.material.depthWrite === false)) o.visible = false; }); };
+      ao.overrideVisibility = function () { const cache = this._visibilityCache; this.scene.traverse(o => { cache.set(o, o.visible); if (o.isPoints || o.isLine || o.isSprite || (o.material && ((o.material.transparent && o.material.depthWrite === false) || o.material.alphaTest > 0))) o.visible = false; }); };
       ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: hi ? 12 : 6, distanceFallOff: 1, screenSpaceRadius: false });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: hi ? 6 : 4, rings: 2, samples: hi ? 12 : 6 });
       c.addPass(ao);
@@ -401,6 +402,7 @@ export class Gfx {
     s.target.position.set(fx, fy, fz); s.position.set(fx + this.sunDir.x * 70, fy + this.sunDir.y * 70, fz + this.sunDir.z * 70);
   }
   render(views, time) {
+    this._cams = views.map(v => v.camera);
     this.skyMat.uniforms.time.value = time; this.floorMat.uniforms.time.value = time; WIND.value = time;
     if (this.grade) { const gu = this.grade.uniforms; gu.uTime.value = time; gu.uShake.value = Math.max(this.flash || 0, (this.lightning || 0) * 0.8);
       const cam = views[0].camera, sp = this._sp || (this._sp = new V3()); sp.copy(cam.position).addScaledVector(this.sunDir, 400).project(cam); const vis = sp.z < 1 ? Math.max(0, 1 - Math.max(Math.abs(sp.x), Math.abs(sp.y)) * 0.55) : 0; gu.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); gu.uSunAmt.value = vis * (this.themeName === 'storm' ? 0.2 : this.themeName === 'dusk' ? 0.6 : 1); gu.uSunCol.value.copy(this.sun.color); }
