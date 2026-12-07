@@ -1,17 +1,32 @@
-// Survival mode: gather wood, stone and food, craft tools, build walls, torches and spike traps,
-// find the three radio parts in supply crates, repair the radio tower and live until the rescue ship comes.
-// Host-authoritative like everything else: the host runs the zombies and the clock, clients get a compact snapshot.
+// Survival mode: gather wood and stone, pick berries, hunt, fish, cook and drink, craft tools, a bow and armour,
+// build walls, torches, spike traps and campfires, find the three radio parts, repair the radio tower and live
+// until the rescue ship comes. Zombies rise out of the ground at night, wolves hunt in packs, boars charge.
+// Host-authoritative like everything else: the host runs the creatures and the clock, clients get a compact snapshot.
 import R from './vendor/rapier.mjs';
-import { THREE, zombieMesh, torchMesh, rbox } from './gfx.js';
-import { berryGeo, berryMat, campfireMesh, deerMesh } from './nature.js';
+import { THREE, torchMesh, rbox } from './gfx.js';
+import { berryGeo, berryMat, campfireMesh } from './nature.js';
+import { zombieRig, animZombie, zombieMatState, zombieShadows, deerRig, wolfRig, boarRig, animQuad, toolMesh, armorMesh } from './fauna.js';
 const V3 = THREE.Vector3;
 export const DAY = 150, NIGHT = 110, NIGHTS = 5, GRID = 1.25, PARTS = 3;
 const G_WORLD = (0x0001 << 16) | 0xffff;
 const r2 = v => Math.round(v * 100) / 100;
+// difficulty: zombie count, hunger/thirst rates, extra lives, boss health, spawn interval, attack cooldown, wolf packs
+export const DIFF = [
+  { zc: 0.6, hun: 0.72, thi: 0.72, lives: 2, boss: 0.7, spawn: 1.5, atk: 1.35, wolves: 0.5, lurk: 0.5 },
+  { zc: 1, hun: 1, thi: 1, lives: 0, boss: 1, spawn: 1, atk: 1, wolves: 1, lurk: 1 },
+  { zc: 1.35, hun: 1.2, thi: 1.25, lives: -1, boss: 1.3, spawn: 0.75, atk: 0.85, wolves: 1.4, lurk: 1.4 }
+];
+// inventory slots: wood, stone, berries, raw meat/fish, cooked food, water bottles, arrows, hides
+export const INV = { wood: 0, stone: 1, berry: 2, raw: 3, cooked: 4, water: 5, arrows: 6, hide: 7 };
 // build items (type: cost [wood, stone], hit points)
 export const ITEMS = { 1: { cost: [1, 0], hp: 9 }, 2: { cost: [0, 2], hp: 22 }, 3: { cost: [1, 1], hp: 4 }, 4: { cost: [2, 1], hp: 14 }, 5: { cost: [4, 2], hp: 30 } };
-// tools: axe chops faster, pickaxe mines faster, sword hits twice as hard and further
-export const TOOLS = [{ bit: 1, cost: [3, 2], icon: '🪓' }, { bit: 2, cost: [2, 3], icon: '⛏️' }, { bit: 4, cost: [2, 4], icon: '🗡️' }];
+// crafting: tools are bits in d.tools, arrows are a consumable; cost [wood, stone, hide]
+export const RECIPES = [
+  { bit: 1, cost: [3, 2, 0], icon: '🪓', key: 'svAxe' }, { bit: 2, cost: [2, 3, 0], icon: '⛏️', key: 'svPick' }, { bit: 4, cost: [2, 4, 0], icon: '🗡️', key: 'svSword' },
+  { bit: 8, cost: [3, 1, 0], icon: '🎣', key: 'svRod' }, { bit: 16, cost: [4, 1, 0], icon: '🏹', key: 'svBow' }, { bit: 0, cost: [1, 1, 0], give: [6, 5], icon: '➶', key: 'svArrows' },
+  { bit: 32, cost: [2, 0, 3], icon: '🦺', key: 'svArmor' }
+];
+export const TOOLS = RECIPES.slice(0, 3);
 // input bits (p.input.bk)
 export const BK = { wood: 1, stone: 2, torch: 4, sprint: 8, spike: 16, craft: 32, axe: 64, pick: 128, sword: 256, fire: 512 };
 const BUILD_BITS = [[1, 1], [2, 2], [4, 3], [16, 4], [512, 5]];
@@ -22,18 +37,22 @@ const ZT = [
   { hp: n => 12 + n * 2, spd: n => 1.9 + n * 0.1, dmg: n => n >= 5 ? 3 : 2, scale: 1.45, chew: 3, kb: 1.6 },
   { hp: () => 70, spd: () => 2.25, dmg: () => 3, scale: 2.3, chew: 6, kb: 2.2 }
 ];
-// the radio tower stands in the town square, right in front of where you wake up
-const RADIO = { x: -15, z: 26, f: 1 }; // in the town square, facing the spawn (f: which way the control box faces)
+// animals: deer flee, wolves hunt in packs at night (and fear fire), boars charge when you come close
+const AT = [{ hp: 2, meat: 3, run: 7.6 }, { hp: 3, meat: 2, run: 6.8 }, { hp: 4, meat: 3, run: 8.2 }];
+const RADIO = { x: -15, z: 26, f: 1 };
+const LIM = 735; // edge of the playable sea around the island
+const NAVF = R.QueryFilterFlags.EXCLUDE_SENSORS | R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC;
 
 export class Survival {
   constructor(w, T) {
-    this.w = w; this.T = T; this.clock = 20; this.night = 0; this.isNight = false; this.over = 0; this.lives = 3; this.t = 0;
-    this.pd = new Map(); this.zs = []; this.zid = 1; this.blocks = new Map(); this.bid = 1; this.spawnT = 0;
+    this.w = w; this.T = T; this.clock = 20; this.night = 0; this.isNight = false; this.over = 0; this.lives = 3; this.t = 0; this.diff = 1;
+    this.pd = new Map(); this.zs = []; this.zid = 1; this.blocks = new Map(); this.bid = 1; this.spawnT = 0; this.blockCols = new Set();
     this.crates = []; this.cid = 1; this.parts = 0; this.radioFixed = false; this.radioK = 0; this.bossSpawned = false; this.boss = null;
     this.stats = { kills: 0, built: 0, crates: 0 };
     this.trees = w.trees || []; this.rocks = w.rocks || [];
     for (const t of this.trees) t.max = t.wood; for (const r of this.rocks) r.max = r.stone;
-    this.radioPos = w.svRadio || RADIO; this.lootSpots = w.svLoot || []; this.bushes = w.bushes || []; this.animals = []; this.aid = 1; this.bbDirty = true; this.avis = new Map();
+    this.radioPos = w.svRadio || RADIO; this.lootSpots = w.svLoot || []; this.bushes = w.bushes || []; this.wells = w.svWells || []; this.lakes = (T.poi && T.poi.lakes) || [];
+    this.animals = []; this.aid = 1; this.bbDirty = true; this.avis = new Map(); this.shots = []; this.sid = 1; this.svis = new Map(); this.swingT = new Map();
     if (this.bushes.length) { const im = this.berryIM = new THREE.InstancedMesh(berryGeo(), berryMat(), this.bushes.length), mx = new THREE.Matrix4(); im.userData.noBatch = true; im.castShadow = false; im.receiveShadow = true; this.bushes.forEach((b, i) => { b.i = i; b.shown = true; mx.makeTranslation(b.x, b.y - 0.05, b.z); im.setMatrixAt(i, mx); }); im.computeBoundingSphere(); w.root.add(im); }
     this.zvis = new Map(); this.bvis = new Map(); this.cvis = new Map(); this.lights = []; this.groanT = 2;
     this.cc = w.pw.createCharacterController(0.05); this.cc.enableAutostep(0.4, 0.2, false); this.cc.enableSnapToGround(0.7); this.cc.setSlideEnabled(true); this.cc.setApplyImpulsesToDynamicBodies(true);
@@ -42,6 +61,7 @@ export class Survival {
     this.geoBlock = rbox(GRID, GRID, GRID, 0.06);
     this.buildRadio();
   }
+  get D() { return DIFF[this.diff] || DIFF[1]; }
   dayK() { // 0 = full day, 1 = full night, with 14 s dusk/dawn blends
     const c = this.clock, ramp = 14;
     if (c < DAY - ramp) return c < ramp ? 1 - c / ramp * 1 : 0;
@@ -49,7 +69,7 @@ export class Survival {
     return 1;
   }
   sunArc() { const c = this.clock; return c < DAY ? 0.08 + 0.84 * (c / DAY) : 0.92 + 0.16 * ((c - DAY) / NIGHT); }
-  info(p) { const id = p.id ?? p; let d = this.pd.get(id); if (!d) { d = { hp: 6, hunger: 6, inv: [3, 1, 2], tools: 0, down: 0, kills: 0, useT: 0, useK: 0, useKind: '', hurtT: 9, regT: 0, starveT: 0 }; this.pd.set(id, d); } return d; }
+  info(p) { const id = p.id ?? p; let d = this.pd.get(id); if (!d) { d = { hp: 6, hunger: 6, water: 6, inv: [3, 1, 2, 0, 0, 1, 0, 0], tools: 0, down: 0, kills: 0, useT: 0, useK: 0, useKind: '', hurtT: 9, regT: 0, starveT: 0, thirstT: 0 }; this.pd.set(id, d); } return d; }
   alive(p) { const d = this.info(p); return d.down <= 0; }
   /* ---------------- radio tower ---------------- */
   buildRadio() {
@@ -68,7 +88,6 @@ export class Survival {
     g.userData.noBatch = true; w.add(g, x, y, z);
     w.staticCol(R.ColliderDesc.cuboid(0.7, 0.6, 0.42), x, y + 0.6, z + 1.4 * F);
     w.staticCol(R.ColliderDesc.cuboid(0.75, H / 2, 0.75), x, y + H / 2, z);
-    // radio waves once it works
     const waves = []; for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 6, 40), new THREE.MeshBasicMaterial({ color: '#7dffb0', transparent: true, opacity: 0, toneMapped: false, depthWrite: false })); r.rotation.x = Math.PI / 2; r.position.y = H + 2.9; g.add(r); waves.push(r); }
     this.radioVis = { g, lamp, screen, waves };
   }
@@ -76,7 +95,8 @@ export class Survival {
   /* ---------------- host simulation ---------------- */
   step(dt) {
     const w = this.w, ps = w.players; this.t += dt;
-    if (!this.livesSet) { this.livesSet = true; this.lives = 2 + ps.length; this.dropCrates(true); this.fillLoot(); }
+    if (!this.livesSet) { this.livesSet = true; this.lives = Math.max(1, 2 + ps.length + this.D.lives); this.seen = new Set(ps.map(p => p.id)); this.dropCrates(true); this.fillLoot(); }
+    for (const p of ps) if (!this.seen.has(p.id)) { this.seen.add(p.id); this.lives++; } // a friend joined: one more life for the team
     if (this.over) { for (const z of this.zs) this.moveZombie(z, dt, null); return; }
     this.clock += dt;
     if (!this.isNight && this.clock >= DAY) { this.isNight = true; this.night++; this.spawnT = 2; w.ev('night', null, -1, this.night); }
@@ -84,52 +104,83 @@ export class Survival {
     if (this.clock >= DAY + NIGHT) {
       this.clock -= DAY + NIGHT; this.isNight = false; this.bossSpawned = false;
       for (const z of this.zs) z.burn = (z.kind === 3 ? 7 : 0.5) + Math.random() * 3;
+      for (const a of this.animals) if (a.type === 1) a.leave = 1;
       w.ev('dawn', null, -1, this.night);
       if (this.radioFixed && this.night >= NIGHTS) { this.over = 1; w.ev('svwin', null, -1, this.night); return; }
       this.dropCrates(false); this.fillLoot();
     }
     for (const p of ps) this.stepPlayer(p, dt);
+    this.stepEdge(dt);
     this.stepCrates(dt);
     this.stepZombies(dt);
     this.stepSpikes(dt);
     this.stepAnimals(dt);
+    this.stepShots(dt);
     for (const b of this.bushes) if (b.regrow > 0 && (b.regrow -= dt) <= 0) { b.berries = 3; this.bbDirty = true; }
   }
+  // the island is surrounded by stormy sea: swim or sail too far and the current pushes you back
+  stepEdge(dt) {
+    if (!this.w.wild) return; this.edgeT = (this.edgeT || 0) - dt;
+    const push = (P, slot, f) => { const ax = Math.abs(P.x) - LIM, az = Math.abs(P.z) - LIM; if (ax <= 0 && az <= 0) return null; if (this.edgeT <= 0 && slot >= 0) { this.edgeT = 4; this.w.ev('edge', P, slot, 0); } return { x: ax > 0 ? -Math.sign(P.x) * Math.min(1, ax / 12) * f : 0, z: az > 0 ? -Math.sign(P.z) * Math.min(1, az / 12) * f : 0 }; };
+    for (const p of this.w.players) { if (p.seat) continue; const v = push(p.cur.p, p.slot, 7); if (v) { const lv = p.body.linvel(); p.body.setLinvel({ x: v.x || lv.x, y: lv.y, z: v.z || lv.z }, true); } }
+    for (const vh of this.w.vehicles) { const t = vh.body.translation(), v = push(t, vh.driver ? vh.driver.slot : -1, 9); if (v) { const lv = vh.body.linvel(); vh.body.setLinvel({ x: v.x ? v.x : lv.x, y: lv.y, z: v.z ? v.z : lv.z }, true); } }
+  }
   stepPlayer(p, dt) {
-    const w = this.w, d = this.info(p), inp = p.input, bk = inp.bk | 0, prev = p.bkPrev | 0; p.bkPrev = bk;
+    const w = this.w, d = this.info(p), inp = p.input, bk = inp.bk | 0, prev = p.bkPrev | 0, D = this.D; p.bkPrev = bk;
     // knocked down: lie still until a friend helps you up, or the timer runs out
     if (d.down > 0) {
       d.down -= dt; if (!(p.flop > 0) && !p.seat) p.startFlop(2); p.flop = Math.max(p.flop, 0.6);
       if (d.down <= 0) { d.down = 0; p.getUp(); this.down(p); }
       return;
     }
-    if (d.safeT > 0) d.safeT = Math.max(0, d.safeT - dt); if (d.ifr > 0) d.ifr -= dt;
-    // hunger: eat automatically when it gets low, starve slowly at zero; snow makes you hungry faster
-    const wx = w.wx, cold = wx === 'snow' && !this.nearFire(p.cur.p, 7) ? 1.3 : 1;
-    d.hunger = Math.max(0, d.hunger - dt / 42 * cold * (bk & BK.sprint ? 1.35 : 1));
-    if (d.hunger <= 3.5 && d.inv[2] > 0) { d.inv[2]--; d.hunger = Math.min(6, d.hunger + 2.5); w.ev('eat', p.cur.p, p.slot, d.inv[2]); }
+    if (d.safeT > 0) d.safeT = Math.max(0, d.safeT - dt); if (d.ifr > 0) d.ifr -= dt; if (d.bowT > 0) d.bowT -= dt;
+    // hunger and thirst: eat and drink automatically when they get low; snow makes you hungry faster, rain fills your bottles
+    const wx = w.wx, P = p.cur.p, cold = wx === 'snow' && !this.nearFire(P, 7) ? 1.3 : 1, run = bk & BK.sprint ? 1.35 : 1;
+    d.hunger = Math.max(0, d.hunger - dt / 42 * cold * run * D.hun);
+    d.water = Math.max(0, d.water - dt / 58 * run * D.thi);
+    if ((wx === 'rain' || wx === 'storm') && !p.seat) { d.water = Math.min(6, d.water + dt / 30); d.rainT = (d.rainT || 0) + dt; if (d.rainT > 40 && d.inv[5] < 3) { d.rainT = 0; d.inv[5]++; } }
+    if (d.hunger <= 3.5) {
+      if (d.inv[4] > 0) { d.inv[4]--; d.hunger = Math.min(6, d.hunger + 3.5); w.ev('eat', P, p.slot, 1); }
+      else if (d.inv[2] > 0) { d.inv[2]--; d.hunger = Math.min(6, d.hunger + 1.6); d.water = Math.min(6, d.water + 0.4); w.ev('eat', P, p.slot, 0); }
+      else if (d.hunger <= 1.2 && d.inv[3] > 0) { d.inv[3]--; d.hunger = Math.min(6, d.hunger + 1.5); w.ev('eat', P, p.slot, 2); if (Math.random() < 0.35) { this.hurt(p, 1, 'sick'); w.ev('sick', P, p.slot, 0); } }
+    }
+    if (d.water <= 3 && d.inv[5] > 0) { d.inv[5]--; d.water = Math.min(6, d.water + 3); w.ev('drink', P, p.slot, d.inv[5]); }
     if (d.hunger <= 0) { d.starveT += dt; if (d.starveT > 14) { d.starveT = 0; this.hurt(p, 1, 'starve'); } } else d.starveT = 0;
-    // heal slowly when fed (much faster next to a torch)
-    d.hurtT += dt; const nearTorch = this.nearTorch(p.cur.p, 6);
-    if (d.hp < 6 && d.hurtT > 7 && d.hunger >= 2) { d.regT += dt; if (d.regT > (nearTorch ? 3 : 16)) { d.regT = 0; d.hp++; } }
+    if (d.water <= 0) { d.thirstT += dt; if (d.thirstT > 12) { d.thirstT = 0; this.hurt(p, 1, 'thirst'); } } else d.thirstT = 0;
+    // heal slowly when fed and watered (much faster next to a torch or campfire)
+    d.hurtT += dt; const nearTorch = this.nearTorch(P, 6);
+    if (d.hp < 6 && d.hurtT > 7 && d.hunger >= 2 && d.water >= 1.5) { d.regT += dt; if (d.regT > (nearTorch ? 3 : 16)) { d.regT = 0; d.hp++; } }
     if (p.seat) { d.useT = 0; d.useK = 0; return; }
-    // hold R: help a friend up, repair the radio, open a crate, gather, or take a block apart
-    if (inp.use) this.useHold(p, d, dt); else { d.useT = 0; d.useK = 0; d.useKind = ''; d.gatherT = 0; }
+    // hold R: help a friend up, repair the radio, open a crate, cook, drink, gather, fish, or take a block apart
+    if (inp.use) this.useHold(p, d, dt); else { d.useT = 0; d.useK = 0; d.useKind = ''; }
     // build when the build key is released (holding it shows where the block will go)
     const rel = prev & ~bk, press = bk & ~prev;
     for (const [bit, type] of BUILD_BITS) if (rel & bit) this.build(p, type);
     if (press & BK.craft) this.craft(p, -1); if (press & BK.axe) this.craft(p, 0); if (press & BK.pick) this.craft(p, 1); if (press & BK.sword) this.craft(p, 2);
-    // punch / sword: a fresh press of a grab button swings at the zombies in front of you
+    const cq = inp.cq | 0; if (cq !== (p.cqPrev | 0)) { p.cqPrev = cq; if (cq) this.craft(p, cq & 31); }
+    // attack: a fresh press of a grab button punches or swings the sword; out of reach, the bow shoots
     const pg = !!(inp.gl || inp.gr), wasG = !!p.punchPrev; p.punchPrev = pg; p.punchCD = (p.punchCD || 0) - dt;
     if (pg && !wasG && p.punchCD <= 0) {
       const sword = d.tools & 4, reach = sword ? 2.6 : 2.0, dmg = sword ? 2 : 1, yaw = inp.yaw ?? p.facing;
-      p.punchCD = sword ? 0.3 : 0.38; const fx = Math.sin(yaw), fz = Math.cos(yaw); w.ev('swing', p.cur.p, p.slot, sword ? 1 : 0);
+      const fx = Math.sin(yaw), fz = Math.cos(yaw);
       let best = null, bd = 1e9;
-      for (const z of this.zs) { if (z.dead) continue; const sc = ZT[z.kind].scale, dx = z.x - p.cur.p.x, dz = z.z - p.cur.p.z, dd = Math.hypot(dx, dz); if (dd > reach + sc * 0.35 || Math.abs(z.y + 0.9 * sc - p.cur.p.y) > 1.6 * sc || (dx * fx + dz * fz) / (dd || 1) < 0.2) continue; if (dd < bd) { bd = dd; best = z; } }
-      if (!best) { let ba = null, bad = 1e9; for (const a of this.animals) { if (a.dead) continue; const dx = a.x - p.cur.p.x, dz = a.z - p.cur.p.z, dd = Math.hypot(dx, dz); if (dd > reach + 0.7 || Math.abs(a.y + 0.8 - p.cur.p.y) > 1.9 || (dx * fx + dz * fz) / (dd || 1) < 0.15) continue; if (dd < bad) { bad = dd; ba = a; } } if (ba) this.hitAnimal(ba, p, dmg); }
-      if (best) { const z = best, dx = z.x - p.cur.p.x, dz = z.z - p.cur.p.z, dd = Math.hypot(dx, dz) || 1, kb = 7 / ZT[z.kind].kb; z.hp -= dmg; z.kx = dx / dd * kb; z.kz = dz / dd * kb; z.hurt = 0.35; w.ev('zpunch', { x: z.x, y: z.y + 1.4 * ZT[z.kind].scale, z: z.z }, p.slot, z.id); if (z.hp <= 0) { d.kills++; this.killZombie(z, 'zdie'); } }
+      for (const z of this.zs) { if (z.dead || z.rise < 0.6) continue; const sc = ZT[z.kind].scale, dx = z.x - P.x, dz = z.z - P.z, dd = Math.hypot(dx, dz); if (dd > reach + sc * 0.35 || Math.abs(z.y + 0.9 * sc - P.y) > 1.6 * sc || (dx * fx + dz * fz) / (dd || 1) < 0.2) continue; if (dd < bd) { bd = dd; best = z; } }
+      let ba = null; if (!best) { let bad = 1e9; for (const a of this.animals) { if (a.dead) continue; const dx = a.x - P.x, dz = a.z - P.z, dd = Math.hypot(dx, dz); if (dd > reach + 0.7 || Math.abs(a.y + 0.6 - P.y) > 1.9 || (dx * fx + dz * fz) / (dd || 1) < 0.15) continue; if (dd < bad) { bad = dd; ba = a; } } }
+      if (!best && !ba && (d.tools & 16) && d.inv[6] > 0) { p.punchCD = 0.7; d.inv[6]--; d.bowT = 0.6; this.shoot(p, yaw, inp.pitch || 0); w.ev('swing', P, p.slot, p.id * 4 + 2); }
+      else {
+        p.punchCD = sword ? 0.3 : 0.38; w.ev('swing', P, p.slot, p.id * 4 + (sword ? 1 : 0));
+        if (ba) this.hitAnimal(ba, p, dmg);
+        if (best) { const z = best, dx = z.x - P.x, dz = z.z - P.z, dd = Math.hypot(dx, dz) || 1, kb = 7 / ZT[z.kind].kb; z.hp -= dmg; z.kx = dx / dd * kb; z.kz = dz / dd * kb; z.hurt = 0.35; w.ev('zpunch', { x: z.x, y: z.y + 1.4 * ZT[z.kind].scale, z: z.z }, p.slot, z.id); if (z.hp <= 0) { d.kills++; this.killZombie(z, 'zdie'); } }
+      }
     }
   }
+  // fresh water: wells in the ruins and the lakes inland (the sea is salty)
+  nearFresh(P) {
+    for (const wl of this.wells) if (Math.hypot(wl.x - P.x, wl.z - P.z) < 2.3 && Math.abs(wl.y - P.y) < 2.5) return true;
+    for (const L of this.lakes) if (Math.hypot(L.x - P.x, L.z - P.z) < L.r * 1.6 && this.T.at(P.x, P.z) < 1.3 && P.y < 2.6) return true;
+    return false;
+  }
+  facingWater(p) { const P = p.cur.p, yaw = p.input.yaw ?? p.facing, ax = P.x + Math.sin(yaw) * 2.8, az = P.z + Math.cos(yaw) * 2.8; return P.y < 3.2 && this.T.at(ax, az) < -0.5; }
   useHold(p, d, dt) {
     const w = this.w, P = p.cur.p;
     // pick the most useful thing within reach
@@ -138,8 +189,11 @@ export class Survival {
     if (mate) { kind = 'revive'; target = mate; need = 2.5; }
     else if (!this.radioFixed && this.parts >= PARTS && this.nearRadio(P)) { kind = 'radio'; target = this.radio; need = 3.2; }
     else { const c = this.crates.find(c => !c.open && c.h <= 0 && Math.hypot(c.x - P.x, c.z - P.z) < 2 && Math.abs(c.y - P.y) < 2.5); if (c) { kind = 'crate'; target = c; need = 1.2; } }
+    if (!kind && d.inv[3] > 0) { const f = this.nearFire(P, 2.8); if (f) { kind = 'cook'; target = f; need = 1.8; } }
+    if (!kind && (d.water < 5.8 || d.inv[5] < 3) && this.nearFresh(P)) { kind = 'drink'; target = 'water'; need = 1.4; }
     if (!kind && this.bushes.length) { const bb = this.nearBush(P); if (bb) { kind = 'berry'; target = bb; need = 0.8; } }
     if (!kind) { const r = this.nearRes(p, true); if (r) { kind = r.kind === 1 ? 'chop' : 'mine'; target = r.o; need = (r.kind === 1 ? d.tools & 1 : d.tools & 2) ? 0.33 : 0.75; } }
+    if (!kind && (d.tools & 8) && this.facingWater(p)) { kind = 'fish'; target = 'sea'; need = d.fishNeed || (d.fishNeed = 3.5 + Math.random() * 4); }
     if (!kind) { const b = this.aimBlock(p); if (b) { kind = 'dismantle'; target = b; need = 1.0; } }
     if (kind !== d.useKind || target !== d.useTarget) { d.useKind = kind; d.useTarget = target; d.useT = 0; }
     if (!kind) { d.useK = 0; return; }
@@ -149,6 +203,9 @@ export class Survival {
     if (kind === 'revive') { const m = this.info(target); m.down = 0; m.hp = 3; m.hurtT = 0; m.safeT = 4; target.getUp(); w.ev('revive', target.cur.p, p.slot, target.slot); }
     else if (kind === 'radio') { this.radioFixed = true; w.ev('radio', { x: this.radio.x, y: this.radio.y + 3, z: this.radio.z }, p.slot, this.night); }
     else if (kind === 'crate') this.openCrate(target, p, d);
+    else if (kind === 'cook') { d.inv[3]--; d.inv[4]++; w.ev('cook', { x: target.x, y: target.y + 0.8, z: target.z }, p.slot, d.inv[4]); }
+    else if (kind === 'drink') { d.water = 6; d.inv[5] = Math.max(d.inv[5], 3); w.ev('drink', P, p.slot, 9); }
+    else if (kind === 'fish') { d.fishNeed = 0; d.inv[3]++; w.ev('fish', { x: P.x + Math.sin(p.input.yaw ?? p.facing) * 3, y: 0.3, z: P.z + Math.cos(p.input.yaw ?? p.facing) * 3 }, p.slot, d.inv[3]); }
     else if (kind === 'berry') { const b = target; if (b.berries > 0) { b.berries--; d.inv[2]++; if (b.berries <= 0) b.regrow = 150; this.bbDirty = true; w.ev('berry', { x: b.x, y: b.y + 0.8, z: b.z }, p.slot, d.inv[2]); } }
     else if (kind === 'chop' || kind === 'mine') {
       const o = target; if (kind === 'chop') { o.wood--; d.inv[0]++; if (Math.random() < 0.28) { d.inv[2]++; w.ev('fruit', { x: o.x, y: o.y + 2, z: o.z }, p.slot, d.inv[2]); } if (o.wood <= 0) o.regrow = 100; }
@@ -163,7 +220,10 @@ export class Survival {
     return best;
   }
   hurt(p, dmg, why) {
-    const d = this.info(p); if (d.down > 0 || d.safeT > 0 || (why === 'zombie' && d.ifr > 0)) return; if (why === 'zombie') d.ifr = 0.55; d.hp = Math.max(0, d.hp - dmg); d.hurtT = 0; d.regT = 0;
+    const d = this.info(p), beast = why === 'zombie' || why === 'wolf' || why === 'boar';
+    if (d.down > 0 || d.safeT > 0 || (beast && d.ifr > 0)) return; if (beast) d.ifr = 0.55;
+    if (beast && (d.tools & 32)) { if (dmg >= 2) dmg--; else if (Math.random() < 0.4) { this.w.ev('block', p.cur.p, p.slot, 0); return; } }
+    d.hp = Math.max(0, d.hp - dmg); d.hurtT = 0; d.regT = 0;
     this.w.ev('zhit', p.cur.p, p.slot, d.hp);
     if (d.hp <= 0) this.knockout(p);
   }
@@ -175,9 +235,10 @@ export class Survival {
   craft(p, idx) {
     const w = this.w, d = this.info(p);
     if (idx < 0) { idx = TOOLS.findIndex(t => !(d.tools & t.bit)); if (idx < 0) return; }
-    const T = TOOLS[idx]; if (d.tools & T.bit) return;
-    if (d.inv[0] < T.cost[0] || d.inv[1] < T.cost[1]) { w.ev('nores', p.cur.p, p.slot, 10 + idx); return; }
-    d.inv[0] -= T.cost[0]; d.inv[1] -= T.cost[1]; d.tools |= T.bit; w.ev('craft', p.cur.p, p.slot, idx);
+    const T = RECIPES[idx]; if (!T || (T.bit && (d.tools & T.bit))) return;
+    if (d.inv[0] < T.cost[0] || d.inv[1] < T.cost[1] || d.inv[7] < T.cost[2]) { w.ev('nores', p.cur.p, p.slot, 10 + idx); return; }
+    d.inv[0] -= T.cost[0]; d.inv[1] -= T.cost[1]; d.inv[7] -= T.cost[2]; if (T.bit) d.tools |= T.bit; if (T.give) d.inv[T.give[0]] += T.give[1];
+    w.ev('craft', p.cur.p, p.slot, idx);
   }
   // where a block would go: one step in front of you along the camera direction, snapped to the grid and stacked up to 3 high
   cellFor(P, yaw, type) {
@@ -207,7 +268,7 @@ export class Survival {
   addBlock(id, t, x, y, z, ix = 0, iz = 0, base = 0) {
     if (this.blocks.has(id)) return this.blocks.get(id);
     const b = { id, t, x, y, z, ix, iz, base, hp: ITEMS[t] ? ITEMS[t].hp : 9 };
-    if (t === 1 || t === 2) b.col = this.w.staticCol(R.ColliderDesc.cuboid(GRID / 2, GRID / 2, GRID / 2).setFriction(0.9), x, y, z);
+    if (t === 1 || t === 2) { b.col = this.w.staticCol(R.ColliderDesc.cuboid(GRID / 2, GRID / 2, GRID / 2).setFriction(0.9), x, y, z); if (b.col) this.blockCols.add(b.col.handle); }
     this.blocks.set(id, b); this.bid = Math.max(this.bid, id + 1);
     let m;
     if (t === 3) { m = torchMesh(); m.position.set(x, y, z); }
@@ -219,13 +280,13 @@ export class Survival {
   }
   spikeMesh() {
     const g = new THREE.Group(), wood = this.matWood, metal = this.spikeMat || (this.spikeMat = new THREE.MeshStandardMaterial({ color: '#b9c0c7', metalness: 0.85, roughness: 0.3 })), cone = this.spikeGeo || (this.spikeGeo = new THREE.ConeGeometry(0.07, 0.42, 6));
-    const base = new THREE.Mesh(rbox(1.15, 0.12, 1.15, 0.03), wood); base.position.y = 0.06; g.add(base);
+    const base = new THREE.Mesh(this.spikeBase || (this.spikeBase = rbox(1.15, 0.12, 1.15, 0.03)), wood); base.position.y = 0.06; g.add(base);
     for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) { const s = new THREE.Mesh(cone, metal); s.position.set(-0.42 + i * 0.28, 0.32, -0.42 + k * 0.28); s.rotation.set((k - 1.5) * 0.08, 0, (i - 1.5) * -0.08); g.add(s); }
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); return g;
   }
   removeBlock(id) {
     const b = this.blocks.get(id); if (!b) return; this.blocks.delete(id);
-    if (b.col) try { this.w.pw.removeCollider(b.col, true); } catch (e) {}
+    if (b.col) { this.blockCols.delete(b.col.handle); try { this.w.pw.removeCollider(b.col, true); } catch (e) {} }
     const m = this.bvis.get(id); if (m) { this.w.root.remove(m); this.bvis.delete(id); }
   }
   nearRes(p, full) {
@@ -235,51 +296,123 @@ export class Survival {
     return full ? best : !!best;
   }
   // anything R does here (so R doesn't get you into a car by accident)
-  nearAction(p) { const P = p.cur.p; return this.nearRes(p) || this.crates.some(c => !c.open && Math.hypot(c.x - P.x, c.z - P.z) < 2.2) || this.nearRadio(P) || this.w.players.some(q => q !== p && this.info(q).down > 0 && q.cur.p.distanceTo(P) < 2.3); }
+  nearAction(p) { const P = p.cur.p, d = this.info(p); return this.nearRes(p) || this.crates.some(c => !c.open && Math.hypot(c.x - P.x, c.z - P.z) < 2.2) || this.nearRadio(P) || this.w.players.some(q => q !== p && this.info(q).down > 0 && q.cur.p.distanceTo(P) < 2.3) || !!this.nearBush(P) || (d.inv[3] > 0 && !!this.nearFire(P, 2.8)) || this.nearFresh(P) || ((d.tools & 8) && this.facingWater(p)); }
   nearTorch(p, r) { for (const b of this.blocks.values()) { if (b.t !== 3 && b.t !== 5) continue; const d = Math.hypot(b.x - p.x, b.z - p.z); if (d < (b.t === 5 ? r * 1.6 : r)) return b; } return null; }
   nearFire(p, r) { for (const b of this.blocks.values()) if (b.t === 5 && Math.hypot(b.x - p.x, b.z - p.z) < r) return b; return null; }
   nearBush(P) { for (const b of this.bushes) { if (b.berries <= 0 || Math.abs(b.x - P.x) > 1.9 || Math.abs(b.z - P.z) > 1.9) continue; if (Math.hypot(b.x - P.x, b.z - P.z) < 1.9 && Math.abs(b.y - P.y) < 2.5) return b; } return null; }
-  // old chests in ruins and wrecks: filled at the start and again every dawn
   fillLoot() { for (const sp of this.lootSpots) { if (this.crates.some(c => c.kind === 3 && !c.open && Math.hypot(c.x - sp.x, c.z - sp.z) < 1)) continue; this.crates.push({ id: this.cid++, x: r2(sp.x), y: r2(sp.y), z: r2(sp.z), kind: 3, open: false, h: 0, openT: 0 }); } }
-  /* ---------------- wildlife: deer graze in the meadows and run from you; hunt them for meat ---------------- */
+  /* ---------------- arrows ---------------- */
+  shoot(p, yaw, pitch) {
+    const P = p.cur.p, fx = Math.sin(yaw), fz = Math.cos(yaw), o = { x: P.x + fx * 0.6, y: P.y + 0.45, z: P.z + fz * 0.6 };
+    // aim assist: the closest creature inside a 30° cone ahead gets the arrow
+    let tgt = null, best = 1e9;
+    const cand = [...this.zs.filter(z => !z.dead && z.rise >= 1).map(z => ({ x: z.x, y: z.y + 1.1 * ZT[z.kind].scale, z: z.z })), ...this.animals.filter(a => !a.dead).map(a => ({ x: a.x, y: a.y + 0.7, z: a.z }))];
+    for (const c of cand) { const dx = c.x - o.x, dz = c.z - o.z, dd = Math.hypot(dx, dz); if (dd < 1 || dd > 38 || (dx * fx + dz * fz) / dd < 0.86) continue; const s = dd * (2 - (dx * fx + dz * fz) / dd); if (s < best) { best = s; tgt = c; } }
+    const SP = 34; let v;
+    if (tgt) { const dx = tgt.x - o.x, dy = tgt.y - o.y, dz = tgt.z - o.z, dd = Math.hypot(dx, dz), tt = dd / SP; v = { x: dx / tt, y: dy / tt + 4.9 * tt, z: dz / tt }; }
+    else { const up = 0.06 - Math.max(-0.4, Math.min(0.4, pitch)) * 0.25; v = { x: fx * SP, y: up * SP, z: fz * SP }; }
+    this.shots.push({ id: this.sid++, x: o.x, y: o.y, z: o.z, vx: v.x, vy: v.y, vz: v.z, t: 0, stuck: 0, owner: p });
+  }
+  stepShots(dt) {
+    const w = this.w;
+    for (const s of this.shots) {
+      s.t += dt; if (s.stuck) continue;
+      const ox = s.x, oy = s.y, oz = s.z; s.vy -= 9.8 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      const seg = Math.hypot(s.x - ox, s.y - oy, s.z - oz), dir = { x: (s.x - ox) / seg, y: (s.y - oy) / seg, z: (s.z - oz) / seg };
+      // creatures along the segment
+      const near = (cx, cy0, cy1, cz, r) => { const t = Math.max(0, Math.min(seg, (cx - ox) * dir.x + (cz - oz) * dir.z)), px = ox + dir.x * t, py = oy + dir.y * t, pz = oz + dir.z * t; return Math.hypot(px - cx, pz - cz) < r && py > cy0 && py < cy1; };
+      let hit = false;
+      for (const z of this.zs) { if (z.dead || z.rise < 1) continue; const sc = ZT[z.kind].scale; if (!near(z.x, z.y, z.y + 2.1 * sc, z.z, 0.45 * sc)) continue; z.hp -= 2; z.hurt = 0.35; const l = Math.hypot(s.vx, s.vz) || 1; z.kx = s.vx / l * 4 / ZT[z.kind].kb; z.kz = s.vz / l * 4 / ZT[z.kind].kb; w.ev('arrow', { x: z.x, y: z.y + 1.2 * sc, z: z.z }, s.owner ? s.owner.slot : -1, 1); if (z.hp <= 0) { if (s.owner) this.info(s.owner).kills++; this.killZombie(z, 'zdie'); } hit = true; break; }
+      if (!hit) for (const a of this.animals) { if (a.dead || !near(a.x, a.y, a.y + 1.3, a.z, 0.6)) continue; this.hitAnimal(a, s.owner, 2); w.ev('arrow', { x: a.x, y: a.y + 0.8, z: a.z }, s.owner ? s.owner.slot : -1, 1); hit = true; break; }
+      if (hit) { s.t = 99; continue; }
+      const g = this.T.at(s.x, s.z); if (s.y < g || s.y < -0.3) { s.y = Math.max(g, -0.3); s.stuck = 1; s.t = Math.max(s.t, 1.2); w.ev('arrow', s, -1, 0); continue; }
+      const rh = w.pw.castRay(new R.Ray({ x: ox, y: oy, z: oz }, dir), seg, true, NAVF);
+      if (rh) { s.x = ox + dir.x * rh.timeOfImpact; s.y = oy + dir.y * rh.timeOfImpact; s.z = oz + dir.z * rh.timeOfImpact; s.stuck = 1; s.t = Math.max(s.t, 1.2); w.ev('arrow', s, -1, 0); }
+    }
+    this.shots = this.shots.filter(s => s.t < 4.5);
+  }
+  /* ---------------- wildlife: deer graze, boars charge, wolves hunt in packs at night ---------------- */
   stepAnimals(dt) {
     const w = this.w, ps = w.players; if (!ps.length || !w.wild) return;
-    const want = this.isNight ? 4 : 9; this.animT = (this.animT || 0) - dt;
-    if (this.animT <= 0) { this.animT = 2.5; const live = this.animals.filter(a => !a.dead); if (live.length < want) this.spawnAnimal(); for (const a of live) if (!ps.some(p => Math.hypot(p.cur.p.x - a.x, p.cur.p.z - a.z) < 230)) { a.dead = 2; a.deadT = 99; } }
+    this.animT = (this.animT || 0) - dt;
+    if (this.animT <= 0) {
+      this.animT = 2.5; const live = this.animals.filter(a => !a.dead), wolves = live.filter(a => a.type === 1).length;
+      const wantW = this.isNight && this.night >= 2 ? Math.round((1 + Math.min(4, this.night)) * this.D.wolves) : 0;
+      if (wolves < wantW) this.spawnAnimal(1); else if (live.length - wolves < (this.isNight ? 4 : 10)) this.spawnAnimal(this.isNight || Math.random() > 0.25 ? 0 : 2);
+      for (const a of live) if (!ps.some(p => Math.hypot(p.cur.p.x - a.x, p.cur.p.z - a.z) < (a.leave ? 90 : 230))) { a.dead = 2; a.deadT = 99; }
+    }
     for (const a of this.animals) {
       if (a.dead) { a.deadT += dt; continue; }
+      a.t -= dt; a.atkT = Math.max(0, (a.atkT || 0) - dt); a.navT = (a.navT || 0) - dt; if (a.avoidT > 0) a.avoidT -= dt;
+      const T = AT[a.type]; let spd = 0, tgt = null;
+      // who is near and who is scary
       let tx = 0, tz = 0, scared = false;
-      for (const p of ps) { const dx = a.x - p.cur.p.x, dz = a.z - p.cur.p.z, d = Math.hypot(dx, dz); if (d < (p.seat ? 24 : (p.input.bk & BK.sprint ? 18 : 12))) { scared = true; tx += dx / (d || 1); tz += dz / (d || 1); } }
-      for (const z of this.zs) { if (z.dead) continue; const dx = a.x - z.x, dz = a.z - z.z, d = Math.hypot(dx, dz); if (d < 10) { scared = true; tx += dx / (d || 1); tz += dz / (d || 1); } }
-      a.t -= dt;
-      if (scared) { a.st = 2; a.fear = 3.5; a.dir = Math.atan2(tx, tz) + (Math.random() - 0.5) * 0.25; }
-      else if (a.fear > 0) { a.fear -= dt; a.st = 2; if (a.fear <= 0) { a.st = 1; a.t = 2; } }
-      else if (a.t <= 0) { a.t = 3 + Math.random() * 6; a.st = Math.random() < 0.55 ? 0 : 1; if (a.st === 1) a.dir += (Math.random() - 0.5) * 2.2; }
-      const spd = a.st === 2 ? 7.6 : a.st === 1 ? 1.3 : 0;
+      if (a.type === 0) {
+        for (const p of ps) { const dx = a.x - p.cur.p.x, dz = a.z - p.cur.p.z, d = Math.hypot(dx, dz); if (d < (p.seat ? 24 : (p.input.bk & BK.sprint ? 18 : 12))) { scared = true; tx += dx / (d || 1); tz += dz / (d || 1); } }
+        for (const z of this.zs) { if (z.dead) continue; const dx = a.x - z.x, dz = a.z - z.z, d = Math.hypot(dx, dz); if (d < 10) { scared = true; tx += dx / (d || 1); tz += dz / (d || 1); } }
+        for (const b of this.animals) { if (b.type !== 1 || b.dead) continue; const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz); if (d < 20) { scared = true; tx += dx / (d || 1); tz += dz / (d || 1); } }
+        if (scared) { a.st = 2; a.fear = 3.5; a.dir = Math.atan2(tx, tz) + (Math.random() - 0.5) * 0.25; }
+        else if (a.fear > 0) { a.fear -= dt; a.st = 2; if (a.fear <= 0) { a.st = 1; a.t = 2; } }
+        else if (a.t <= 0) { a.t = 3 + Math.random() * 6; a.st = Math.random() < 0.55 ? 0 : 1; if (a.st === 1) a.dir += (Math.random() - 0.5) * 2.2; }
+        spd = a.st === 2 ? T.run : a.st === 1 ? 1.3 : 0;
+      } else {
+        // predators: nearest standing player who isn't driving
+        let bd = a.type === 1 ? (this.isNight || a.angry > 0 ? 150 : 0) : 7;
+        for (const p of ps) { if (!this.alive(p) || p.seat || this.info(p).safeT > 0) continue; const d = Math.hypot(p.cur.p.x - a.x, p.cur.p.z - a.z); if (d < bd) { bd = d; tgt = p; } }
+        if (a.angry > 0) a.angry -= dt;
+        if (a.leave) { tgt = null; a.st = 2; const p0 = ps[0].cur.p; a.dir = Math.atan2(a.x - p0.x, a.z - p0.z); spd = T.run; }
+        else if (a.fear > 0) { a.fear -= dt; a.st = 2; spd = T.run * 0.85; if (tgt) a.dir = Math.atan2(a.x - tgt.cur.p.x, a.z - tgt.cur.p.z); }
+        else if (a.type === 1 && tgt) {
+          const P = tgt.cur.p, d = Math.hypot(P.x - a.x, P.z - a.z), fire = this.nearTorch(P, 6.5) || this.nearTorch(a, 5);
+          if (fire) { // afraid of fire: circle at a distance and howl
+            const ang = Math.atan2(a.x - P.x, a.z - P.z) + 0.6, want = 11; a.dir = Math.atan2(P.x + Math.sin(ang) * want - a.x, P.z + Math.cos(ang) * want - a.z); a.st = 1; spd = d < 8 ? 5 : 2.2;
+            this.howlT = (this.howlT || 0) - dt; if (this.howlT <= 0 && Math.random() < dt) { this.howlT = 9; w.ev('wolf', { x: a.x, y: a.y + 1, z: a.z }, -1, 0); }
+          } else if (d < 1.6) { a.st = a.atkT > 0.9 ? 4 : 1; spd = 0; a.dir = Math.atan2(P.x - a.x, P.z - a.z); if (a.atkT <= 0) { a.atkT = 1.4; a.st = 4; const k = 1 / (d || 1); tgt.body.applyImpulse({ x: (P.x - a.x) * k * 60, y: 30, z: (P.z - a.z) * k * 60 }, true); this.hurt(tgt, 1, 'wolf'); w.ev('wbite', { x: P.x, y: P.y, z: P.z }, tgt.slot, 0); } }
+          else { a.st = 2; spd = T.run; a.dir = Math.atan2(P.x - a.x, P.z - a.z) + Math.sin(this.t * 1.7 + a.id) * 0.25; }
+        } else if (a.type === 2 && (a.charge > 0 || (tgt && !a.calm))) {
+          // boar: snort, then charge straight at you
+          if (!(a.charge > 0) && !(a.wind > 0)) { a.wind = 0.7; w.ev('boar', { x: a.x, y: a.y + 0.6, z: a.z }, -1, 0); }
+          if (a.wind > 0) { a.wind -= dt; a.st = 4; spd = 0; if (tgt) a.dir = Math.atan2(tgt.cur.p.x - a.x, tgt.cur.p.z - a.z); if (a.wind <= 0) { a.charge = 2.4; a.ct = tgt; } }
+          else { a.charge -= dt; a.st = 2; spd = T.run; const q = a.ct && this.alive(a.ct) ? a.ct : tgt; if (q) { const P = q.cur.p, d = Math.hypot(P.x - a.x, P.z - a.z); a.dir += Math.atan2(Math.sin(Math.atan2(P.x - a.x, P.z - a.z) - a.dir), Math.cos(Math.atan2(P.x - a.x, P.z - a.z) - a.dir)) * Math.min(1, dt * 2.5); if (d < 1.4) { const k = 1 / (d || 1); q.body.applyImpulse({ x: (P.x - a.x) * k * 220, y: 120, z: (P.z - a.z) * k * 220 }, true); q.launched = 0.4; this.hurt(q, 1, 'boar'); w.ev('boar', { x: P.x, y: P.y, z: P.z }, q.slot, 1); a.charge = 0; a.fear = 2.5; a.calm = 6; } } if (a.charge <= 0) { a.charge = 0; a.calm = 5; } }
+        } else {
+          if (a.calm > 0) a.calm -= dt;
+          if (a.t <= 0) { a.t = 3 + Math.random() * 6; a.st = Math.random() < 0.5 ? 0 : 1; if (a.st === 1) a.dir += (Math.random() - 0.5) * 2.2; }
+          spd = a.st === 1 ? (a.type === 1 ? 1.8 : 1.1) : 0;
+        }
+      }
+      // steer around trees, rocks and walls
+      if (spd > 0.5 && a.navT <= 0) { a.navT = 0.25; const ray = (ang) => { const dx = Math.sin(ang), dz = Math.cos(ang); return w.pw.castRay(new R.Ray({ x: a.x, y: a.y + 0.55, z: a.z }, { x: dx, y: 0, z: dz }), 1.4 + spd * 0.15, true, NAVF, undefined, undefined, undefined, c => !(c.shapeType && c.shapeType() === R.ShapeType.HeightField)); };
+        if (ray(a.dir)) { for (const o of [0.7, -0.7, 1.4, -1.4, 2.2, -2.2]) { const s = o * (a.side || 1); if (!ray(a.dir + s)) { a.avoid = s; a.avoidT = 0.6; a.side = Math.sign(s); break; } } } }
+      const dir = a.dir + (a.avoidT > 0 ? a.avoid : 0);
       if (spd) {
-        const nx = a.x + Math.sin(a.dir) * spd * dt, nz = a.z + Math.cos(a.dir) * spd * dt, ny = this.T.at(nx, nz);
+        const nx = a.x + Math.sin(dir) * spd * dt, nz = a.z + Math.cos(dir) * spd * dt, ny = this.T.at(nx, nz);
         if (ny < 0.7 || Math.abs(ny - a.y) > spd * dt * 2.2 + 0.25) { a.dir += Math.PI * (0.6 + Math.random() * 0.8); a.t = 0.6; }
         else { a.x = nx; a.z = nz; a.y = ny; }
       }
-      let dy = a.dir - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * (a.st === 2 ? 8 : 3));
+      a.mv = spd;
+      let dy = dir - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * (a.st === 2 ? 8 : 3));
       for (const v of w.vehicles) { if (v.kind !== 'car') continue; const t = v.body.translation(), lv = v.body.linvel(); if (Math.abs(t.x - a.x) < 2.2 && Math.abs(t.z - a.z) < 2.2 && Math.abs(t.y - a.y - 0.6) < 2 && Math.hypot(lv.x, lv.z) > 5) { this.hitAnimal(a, v.driver, 9); break; } }
     }
     this.animals = this.animals.filter(a => !a.dead || a.deadT < 6);
   }
-  spawnAnimal() {
+  spawnAnimal(type) {
     const ps = this.w.players, p = ps[Math.floor(Math.random() * ps.length)], T = this.T;
     for (let k = 0; k < 16; k++) {
-      const a = Math.random() * Math.PI * 2, d = 45 + Math.random() * 90, x = p.cur.p.x + Math.cos(a) * d, z = p.cur.p.z + Math.sin(a) * d, y = T.at(x, z);
+      const a = Math.random() * Math.PI * 2, d = (type === 1 ? 60 : 45) + Math.random() * 80, x = p.cur.p.x + Math.cos(a) * d, z = p.cur.p.z + Math.sin(a) * d, y = T.at(x, z);
       if (y < 2 || y > 55 || Math.abs(T.at(x + 3, z) - T.at(x - 3, z)) + Math.abs(T.at(x, z + 3) - T.at(x, z - 3)) > 2.5 || ps.some(q => Math.hypot(q.cur.p.x - x, q.cur.p.z - z) < 35)) continue;
-      const n = 1 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < n; i++) { const x2 = x + (Math.random() - 0.5) * 6, z2 = z + (Math.random() - 0.5) * 6; this.animals.push({ id: this.aid++, x: x2, y: T.at(x2, z2), z: z2, yaw: Math.random() * 6.28, dir: Math.random() * 6.28, st: 0, t: Math.random() * 3, hp: 2, fear: 0, buck: Math.random() < 0.35, dead: 0, deadT: 0 }); }
+      const n = type === 1 ? 2 + Math.floor(Math.random() * 2) : type === 2 ? 1 + (Math.random() < 0.3 ? 1 : 0) : 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) { const x2 = x + (Math.random() - 0.5) * 6, z2 = z + (Math.random() - 0.5) * 6; this.animals.push({ id: this.aid++, type, x: x2, y: T.at(x2, z2), z: z2, yaw: Math.random() * 6.28, dir: Math.random() * 6.28, st: 0, t: Math.random() * 3, hp: AT[type].hp, fear: 0, buck: type === 0 && Math.random() < 0.35, dead: 0, deadT: 0 }); }
+      if (type === 1) this.w.ev('wolf', { x, y: y + 1, z }, -1, 0);
       return;
     }
   }
   hitAnimal(a, p, dmg) {
-    if (a.dead) return; a.hp -= dmg; a.fear = 5; a.st = 2; if (p) a.dir = Math.atan2(a.x - p.cur.p.x, a.z - p.cur.p.z);
+    if (a.dead) return; a.hp -= dmg;
+    if (a.type === 0) { a.fear = 5; a.st = 2; if (p) a.dir = Math.atan2(a.x - p.cur.p.x, a.z - p.cur.p.z); }
+    else if (a.type === 1) { a.angry = 30; a.fear = 1.1; for (const b of this.animals) if (b.type === 1 && Math.hypot(b.x - a.x, b.z - a.z) < 30) b.angry = 30; }
+    else { a.calm = 0; if (!(a.charge > 0)) { a.wind = 0.35; } }
     this.w.ev('deerhit', { x: a.x, y: a.y + 1, z: a.z }, p ? p.slot : -1, a.id);
-    if (a.hp <= 0) { a.dead = 1; a.deadT = 0; if (p) { const d = this.info(p); d.inv[2] += 3; this.w.ev('meat', { x: a.x, y: a.y + 1, z: a.z }, p.slot, d.inv[2]); } }
+    if (a.hp <= 0) { a.dead = 1; a.deadT = 0; if (p) { const d = this.info(p); d.inv[3] += AT[a.type].meat; d.inv[7] += 1; this.w.ev('meat', { x: a.x, y: a.y + 1, z: a.z }, p.slot, d.inv[3]); } }
   }
   /* ---------------- supply crates ---------------- */
   dropCrates(first) {
@@ -294,7 +427,7 @@ export class Survival {
     for (let k = 0; k < 30; k++) {
       let x, z;
       if (at) { x = at.x; z = at.z; } else { const p = ps[Math.floor(Math.random() * ps.length)], a = Math.random() * Math.PI * 2, dd = dmin + Math.random() * (dmax - dmin); x = p.cur.p.x + Math.cos(a) * dd; z = p.cur.p.z + Math.sin(a) * dd; }
-      const gy = this.T.at(x, z); if (!at && (gy < 1.4 || this.groundAt(x, z, gy + 25) > gy + 0.4 || this.crates.some(c => !c.open && Math.hypot(c.x - x, c.z - z) < 14) || this.nearRadio({ x, y: gy, z }, 6))) continue;
+      const gy = this.T.at(x, z); if (!at && (gy < 1.4 || Math.abs(x) > LIM - 40 || Math.abs(z) > LIM - 40 || this.groundAt(x, z, gy + 25) > gy + 0.4 || this.crates.some(c => !c.open && Math.hypot(c.x - x, c.z - z) < 14) || this.nearRadio({ x, y: gy, z }, 6))) continue;
       const y = at ? at.y : gy;
       const c = { id: this.cid++, x: r2(x), y: r2(y), z: r2(z), kind, open: false, h: at ? 0 : 36, openT: 0 };
       this.crates.push(c); return c;
@@ -310,38 +443,39 @@ export class Survival {
     const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
     let k = c.kind;
     if (c.kind === 1) { this.parts = Math.min(PARTS, this.parts + 1); d.inv[2] += 1; k = 10 + this.parts; }
-    else if (c.kind === 2) { d.inv[0] += 10; d.inv[1] += 10; d.inv[2] += 4; }
-    else if (c.kind === 3) { d.inv[0] += rnd(1, 4); d.inv[1] += rnd(1, 3); d.inv[2] += rnd(1, 3); if (this.parts + this.crates.filter(q => q.kind === 1 && !q.open).length < PARTS && Math.random() < 0.2) { this.parts++; k = 10 + this.parts; } }
-    else { d.inv[0] += rnd(3, 6); d.inv[1] += rnd(2, 5); d.inv[2] += rnd(1, 3); }
+    else if (c.kind === 2) { d.inv[0] += 10; d.inv[1] += 10; d.inv[4] += 4; d.inv[6] += 10; }
+    else if (c.kind === 3) { d.inv[0] += rnd(1, 4); d.inv[1] += rnd(1, 3); d.inv[2] += rnd(1, 3); if (Math.random() < 0.35) d.inv[5]++; if (Math.random() < 0.3) d.inv[6] += rnd(2, 4); if (this.parts + this.crates.filter(q => q.kind === 1 && !q.open).length < PARTS && Math.random() < 0.2) { this.parts++; k = 10 + this.parts; } }
+    else { d.inv[0] += rnd(3, 6); d.inv[1] += rnd(2, 5); d.inv[2] += rnd(1, 3); d.inv[5] += rnd(0, 2); if (Math.random() < 0.5) d.inv[4] += 1; }
     w.ev('crate', { x: c.x, y: c.y + 1, z: c.z }, p.slot, k);
   }
   /* ---------------- zombies ---------------- */
   stepZombies(dt) {
-    const w = this.w, ps = w.players, n = this.night;
+    const w = this.w, ps = w.players, n = this.night, D = this.D;
     for (const t of this.trees) if (t.regrow > 0 && (t.regrow -= dt) <= 0) t.wood = t.max || 6;
     for (const r of this.rocks) if (r.regrow > 0 && (r.regrow -= dt) <= 0) r.stone = r.max || 5;
     if (this.isNight && ps.length) {
-      const target = Math.min(40, 3 + n * 4 + (ps.length - 1) * 3), alive = this.zs.filter(z => !z.dead).length;
-      this.spawnT -= dt; if (alive < target && this.spawnT <= 0) { this.spawnT = Math.max(0.5, 2.2 - n * 0.3); this.spawnZombie(); }
+      const target = Math.min(40, Math.round((3 + n * 4 + (ps.length - 1) * 3) * D.zc)), alive = this.zs.filter(z => !z.dead).length;
+      this.spawnT -= dt; if (alive < target && this.spawnT <= 0) { this.spawnT = Math.max(0.5, 2.2 - n * 0.3) * D.spawn; this.spawnZombie(); }
     }
     // by day a few zombies lurk in the ruins: loot carefully
     if (!this.isNight && w.wild && this.T.poi && ps.length) { this.lurkT = (this.lurkT || 0) - dt; if (this.lurkT <= 0) { this.lurkT = 3; const L = this.lurked || (this.lurked = new Set());
       this.T.poi.ruins.forEach((R0, i) => { const key = i + ':' + this.night; if (R0.kind === 'camp' || L.has(key)) return; const near = ps.some(p => { const d = Math.hypot(p.cur.p.x - R0.x, p.cur.p.z - R0.z); return d < 80 && d > 28; }); if (!near) return; L.add(key);
-        const n = 1 + (this.night >= 2 ? 1 : 0) + (Math.random() < 0.4 ? 1 : 0);
+        const n = Math.max(1, Math.round((1 + (this.night >= 2 ? 1 : 0) + (Math.random() < 0.4 ? 1 : 0)) * D.lurk));
         for (let k = 0, made = 0; k < 12 && made < n; k++) { const a = Math.random() * 6.28, d = 3 + Math.random() * 6, x = R0.x + Math.cos(a) * d, z = R0.z + Math.sin(a) * d, gy = this.groundAt(x, z, R0.y + 6); if (Math.abs(gy - R0.y) > 2.5) continue; if (w.pw.intersectionWithShape({ x, y: gy + 1.25, z }, { x: 0, y: 0, z: 0, w: 1 }, new R.Capsule(0.5, 0.36), R.QueryFilterFlags.EXCLUDE_SENSORS)) continue; this.addZombie(x, gy + 0.12, z, a + Math.PI, 0); made++; } }); } }
     this.boss = null;
     for (const z of this.zs) {
       if (z.dead) continue;
       if (z.kind === 3) this.boss = z;
       if (z.burn > 0) { z.burn -= dt; if (z.burn <= 0) { this.killZombie(z, 'zburn'); continue; } }
+      if (z.calm > 0) z.calm -= dt;
       // nearest player who is still standing
       let tgt = null, td = z.kind === 3 ? 140 : this.isNight ? 70 : 26;
-      for (const p of ps) { if (!this.alive(p) || this.info(p).safeT > 0) continue; const d = Math.hypot(p.cur.p.x - z.x, p.cur.p.z - z.z); if (d < td) { td = d; tgt = p; } }
+      if (!(z.calm > 0)) for (const p of ps) { if (!this.alive(p) || this.info(p).safeT > 0) continue; const d = Math.hypot(p.cur.p.x - z.x, p.cur.p.z - z.z); if (d < td) { td = d; tgt = p; } }
       this.moveZombie(z, dt, tgt);
-      if (!tgt || tgt.seat) continue;
+      if (!tgt || tgt.seat || z.rise < 1) continue;
       const Z = ZT[z.kind], sc = Z.scale; z.atk -= dt;
       if (td < 1.1 + sc * 0.3 && Math.abs(tgt.cur.p.y - (z.y + 0.9 * sc)) < 1.2 + sc * 0.6 && z.atk <= 0 && !(z.burn > 0)) {
-        z.atk = z.kind === 1 ? 1.0 : z.kind === 3 ? 1.5 : 1.35; z.swing = 0.45;
+        z.atk = (z.kind === 1 ? 1.0 : z.kind === 3 ? 1.5 : 1.35) * D.atk; z.swing = 0.45;
         const dx = tgt.cur.p.x - z.x, dz = tgt.cur.p.z - z.z, d = Math.hypot(dx, dz) || 1, kb = Z.kb;
         tgt.body.applyImpulse({ x: dx / d * 150 * kb, y: 80 * kb, z: dz / d * 150 * kb }, true); tgt.dizzy = Math.max(tgt.dizzy || 0, 0.3); if (kb > 1.5) tgt.launched = 0.4;
         this.hurt(tgt, Z.dmg(n), 'zombie');
@@ -350,14 +484,14 @@ export class Survival {
     // cars run zombies over (not the king)
     for (const v of w.vehicles) { const lv = v.body.linvel(); if (Math.hypot(lv.x, lv.z) < 6) continue; const t = v.body.translation(); for (const z of this.zs) if (!z.dead && z.kind !== 3 && Math.hypot(z.x - t.x, z.z - t.z) < 2.3 && Math.abs(z.y + 1 - t.y) < 2) { if (z.kind === 2) { z.hp -= 4; z.kx = lv.x * 0.6; z.kz = lv.z * 0.6; if (z.hp > 0) continue; } this.killZombie(z, 'zsplat'); } }
     for (const z of this.zs) if (z.dead) z.deadT = (z.deadT || 0) + dt;
-    this.zs = this.zs.filter(z => { if (!z.dead || (z.gone >= 0 && z.deadT < 4)) return true; const m = this.zvis.get(z.id); if (m) { this.w.root.remove(m); this.zvis.delete(z.id); } return false; });
+    this.zs = this.zs.filter(z => { if (!z.dead || (z.gone >= 0 && z.deadT < 5)) return true; const m = this.zvis.get(z.id); if (m) { this.w.root.remove(m); this.zvis.delete(z.id); } return false; });
   }
   // spike traps hurt any zombie that walks over them and wear out
   stepSpikes(dt) {
     for (const b of this.blocks.values()) {
       if (b.t !== 4) continue;
       for (const z of this.zs) {
-        if (z.dead) continue; const sc = ZT[z.kind].scale;
+        if (z.dead || z.rise < 1) continue; const sc = ZT[z.kind].scale;
         if (Math.hypot(z.x - b.x, z.z - b.z) > 0.6 + sc * 0.35 || Math.abs(z.y - b.y) > 1) continue;
         z.spikeT = (z.spikeT || 0) - dt; if (z.spikeT > 0) continue;
         z.spikeT = 0.6; z.hp -= 1; z.hurt = 0.25; b.hp--; this.w.ev('spike', { x: z.x, y: z.y + 0.6, z: z.z }, -1, z.id);
@@ -367,7 +501,7 @@ export class Survival {
     }
   }
   spawnZombie(force) {
-    const w = this.w, ps = w.players.filter(p => this.alive(p)), all = ps.length ? ps : w.players; if (!all.length) return;
+    const w = this.w, ps = w.players.filter(p => this.alive(p) && !(this.info(p).safeT > 0)), all = ps.length ? ps : w.players; if (!all.length) return;
     const p = all[Math.floor(Math.random() * all.length)], fog = w.wx === 'fog', n = this.night;
     for (let k = 0; k < 24; k++) {
       const a = Math.random() * Math.PI * 2, d = (fog ? 18 : 26) + Math.random() * 22, x = p.cur.p.x + Math.cos(a) * d, z = p.cur.p.z + Math.sin(a) * d, gy = this.T.at(x, z);
@@ -378,7 +512,7 @@ export class Survival {
       const sc = ZT[kind].scale;
       if (w.pw.intersectionWithShape({ x, y: gy + 1.25 * sc, z }, { x: 0, y: 0, z: 0, w: 1 }, new R.Capsule(0.5 * sc, 0.36 * sc), R.QueryFilterFlags.EXCLUDE_SENSORS)) continue;
       const zb = this.addZombie(x, gy + 0.12, z, a + Math.PI, kind);
-      if (kind === 3) { zb.hp += Math.max(0, w.players.length - 1) * 25; zb.maxHp = zb.hp; w.ev('boss', { x, y: gy + 2, z }, -1, zb.id); }
+      if (kind === 3) { zb.hp = Math.round((zb.hp + Math.max(0, w.players.length - 1) * 25) * this.D.boss); zb.maxHp = zb.hp; w.ev('boss', { x, y: gy + 2, z }, -1, zb.id); }
       return zb;
     }
   }
@@ -387,15 +521,29 @@ export class Survival {
     const id = this.zid++, Z = ZT[kind], sc = Z.scale, n = this.night;
     const body = this.w.pw.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + 0.9 * sc, z));
     const col = this.w.pw.createCollider(R.ColliderDesc.capsule(0.5 * sc, 0.33 * sc).setCollisionGroups(G_WORLD), body);
-    const z0 = { id, x, y, z, vy: 0, yaw, kind, hp: Z.hp(n), spd: Z.spd(n), run: kind === 1, body, col, atk: 0.5, stuck: 0, side: 0, sideT: 0, kx: 0, kz: 0, hurt: 0, swing: 0, st: 0 };
+    const z0 = { id, x, y, z, vy: 0, yaw, kind, hp: Z.hp(n), spd: Z.spd(n), run: kind === 1, body, col, atk: 0.5, stuck: 0, side: 0, sideT: 0, kx: 0, kz: 0, hurt: 0, swing: 0, st: 0, rise: this.instant ? 1 : 0 };
     z0.maxHp = z0.hp;
-    this.zs.push(z0); this.w.ev('zspawn', { x, y: y + 1, z }, -1, id); return z0;
+    this.zs.push(z0); this.w.ev('zspawn', { x, y: y + 0.3, z }, -1, id); return z0;
+  }
+  // can a zombie walk this way? (player-built blocks don't count: it will chew through them)
+  clear(z, ang, sc) {
+    const dx = Math.sin(ang), dz = Math.cos(ang), len = 1.3 + sc * 0.5;
+    for (const h of [0.45, 1.3]) { const hit = this.w.pw.castRay(new R.Ray({ x: z.x, y: z.y + h * sc, z: z.z }, { x: dx, y: 0, z: dz }), len, true, NAVF, undefined, undefined, z.body, c => !this.blockCols.has(c.handle) && !(c.shapeType && c.shapeType() === R.ShapeType.HeightField)); if (hit) return false; }
+    return true;
   }
   moveZombie(z, dt, tgt) {
     if (z.dead) return;
     const Z = ZT[z.kind], sc = Z.scale, wx = this.w.wx;
+    if (z.rise < 1) { z.rise = Math.min(1, z.rise + dt / 1.3); z.body.setNextKinematicTranslation({ x: z.x, y: z.y + 0.9 * sc, z: z.z }); z.moving = 0; z.st = 2; return; }
     let dx = 0, dz = 0, spd = z.spd * (wx === 'rain' || wx === 'storm' ? 1.08 : 1);
-    if (tgt && !(z.burn > 0) && !this.over) { dx = tgt.cur.p.x - z.x; dz = tgt.cur.p.z - z.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; if (d < 0.9 + sc * 0.2) { dx *= 0.1; dz *= 0.1; } }
+    if (tgt && !(z.burn > 0) && !this.over) {
+      dx = tgt.cur.p.x - z.x; dz = tgt.cur.p.z - z.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; if (d < 0.9 + sc * 0.2) { dx *= 0.1; dz *= 0.1; }
+      // look ahead and pick a way around trees, rocks and ruin walls
+      z.navT = (z.navT || 0) - dt;
+      if (d > 2 && z.navT <= 0) { z.navT = 0.22; const base = Math.atan2(dx, dz); if (this.clear(z, base, sc)) z.steer = 0; else if (!z.steer || !this.clear(z, base + z.steer, sc)) { z.steer = 0; for (const o of [0.55, 1.1, 1.65, 2.3]) { const s = (z.pref || 1); if (this.clear(z, base + o * s, sc)) { z.steer = o * s; break; } if (this.clear(z, base - o * s, sc)) { z.steer = -o * s; z.pref = -s; break; } } } }
+      if (z.steer && d > 2) { const c = Math.cos(z.steer), s = Math.sin(z.steer), ndx = dx * c + dz * s, ndz = -dx * s + dz * c; dx = ndx; dz = ndz; }
+    }
+    else if (z.calm > 0 && this.w.players.length) { const p0 = this.w.players.reduce((a, b) => Math.hypot(a.cur.p.x - z.x, a.cur.p.z - z.z) < Math.hypot(b.cur.p.x - z.x, b.cur.p.z - z.z) ? a : b); dx = z.x - p0.cur.p.x; dz = z.z - p0.cur.p.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; spd *= 0.6; }
     else { z.wander = (z.wander ?? Math.random() * 6) + dt * 0.3; dx = Math.sin(z.wander); dz = Math.cos(z.wander); spd *= 0.35; }
     if (z.burn > 0) spd *= 0.3;
     if (this.nearTorch(z, 5) && z.kind !== 3) spd *= 0.5;
@@ -419,7 +567,7 @@ export class Survival {
         if (blk) { z.chew = (z.chew || 0) + dt; z.swing = Math.max(z.swing, 0.2); if (z.chew > 0.9) { z.chew = 0; blk.hp -= Z.chew; this.w.ev('blkhit', blk, -1, blk.id); if (blk.hp <= 0) { this.removeBlock(blk.id); this.w.ev('blkx', blk, -1, blk.id); } } }
         else if (z.sideT <= 0) { z.side = (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.6); z.sideT = 0.9; }
         if (!blk && z.stuck > 2.5) { z.y += 0.3 * dt * 10; z.vy = 0; } // wriggle free of anything it got wedged in
-        if (!blk && z.stuck > 8 && z.kind !== 3) { this.killZombie(z, 'zgone'); return; }
+        if (!blk && z.stuck > 9 && z.kind !== 3) { this.killZombie(z, 'zgone'); return; }
       }
     } else { z.stuck = 0; z.chew = 0; }
     z.swing = Math.max(0, z.swing - dt);
@@ -431,41 +579,77 @@ export class Survival {
     this.w.ev(why, { x: z.x, y: z.y + 1, z: z.z }, -1, z.id);
     if (z.kind === 3 && why !== 'zgone') { this.dropCrate(2, 0, 0, { x: z.x, y: z.y, z: z.z }); this.w.ev('bossdie', { x: z.x, y: z.y + 2, z: z.z }, -1, z.id); }
   }
-  // a life is used: respawn at the radio tower with half your things
+  // a life is used: wake up somewhere safe (by your newest campfire, or away from the horde) with half your wood and stone
   down(p) {
     const w = this.w;
     if (this.lives <= 0) { this.over = -1; w.ev('svover', p.cur.p, p.slot, this.night); return; }
-    this.lives--; const d = this.info(p); d.inv[0] = Math.floor(d.inv[0] / 2); d.inv[1] = Math.floor(d.inv[1] / 2); d.hp = 6; d.hunger = Math.max(d.hunger, 4); d.down = 0; d.safeT = 10;
+    this.lives--; const d = this.info(p); d.inv[0] = Math.floor(d.inv[0] / 2); d.inv[1] = Math.floor(d.inv[1] / 2); d.hp = 6; d.hunger = Math.max(d.hunger, 4); d.water = Math.max(d.water, 4); d.down = 0; d.safeT = 15;
     w.ev('down', p.cur.p, p.slot, this.lives); w.respawnPlayer(p);
-    const fires = [...this.blocks.values()].filter(b => b.t === 5), a = Math.random() * Math.PI * 2;
-    if (fires.length) { const f = fires[fires.length - 1]; p.teleport(f.x + Math.cos(a) * 2.2, f.y + 1.4, f.z + Math.sin(a) * 2.2); for (const z of this.zs) { if (z.dead || z.kind === 3) continue; const dx = z.x - f.x, dz = z.z - f.z, dd = Math.hypot(dx, dz); if (dd < 12) { z.kx = dx / (dd || 1) * 14; z.kz = dz / (dd || 1) * 14; z.hurt = 0.6; } } }
-    else if (!this.w.wild) p.teleport(this.radio.x + Math.cos(a) * 3, this.radio.y + 1.4, this.radio.z + (3.5 + Math.sin(a) * 1.5) * this.radioPos.f);
+    const danger = (x, z) => { let k = 0; for (const q of this.zs) if (!q.dead && Math.hypot(q.x - x, q.z - z) < 30) k += ZT[q.kind].scale; for (const a of this.animals) if (!a.dead && a.type === 1 && Math.hypot(a.x - x, a.z - z) < 25) k++; return k; };
+    const fires = [...this.blocks.values()].filter(b => b.t === 5); let spot = null;
+    if (fires.length) { const f = fires.reduce((a, b) => danger(b.x, b.z) <= danger(a.x, a.z) ? b : a, fires[fires.length - 1]), a = Math.random() * Math.PI * 2; spot = { x: f.x + Math.cos(a) * 2.2, z: f.z + Math.sin(a) * 2.2, y: f.y }; }
+    else if (w.wild) {
+      const P = p.cur.p, cands = [{ x: P.x, z: P.z }];
+      for (let k = 0; k < 24; k++) { const a = Math.random() * Math.PI * 2, r = 45 + k * 6 + Math.random() * 20; cands.push({ x: P.x + Math.cos(a) * r, z: P.z + Math.sin(a) * r }); }
+      for (const R0 of (this.T.poi.ruins || [])) if (R0.kind === 'camp') cands.push({ x: R0.x + 4, z: R0.z + 4 });
+      for (const c of cands) { const g = this.T.at(c.x, c.z); if (g < 1.4 || Math.abs(c.x) > LIM - 60 || Math.abs(c.z) > LIM - 60) continue; if (danger(c.x, c.z) === 0) { spot = { x: c.x, z: c.z, y: this.groundAt(c.x, c.z, g + 30) }; break; } }
+    } else { const a = Math.random() * Math.PI * 2; spot = { x: this.radio.x + Math.cos(a) * 3, z: this.radio.z + (3.5 + Math.sin(a) * 1.5) * this.radioPos.f, y: this.radio.y }; }
+    if (spot) p.teleport(spot.x, spot.y + 1.4, spot.z);
+    // the horde loses interest for a while and backs off
+    const S0 = spot || p.cur.p;
+    for (const z of this.zs) { if (z.dead || z.kind === 3) continue; const dx = z.x - S0.x, dz = z.z - S0.z, dd = Math.hypot(dx, dz); if (dd < 40) { z.calm = 15; z.kx = dx / (dd || 1) * 10; z.kz = dz / (dd || 1) * 10; z.hurt = 0.6; } }
+    for (const a of this.animals) if (!a.dead && a.type !== 0 && Math.hypot(a.x - S0.x, a.z - S0.z) < 30) { a.fear = 6; a.angry = 0; a.charge = 0; }
+  }
+  /* ---------------- save / continue (solo or host) ---------------- */
+  serialize() {
+    const ps = this.w.players, p0 = ps[0], pd = {};
+    for (const p of ps) { const d = this.info(p); pd[p.id] = { hp: d.hp, hunger: r2(d.hunger), water: r2(d.water), inv: d.inv.slice(), tools: d.tools, kills: d.kills }; }
+    return { v: 7, diff: this.diff, clock: r2(this.clock), night: this.night, isNight: this.isNight, lives: this.lives, parts: this.parts, radioFixed: this.radioFixed, stats: this.stats, pd,
+      pos: p0 ? [r2(p0.cur.p.x), r2(p0.cur.p.y), r2(p0.cur.p.z)] : null, wx: this.w.wx,
+      blocks: [...this.blocks.values()].map(b => [b.t, r2(b.x), r2(b.y), r2(b.z), b.ix, b.iz, r2(b.base), b.hp]),
+      trees: this.trees.map((t, i) => t.wood < t.max ? [i, t.wood, Math.round(t.regrow || 0)] : null).filter(Boolean),
+      rocks: this.rocks.map((t, i) => t.stone < t.max ? [i, t.stone, Math.round(t.regrow || 0)] : null).filter(Boolean),
+      bushes: this.bushes.map(b => b.berries).join(''), at: Date.now() };
+  }
+  restore(o) {
+    if (!o || o.v !== 7) return false;
+    this.diff = o.diff | 0; this.clock = o.clock; this.night = o.night | 0; this.isNight = !!o.isNight; this.parts = o.parts | 0; this.radioFixed = !!o.radioFixed; if (o.stats) this.stats = o.stats;
+    for (const b of o.blocks || []) { const nb = this.addBlock(this.bid++, b[0], b[1], b[2], b[3], b[4], b[5], b[6]); nb.hp = b[7] || nb.hp; nb.pop = 1; }
+    for (const [i, wood, rg] of o.trees || []) if (this.trees[i]) { this.trees[i].wood = wood; this.trees[i].regrow = rg || (wood <= 0 ? 100 : 0); }
+    for (const [i, st, rg] of o.rocks || []) if (this.rocks[i]) { this.rocks[i].stone = st; this.rocks[i].regrow = rg || (st <= 0 ? 140 : 0); }
+    if (typeof o.bushes === 'string') this.bushes.forEach((b, i) => { b.berries = +o.bushes[i] || 0; if (!b.berries) b.regrow = 120; }); this.bbDirty = true;
+    const ps = this.w.players; for (const p of ps) { const s = o.pd && (o.pd[p.id] || (p === ps[0] && o.pd[Object.keys(o.pd)[0]])); if (!s) continue; const d = this.info(p); Object.assign(d, { hp: Math.max(1, s.hp), hunger: s.hunger, water: s.water ?? 6, inv: (s.inv || []).concat([0, 0, 0, 0, 0, 0, 0, 0]).slice(0, 8), tools: s.tools | 0, kills: s.kills | 0 }); d.safeT = 6; }
+    if (o.pos && ps[0]) ps[0].teleport(o.pos[0], o.pos[1] + 0.5, o.pos[2]);
+    this.livesSet = true; this.lives = Math.max(1, o.lives | 0); this.seen = new Set(ps.map(p => p.id)); this.dropCrates(true); this.fillLoot();
+    return true;
   }
   /* ---------------- network ---------------- */
   snap(s, full) {
     const ps = this.w.players;
-    s.sv = { c: Math.round(this.clock * 10) / 10, n: this.night, nt: this.isNight ? 1 : 0, lv: this.lives, ov: this.over, pt: this.parts, rf: this.radioFixed ? 1 : 0,
-      pl: ps.map(p => { const d = this.info(p); return [p.id, d.hp, Math.round(d.hunger * 10), d.inv[0], d.inv[1], d.inv[2], d.tools, Math.ceil(d.down), d.kills, Math.round(d.useK * 100), d.useKind]; }),
-      z: this.zs.filter(z => !z.dead).map(z => [z.id, r2(z.x), r2(z.y), r2(z.z), r2(z.yaw), z.st | (z.burn > 0 ? 4 : 0) | (z.kind << 3)]),
+    s.sv = { c: Math.round(this.clock * 10) / 10, n: this.night, nt: this.isNight ? 1 : 0, lv: this.lives, ov: this.over, pt: this.parts, rf: this.radioFixed ? 1 : 0, df: this.diff,
+      pl: ps.map(p => { const d = this.info(p); return [p.id, d.hp, Math.round(d.hunger * 10), Math.round(d.water * 10), d.tools, Math.ceil(d.down), d.kills, Math.round(d.useK * 100), d.useKind, d.inv]; }),
+      z: this.zs.filter(z => !z.dead).map(z => [z.id, r2(z.x), r2(z.y), r2(z.z), r2(z.yaw), z.st | (z.burn > 0 ? 4 : 0) | (z.kind << 3) | (z.rise < 1 ? 32 : 0) | (z.hurt > 0 ? 64 : 0)]),
       bh: this.boss ? [Math.max(0, this.boss.hp), this.boss.maxHp] : 0,
       cr: this.crates.map(c => [c.id, c.x, c.y, c.z, c.kind, c.open ? 1 : 0, Math.round(c.h * 10) / 10]),
+      ar: this.shots.map(a => [a.id, r2(a.x), r2(a.y), r2(a.z), r2(a.vx), r2(a.vy), r2(a.vz), a.stuck]),
       st: [this.stats.kills, this.stats.built, this.stats.crates] };
-    if (this.animals.length || full) s.sv.an = this.animals.map(a => [a.id, r2(a.x), r2(a.y), r2(a.z), r2(a.yaw), a.dead ? 3 : a.st, a.buck ? 1 : 0]);
+    if (this.animals.length || full) s.sv.an = this.animals.map(a => [a.id, r2(a.x), r2(a.y), r2(a.z), r2(a.yaw), a.dead ? 3 : a.st, a.type | (a.buck ? 4 : 0)]);
     if (this.bushes.length && (full || this.bbDirty)) { s.sv.bb = this.bushes.map(b => b.berries).join(''); this.bbDirty = false; }
     if (full) s.sb = [...this.blocks.values()].map(b => [b.id, b.t, r2(b.x), r2(b.y), r2(b.z), b.ix, b.iz, r2(b.base)]);
   }
   apply(s) {
     const v = s.sv; if (!v) return;
-    this.clock = v.c; this.night = v.n; this.isNight = !!v.nt; this.lives = v.lv; this.over = v.ov; this.parts = v.pt | 0; this.radioFixed = !!v.rf;
-    for (const a of v.pl || []) { const d = this.info(a[0]); d.hp = a[1]; d.hunger = a[2] / 10; d.inv = [a[3], a[4], a[5]]; d.tools = a[6]; d.down = a[7]; d.kills = a[8]; d.useK = a[9] / 100; d.useKind = a[10] || ''; }
+    this.clock = v.c; this.night = v.n; this.isNight = !!v.nt; this.lives = v.lv; this.over = v.ov; this.parts = v.pt | 0; this.radioFixed = !!v.rf; this.diff = v.df ?? 1;
+    for (const a of v.pl || []) { const d = this.info(a[0]); d.hp = a[1]; d.hunger = a[2] / 10; d.water = a[3] / 10; d.tools = a[4]; d.down = a[5]; d.kills = a[6]; d.useK = a[7] / 100; d.useKind = a[8] || ''; if (Array.isArray(a[9])) d.inv = a[9]; }
     const seen = new Set();
-    for (const [id, x, y, z, yaw, st] of v.z) { seen.add(id); let q = this.zs.find(o => o.id === id); if (!q) { q = { id, x, y, z, yaw, tx: x, ty: y, tz: z, tyaw: yaw, st, kind: st >> 3 }; this.zs.push(q); } q.tx = x; q.ty = y; q.tz = z; q.tyaw = yaw; q.st = st & 3; q.burn = st & 4 ? 1 : 0; q.kind = (st >> 3) & 3; q.run = q.kind === 1; }
+    for (const [id, x, y, z, yaw, st] of v.z) { seen.add(id); let q = this.zs.find(o => o.id === id); if (!q) { q = { id, x, y, z, yaw, tx: x, ty: y, tz: z, tyaw: yaw, st, kind: (st >> 3) & 3, rise: st & 32 ? 0 : 1 }; this.zs.push(q); } q.tx = x; q.ty = y; q.tz = z; q.tyaw = yaw; if ((st & 3) === 1 && q.st !== 1) q.swing = 0.45; q.st = st & 3; q.burn = st & 4 ? 1 : 0; q.kind = (st >> 3) & 3; q.run = q.kind === 1; q.hurt = st & 64 ? 0.2 : 0; }
     for (const q of this.zs) if (!seen.has(q.id) && !q.dead) { q.dead = true; q.gone = 0; }
     this.bossHp = v.bh || 0;
     const cs = new Set(); for (const [id, x, y, z, kind, open, h] of v.cr || []) { cs.add(id); let c = this.crates.find(o => o.id === id); if (!c) { c = { id, x, y, z, kind, open: !!open, h, openT: 0 }; this.crates.push(c); } c.open = !!open; c.h = h; }
     this.crates = this.crates.filter(c => cs.has(c.id) || (c.open && c.openT < 3));
+    if (v.ar) { const sa = new Set(); for (const [id, x, y, z, vx, vy, vz, stuck] of v.ar) { sa.add(id); let a = this.shots.find(o => o.id === id); if (!a) { a = { id, x, y, z, vx, vy, vz, stuck, t: 0 }; this.shots.push(a); } Object.assign(a, { tx: x, ty: y, tz: z, vx, vy, vz, stuck }); } this.shots = this.shots.filter(a => sa.has(a.id)); }
     if (v.st) this.stats = { kills: v.st[0], built: v.st[1], crates: v.st[2] };
-    if (v.an) { const seenA = new Set(); for (const [id, x, y, z, yaw, st, buck] of v.an) { seenA.add(id); let a = this.animals.find(o => o.id === id); if (!a) { a = { id, x, y, z, yaw, buck: !!buck, deadT: 0 }; this.animals.push(a); } a.tx = x; a.ty = y; a.tz = z; a.tyaw = yaw; a.st = st; if (st === 3 && !a.dead) { a.dead = 1; a.deadT = 0; } } for (const a of this.animals) if (!seenA.has(a.id)) { a.dead = 2; a.deadT = 99; } this.animals = this.animals.filter(a => seenA.has(a.id)); }
+    if (v.an) { const seenA = new Set(); for (const [id, x, y, z, yaw, st, f] of v.an) { seenA.add(id); let a = this.animals.find(o => o.id === id); if (!a) { a = { id, x, y, z, yaw, type: f & 3, buck: !!(f & 4), deadT: 0 }; this.animals.push(a); } a.tx = x; a.ty = y; a.tz = z; a.tyaw = yaw; a.st = st; if (st === 3 && !a.dead) { a.dead = 1; a.deadT = 0; } } for (const a of this.animals) if (!seenA.has(a.id)) { a.dead = 2; a.deadT = 99; } this.animals = this.animals.filter(a => seenA.has(a.id)); }
     if (typeof v.bb === 'string') this.bushes.forEach((b, i) => { b.berries = +v.bb[i] || 0; });
     if (s.sb) { const ids = new Set(s.sb.map(b => b[0])); for (const id of [...this.blocks.keys()]) if (!ids.has(id)) this.removeBlock(id); for (const [id, t, x, y, z, ix, iz, base] of s.sb) this.addBlock(id, t, x, y, z, ix, iz, base); }
   }
@@ -482,47 +666,43 @@ export class Survival {
       g.userData = { lid, chute: new THREE.Group(), beam: { material: {} }, noBatch: true }; return g;
     }
     const box = new THREE.Mesh(rbox(1.1, 0.85, 0.8, 0.05), gold ? new THREE.MeshStandardMaterial({ color: '#d9a43a', metalness: 0.5, roughness: 0.45, map: wood.map }) : kind === 2 ? new THREE.MeshStandardMaterial({ color: '#8a5ad6', roughness: 0.5, map: wood.map }) : wood); box.position.y = 0.43; g.add(box);
-    const band = new THREE.MeshStandardMaterial({ color: '#59636d', metalness: 0.8, roughness: 0.35 });
+    const band = this.bandMat || (this.bandMat = new THREE.MeshStandardMaterial({ color: '#59636d', metalness: 0.8, roughness: 0.35 }));
     for (const s of [-1, 1]) { const b = new THREE.Mesh(rbox(0.08, 0.88, 0.84, 0.02), band); b.position.set(s * 0.4, 0.43, 0); g.add(b); }
     const sym = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ color: gold ? '#ffffff' : '#ff4d4d', transparent: true, opacity: 0.9 })); sym.position.set(0, 0.45, 0.41); g.add(sym);
-    // parachute while falling
     const chute = new THREE.Group(); const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.4), new THREE.MeshStandardMaterial({ color: gold ? '#ffcf4d' : '#e8eef3', roughness: 0.8, side: THREE.DoubleSide })); canopy.position.y = 3.2; chute.add(canopy);
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, line = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 2.6, 3), band); line.position.set(Math.cos(a) * 0.7, 2.05, Math.sin(a) * 0.7); line.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35); chute.add(line); }
     g.add(chute);
-    // a light beam so you can spot it from far away
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, 30, 12, 1, true), new THREE.MeshBasicMaterial({ color: gold ? '#ffd35a' : kind === 2 ? '#c69bff' : '#bfe6ff', transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false })); beam.position.y = 15; g.add(beam);
     g.traverse(o => { if (o.isMesh && o !== beam) { o.castShadow = true; o.receiveShadow = true; } });
     g.userData = { chute, beam, noBatch: true }; return g;
   }
   // the local player's build preview (set by the game every frame while a build key is held)
   setPreview(pos, yaw, type) { this.prev = type ? { pos, yaw, type } : null; }
+  // a swing (punch, sword, bow) of the player behind this view: drives the held-item animation
+  swingView(view, kind) { this.swingT.set(view, { t: 0, kind }); }
   visual(dt, client) {
     const w = this.w, g = w.gfx;
     if (g.setDayNight) g.setDayNight(this.dayK(), this.sunArc(), w.waterMesh);
     const cam = [...w.views.values()][0], cp = cam ? cam.root.position : new V3();
+    this.t += client ? dt : 0;
+    // zombies
     for (const z of this.zs) {
       let m = this.zvis.get(z.id); const Z = ZT[z.kind || 0];
-      if (!m) {
-        m = zombieMesh(z.id); m.userData.noBatch = true; w.root.add(m); this.zvis.set(z.id, m); m.position.set(z.x, z.y, z.z); m.scale.setScalar(this.instant ? Z.scale : 0.01);
-        if (z.kind === 2) { m.userData.skin.color.multiplyScalar(0.78); m.userData.cloth.color.set('#4a3f38'); }
-        if (z.kind === 3) { const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.16, 8, 1, true), new THREE.MeshStandardMaterial({ color: '#ffcf4d', metalness: 0.9, roughness: 0.25, emissive: '#7a5200', emissiveIntensity: 0.6, side: THREE.DoubleSide })); crown.position.y = 0.3; m.userData.head.add(crown); m.userData.skin.color.set('#6f8a5c'); m.userData.cloth.color.set('#5b1f2a'); }
-      }
-      if (client && !z.dead) { const k = Math.min(1, dt * 10); z.x += (z.tx - z.x) * k; z.y += (z.ty - z.y) * k; z.z += (z.tz - z.z) * k; let d = z.tyaw - z.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); z.yaw += d * k; }
-      const u = m.userData, prevX = m.position.x, prevZ = m.position.z;
-      if (z.dead) { z.gone = (z.gone || 0) + dt; m.rotation.x = Math.min(1.5, z.gone * 4); m.position.y -= dt * (z.gone > 0.5 ? 1.2 : 0); if (z.gone > 1.6) { w.root.remove(m); this.zvis.delete(z.id); z.gone = -1; } continue; }
-      m.position.set(z.x, z.y, z.z); m.rotation.y = z.yaw; m.scale.setScalar(Math.min(Z.scale, m.scale.x + dt * 3 * Z.scale));
-      const sp = Math.hypot(m.position.x - prevX, m.position.z - prevZ) / Math.max(dt, 1e-3) / Z.scale; u.phase += dt * (1.5 + sp * 2.2);
-      const ph = u.phase, walk = Math.min(1, sp / 2);
-      u.legs[0].rotation.x = Math.sin(ph) * 0.6 * walk; u.legs[1].rotation.x = -Math.sin(ph) * 0.6 * walk;
-      const atk = z.st === 1;
-      u.arms.forEach((a, i) => { a.rotation.x = atk ? -1.9 + Math.sin(this.t * 18 + i) * 0.5 : -1.35 + Math.sin(ph + i * 1.7) * 0.12; a.rotation.z = (i ? -1 : 1) * (atk ? 0.15 : 0.08); });
-      u.root.rotation.z = Math.sin(ph * 0.5) * 0.09 * (z.run ? 0.5 : 1); u.root.rotation.x = z.run ? 0.25 : z.kind >= 2 ? 0.2 : 0.12; u.head.rotation.z = Math.sin(ph * 0.5 + 1) * 0.2;
-      const burn = z.burn > 0; u.skin.emissive.set(burn ? '#ff5a1f' : '#3b5226'); u.skin.emissiveIntensity = burn ? 0.6 + Math.random() * 0.4 : 0.32;
-      if (burn && Math.random() < dt * 14) g.fx.emit({ p: new V3(z.x + (Math.random() - 0.5) * 0.5, z.y + 1 + Math.random(), z.z + (Math.random() - 0.5) * 0.5), v: new V3(0, 1.5 + Math.random(), 0), life: 0.9, size: 0.12, col: Math.random() < 0.5 ? '#ff8a2a' : '#555555', g: 0.01, drag: 0.4 });
+      if (!m) { m = zombieRig(z.kind || 0, z.id); w.root.add(m); this.zvis.set(z.id, m); m.position.set(z.x, z.y, z.z); m.scale.setScalar(Z.scale); m.rotation.y = z.yaw; if (this.instant) z.rise = 1; }
+      if (client && !z.dead) { const k = Math.min(1, dt * 10); z.x += (z.tx - z.x) * k; z.y += (z.ty - z.y) * k; z.z += (z.tz - z.z) * k; let d = z.tyaw - z.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); z.yaw += d * k; if (z.rise < 1) z.rise = Math.min(1, z.rise + dt / 1.3); if (z.swing > 0) z.swing -= dt; }
+      if (z.dead) { z.gone = (z.gone || 0) + dt; if (z.gone > 2.4) { w.root.remove(m); this.zvis.delete(z.id); z.gone = -1; continue; } }
+      const prevX = m.position.x, prevZ = m.position.z; m.position.set(z.x, z.y, z.z); if (!z.dead) m.rotation.y = z.yaw;
+      const sp = z.dead ? 0 : Math.hypot(m.position.x - prevX, m.position.z - prevZ) / Math.max(dt, 1e-3) / Z.scale;
+      const near = Math.hypot(z.x - cp.x, z.z - cp.z);
+      zombieShadows(m, near < 20); zombieMatState(m, z.burn > 0 ? 1 : z.hurt > 0 ? 2 : 0);
+      if (near > 140 && !z.dead) { m.visible = false; continue; } m.visible = true;
+      animZombie(m, { sp: Math.min(6, sp), atk: z.swing > 0 ? z.swing / 0.45 : 0, hurt: Math.max(0, Math.min(1, (z.hurt || 0) / 0.35)), dead: z.dead ? z.gone : -1, rise: z.rise ?? 1, t: this.t, dt });
+      if (z.burn > 0 && Math.random() < dt * 14) g.fx.emit({ p: new V3(z.x + (Math.random() - 0.5) * 0.5, z.y + 1 + Math.random(), z.z + (Math.random() - 0.5) * 0.5), v: new V3(0, 1.5 + Math.random(), 0), life: 0.9, size: 0.12, col: Math.random() < 0.5 ? '#ff8a2a' : '#555555', g: 0.01, drag: 0.4 });
+      if ((z.rise ?? 1) < 1 && Math.random() < dt * 18) g.fx.emit({ p: new V3(z.x + (Math.random() - 0.5) * 0.9, z.y + 0.05, z.z + (Math.random() - 0.5) * 0.9), v: new V3((Math.random() - 0.5) * 1.5, 1.5 + Math.random() * 1.5, (Math.random() - 0.5) * 1.5), life: 0.8, size: 0.07, col: Math.random() < 0.5 ? '#5a4632' : '#3d3024', g: 0.5, drag: 0.2 });
     }
     if (client) this.zs = this.zs.filter(z => !(z.dead && z.gone < 0));
     // zombie groans nearby
-    this.t += client ? dt : 0; this.groanT -= dt;
+    this.groanT -= dt;
     if (this.groanT <= 0) { this.groanT = 1.6 + Math.random() * 2.4; const near = this.zs.filter(z => !z.dead && Math.hypot(z.x - cp.x, z.z - cp.z) < 26); if (near.length && w.sfxLocal) { const z = near[Math.floor(Math.random() * near.length)]; w.sfxLocal(z.kind === 3 ? 'zroar' : 'zgroan', { x: z.x, y: z.y + 1.5, z: z.z }, z.kind); } }
     // blocks pop in; torch flames flicker; the nearest torches cast real light
     const torches = [];
@@ -546,23 +726,30 @@ export class Survival {
       m.userData.beam.material.opacity = c.open ? Math.max(0, 0.22 - c.openT * 0.1) : 0.16 + Math.sin(this.t * 3 + c.id) * 0.06;
       if (c.open) { m.scale.setScalar(Math.max(0.01, 1 - c.openT * 0.6)); }
     }
-    for (const [id, m] of this.cvis) if (!live.has(id)) { w.root.remove(m); this.cvis.delete(id); }
-    // deer
+    for (const [id, m] of this.cvis) if (!live.has(id)) { w.root.remove(m); this.cvis.delete(id); const keep = [this.matWood, this.bandMat, this.chestMat, this.ironMat]; m.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.dispose && !keep.includes(o.material)) o.material.dispose(); }); }
+    // animals
     const liveA = new Set();
     for (const a of this.animals) {
       liveA.add(a.id); let m = this.avis.get(a.id);
-      if (!m) { m = deerMesh(a.buck); w.root.add(m); this.avis.set(a.id, m); m.position.set(a.x, a.y, a.z); m.userData.ph = Math.random() * 6; }
+      if (!m) { m = a.type === 1 ? wolfRig() : a.type === 2 ? boarRig() : deerRig(a.buck); w.root.add(m); this.avis.set(a.id, m); m.position.set(a.x, a.y, a.z); }
       if (client && a.tx != null && !a.dead) { const kk = Math.min(1, dt * 10); a.x += (a.tx - a.x) * kk; a.y += (a.ty - a.y) * kk; a.z += (a.tz - a.z) * kk; let dy = a.tyaw - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * kk; }
       if (client && a.dead) a.deadT += dt;
-      const u = m.userData, sp = Math.hypot(a.x - m.position.x, a.z - m.position.z) / Math.max(dt, 1e-3);
+      const sp = Math.hypot(a.x - m.position.x, a.z - m.position.z) / Math.max(dt, 1e-3);
       m.position.set(a.x, a.y, a.z); m.rotation.y = a.yaw;
-      if (a.dead) { m.rotation.z = Math.min(1.45, m.rotation.z + dt * 5); m.position.y = a.y - Math.max(0, a.deadT - 3.5) * 0.4; continue; }
-      u.ph += dt * (sp > 4 ? 11 : 2.2 + sp * 3); const run = sp > 4, k2 = Math.min(1, sp / 1.5);
-      u.legs.forEach((L, i) => { const ph = u.ph + (run ? (i < 2 ? 0 : Math.PI * 0.85) + (i % 2) * 0.35 : (i === 0 || i === 3 ? 0 : Math.PI)); L.piv.rotation.x = Math.sin(ph) * (run ? 0.8 : 0.42) * k2; L.lo.rotation.x = Math.max(0, -Math.cos(ph)) * (run ? 0.9 : 0.5) * k2; });
-      const graze = a.st === 0; u.neck.rotation.x += ((graze ? 1.05 + Math.sin(this.t * 0.7 + a.id) * 0.08 : run ? 0.25 : -0.1) - u.neck.rotation.x) * Math.min(1, dt * 3);
-      m.position.y += run ? Math.abs(Math.sin(u.ph)) * 0.12 : 0;
+      const far = Math.hypot(a.x - cp.x, a.z - cp.z); m.visible = far < 160; if (!m.visible) continue;
+      animQuad(m, { sp: Math.min(10, sp), st: a.st, dead: !!a.dead, deadT: a.deadT || 0, t: this.t + a.id, dt });
     }
     for (const [id, m] of this.avis) if (!liveA.has(id)) { w.root.remove(m); this.avis.delete(id); }
+    // arrows in flight
+    const liveS = new Set(), up = new V3(0, 1, 0), dv = new V3();
+    for (const s of this.shots) {
+      liveS.add(s.id); let m = this.svis.get(s.id); if (!m) { m = toolMesh('arrow'); m.castShadow = false; w.root.add(m); this.svis.set(s.id, m); }
+      if (client && s.tx != null) { if (!s.stuck) { s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.vy -= 9.8 * dt; } const kk = Math.min(1, dt * 12); s.x += (s.tx - s.x) * kk; s.y += (s.ty - s.y) * kk; s.z += (s.tz - s.z) * kk; }
+      m.position.set(s.x, s.y, s.z); if (!s.stuck) { dv.set(s.vx, s.vy, s.vz).normalize(); m.quaternion.setFromUnitVectors(up, dv); m.position.addScaledVector(dv, -0.6); }
+    }
+    for (const [id, m] of this.svis) if (!liveS.has(id)) { w.root.remove(m); this.svis.delete(id); }
+    // what everybody holds: the tool for the job, swung in time with the work
+    this.heldVisual(dt, client);
     // berries come and go
     if (this.berryIM) { let dirty = false; const mx = this.mx4 || (this.mx4 = new THREE.Matrix4()); for (const b of this.bushes) { const on = b.berries > 0; if (on === b.shown) continue; b.shown = on; mx.makeTranslation(b.x, b.y - 0.05, b.z); if (!on) mx.scale(new V3(0.001, 0.001, 0.001)); this.berryIM.setMatrixAt(b.i, mx); dirty = true; } if (dirty) this.berryIM.instanceMatrix.needsUpdate = true; }
     // the radio: blinking red until it's repaired, then green with radio waves
@@ -574,9 +761,33 @@ export class Survival {
     if (pv) {
       const c = this.cellFor(pv.pos, pv.yaw, pv.type);
       if (!this.ghost) { this.ghost = new THREE.Mesh(rbox(GRID, GRID, GRID, 0.06), new THREE.MeshBasicMaterial({ color: '#7dff9a', transparent: true, opacity: 0.32, depthWrite: false })); this.ghostFlat = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.12, 16), this.ghost.material); w.root.add(this.ghost); w.root.add(this.ghostFlat); }
-      const flat = pv.type === 3 || pv.type === 4; this.ghost.visible = !flat; this.ghostFlat.visible = flat;
+      const flat = pv.type >= 3; this.ghost.visible = !flat; this.ghostFlat.visible = flat; this.ghostFlat.scale.setScalar(pv.type === 5 ? 1.35 : 1);
       (flat ? this.ghostFlat : this.ghost).position.set(c.x, flat ? c.y + 0.06 : c.y, c.z);
       this.ghost.material.color.set(c.ok ? '#7dff9a' : '#ff6b6b'); this.ghost.material.opacity = 0.26 + Math.sin(this.t * 8) * 0.06;
     } else if (this.ghost) { this.ghost.visible = false; this.ghostFlat.visible = false; }
+  }
+  heldVisual(dt, client) {
+    const w = this.w, q = new THREE.Quaternion(), e = new THREE.Euler();
+    for (const [id, v] of w.views) {
+      if (!v.hands || !v.limbs) continue;
+      const d = this.info(id), sw = this.swingT.get(v); if (sw) { sw.t += dt; if (sw.t > 0.5) this.swingT.delete(v); }
+      const uk = d.useKind;
+      let name = uk === 'chop' ? (d.tools & 1 ? 'axe' : null) : uk === 'mine' ? (d.tools & 2 ? 'pick' : null) : uk === 'fish' ? 'rod' : uk === 'cook' ? 'meat' : null;
+      if (!uk && sw && sw.kind === 2) name = 'bow'; else if (!uk && !name) name = d.tools & 4 ? 'sword' : d.tools & 1 ? 'axe' : d.tools & 2 ? 'pick' : null;
+      if (d.down > 0 || v.root.visible === false) name = null;
+      let H = v.svHeld; if (!H || H.name !== name) { if (H && H.mesh) v.limbs.remove(H.mesh); H = v.svHeld = { name, mesh: name ? toolMesh(name, 1.45) : null }; if (H.mesh) v.limbs.add(H.mesh); }
+      // armour vest
+      const arm = !!(d.tools & 32); if (arm && !v.svArmor) { v.svArmor = armorMesh(); v.inner.add(v.svArmor); } else if (!arm && v.svArmor) { v.inner.remove(v.svArmor); v.svArmor = null; }
+      if (!H.mesh) continue;
+      const hand = v.hands[1].position; H.mesh.position.copy(hand);
+      // swing angle: chopping and mining follow the work timer, the sword slashes on attack, the rod bobs, idle tools rest
+      let pitch = 0.35, roll = -0.25;
+      if (uk === 'chop' || uk === 'mine') { const u = d.useK || 0, ph = (this.t * (d.tools & (uk === 'chop' ? 1 : 2) ? 3 : 1.35)) % 1; pitch = -0.5 + Math.pow(ph, 2.2) * 2.3; roll = -0.1; }
+      else if (uk === 'fish') { pitch = 0.95 + Math.sin(this.t * 2) * 0.05; roll = 0; }
+      else if (uk === 'cook') { pitch = 1.25 + Math.sin(this.t * 3) * 0.08; roll = 0; }
+      else if (name === 'bow') { pitch = 1.45; roll = Math.PI / 2; }
+      else if (sw) { const k = Math.min(1, sw.t / 0.22); pitch = -0.6 + Math.sin(k * Math.PI * 0.5) * 2.2 - Math.max(0, sw.t - 0.22) * 2; roll = -0.4 + k * 0.6; }
+      e.set(pitch, v.yaw, roll, 'YXZ'); q.setFromEuler(e); H.mesh.quaternion.copy(q);
+    }
   }
 }

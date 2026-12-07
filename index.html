@@ -179,6 +179,14 @@ body.ingame #view,body.mlock #view{cursor:none}
 .touchon #speedo{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 200px)}
 @media (max-width:620px){#mini{width:112px;height:112px}}
 @media (max-width:520px){.panel{padding:20px 18px 18px;border-radius:24px}.btn{padding:12px 14px;font-size:16px}.btn.primary{font-size:18px}.node{width:90px}.node .isl{width:48px;height:38px;font-size:20px}}
+.touchon #mini{top:max(8px,env(safe-area-inset-top));right:calc(max(14px,env(safe-area-inset-right)) + 50px);width:92px;height:92px}
+.svon #toast{top:auto;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 104px);max-width:min(620px,70vw);text-align:center}
+.svon.touchon #toast{bottom:auto}
+.touchon #toast{top:calc(max(12px,env(safe-area-inset-top)) + 124px);max-width:min(52vw,460px);font-size:13px;padding:8px 12px;text-align:center}
+.chead{display:flex;align-items:center;justify-content:space-between;gap:8px}.chead h2{margin:0}.chead .btn{width:auto;margin:0;padding:6px 14px}
+.cinv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}.cinv div{background:#f1f5fb;border-radius:12px;padding:6px 4px;text-align:center;line-height:1.15}.cinv span{font-size:22px;display:block}.cinv b{font-size:17px}.cinv small{display:block;font-size:11px;opacity:.7}
+.crafts{display:flex;flex-direction:column;gap:6px;max-height:min(42vh,360px);overflow:auto}.crow{display:flex;align-items:center;gap:10px;background:#f7f9fc;border-radius:14px;padding:6px 8px}.crow.own{opacity:.6}.crow .ci{font-size:26px;width:34px;text-align:center}.crow .cn{flex:1;line-height:1.2}.crow .cn small{display:block;font-size:12px;opacity:.7;font-weight:600}.crow .btn{width:auto;margin:0;padding:8px 12px;font-size:14px;white-space:nowrap}.crow .btn[disabled]{opacity:.45}.crow .cok{font-size:22px;color:#2fb36b;padding:0 10px}
+@media (min-width:700px){.cinv{grid-template-columns:repeat(8,1fr)}}@media (max-height:620px){.cinv{grid-template-columns:repeat(8,1fr)}.cinv small{display:none}.cinv span{font-size:18px}.crafts{max-height:38vh}.crow{padding:3px 8px}.crow .ci{font-size:20px}}
 </style>
 </head>
 <body>
@@ -192,7 +200,7 @@ body.ingame #view,body.mlock #view{cursor:none}
 </div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div><div class="tb sv" id="tWood" hidden>🪵</div><div class="tb sv" id="tStone" hidden>🪨</div><div class="tb sv" id="tTorch" hidden>🔥</div><div class="tb sv" id="tSpike" hidden>📍</div><div class="tb sv" id="tCraft" hidden>🔨</div><div class="tb sv" id="tFire" hidden>🏕️</div>
+  <div class="tb" id="tGL">✋L</div><div class="tb" id="tGR">R✋</div><div class="tb" id="tJump">⤒</div><div class="tb" id="tFlop">😵</div><div class="tb" id="tShout">📣</div><div class="tb" id="tSelfie">🤳</div><div class="tb" id="tUse" hidden>🚗</div><div class="tb sv" id="tWood" hidden>🪵</div><div class="tb sv" id="tStone" hidden>🪨</div><div class="tb sv" id="tTorch" hidden>🔥</div><div class="tb sv" id="tSpike" hidden>📍</div><div class="tb sv" id="tCraft" hidden>🎒</div><div class="tb sv" id="tFire" hidden>🏕️</div>
   <div class="tb" id="tPause">☰</div>
 </div>
 <div id="ow" hidden><div id="starc"></div><canvas id="mini" width="328" height="328"></canvas><div id="prompt" hidden></div><div id="speedo" hidden></div><div id="racebox" hidden></div></div>
@@ -214,6 +222,7 @@ body.ingame #view,body.mlock #view{cursor:none}
 <script src="lang4.js"></script>
 <script src="lang5.js"></script>
 <script src="lang6.js"></script>
+<script src="lang7.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

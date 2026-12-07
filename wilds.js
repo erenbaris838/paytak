@@ -5,6 +5,7 @@ import { THREE, waterMesh, mulberry, carMesh, gullMesh, rbox } from './gfx.js';
 import { Survival } from './survival.js';
 import { buildWildTerrain, wfbm } from './wildmap.js';
 import { realTerrain, grassCarpet, realTree, realBush, realRock, layerTex } from './nature.js';
+import { wellMesh } from './fauna.js';
 const V3 = THREE.Vector3, PI = Math.PI;
 const sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 let WT = null;
@@ -14,7 +15,7 @@ export const WILD_WORLD = { id: 'survival', theme: 'wild', music: 5, build: B =>
 function heightTex(T) {
   const N = T.n + 1, d = new Uint8Array(N * N * 4), lo = -14, hi = 6;
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const v = Math.round(Math.max(0, Math.min(1, (T.H[i * N + j] - lo) / (hi - lo))) * 255), k = (j * N + i) * 4; d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255; }
-  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; t.userData.perLevel = true;
   return { tex: t, x0: T.x0, z0: T.z0, size: T.size, hmin: lo, hmax: hi };
 }
 export const forestOf = T => (x, z) => { const h = T.at(x, z); if (h < 2.2) return 0; const f = wfbm(x * 0.0042 + 21, z * 0.0042 - 8, 4); return sst(0.46, 0.6, f) * sst(2.2, 5, h) * sst(74, 60, h); };
@@ -71,6 +72,8 @@ class Kit { // collects meshes + colliders for one structure, placed at (x, y, z
 function colorUV(g, k) { const p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { uv.setXY(i, uv.getX(i) * 3, p.getY(i) * k); const low = sst(0.5, -1.5, p.getY(i)); const c = new THREE.Color(1, 1, 1).lerp(new THREE.Color('#6f8a4a'), low * 0.5); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g; }
 
 /* ---------------- ruins ---------------- */
+// an old stone well with fresh water (hold R to drink and fill your bottles)
+function well(B, K, lx, lz) { const p = K.wp(lx, 0, lz), y = B.T.at(p.x, p.z), m = wellMesh(); m.position.set(p.x, y - 0.06, p.z); m.rotation.y = lx + lz; B.root.add(m); B.staticCol(R.ColliderDesc.cylinder(0.42, 0.92), p.x, y + 0.36, p.z); B.svWells.push({ x: p.x, y: y + 0.1, z: p.z }); }
 function ruin(B, R0, i) {
   const r = mulberry(i * 131 + 17), K = new Kit(B, R0.x, R0.y - 0.15, R0.z, R0.yaw), loot = (lx, lz) => { const p = K.wp(lx, 0.2, lz); B.svLoot.push({ x: p.x, y: B.T.at(p.x, p.z) + 0.05, z: p.z }); };
   if (R0.kind === 'temple') {
@@ -81,7 +84,7 @@ function ruin(B, R0, i) {
   } else if (R0.kind === 'village') {
     const houses = [[-8, -6, 6, 5], [6, -7, 5, 5.5], [-6, 7, 5.5, 6], [8, 6, 6, 4.5]];
     houses.forEach(([cx, cz, w, d], k) => { const h = 2.2 + r() * 1.4; K.wall(cx - w / 2, cz - d / 2, cx + w / 2, cz - d / 2, h, r, { seed: k }); K.wall(cx + w / 2, cz - d / 2, cx + w / 2, cz + d / 2, h, r, { seed: k + 2 }); K.wall(cx + w / 2, cz + d / 2, cx + 0.6, cz + d / 2, h, r, { seed: k + 4 }); K.wall(cx - 0.8, cz + d / 2, cx - w / 2, cz + d / 2, h, r, { seed: k + 1 }); K.wall(cx - w / 2, cz + d / 2, cx - w / 2, cz - d / 2, h, r, { seed: k + 3, gaps: 0.25 }); if (k % 2 === 0) loot(cx, cz); });
-    K.block(1.6, 0.8, 1.6, 0, 0, 0, { k: 0.5 }); const well = new THREE.CylinderGeometry(1.1, 1.2, 0.9, 16, 1, true); colorUV(well, 0.6); K.mesh(well, remainsMat('ruin'), 0, 0.45, 0);
+    well(B, K, 0, 0);
   } else if (R0.kind === 'tower') {
     const H = 7 + r() * 5, rad = 3.2, n = 18;
     for (let k = 0; k < n; k++) { const a = k / n * PI * 2; if (k === 3 || k === 4) { K.block(1.2, 2.6, 0.8, Math.cos(a) * rad, H * 0.55, Math.sin(a) * rad, { rot: [0, -a + PI / 2, 0] }); continue; } const hh = H * (0.35 + 0.65 * Math.abs(Math.sin(k * 0.9 + 1))); K.block(1.2, hh, 0.85, Math.cos(a) * rad, 0, Math.sin(a) * rad, { rot: [0, -a + PI / 2, 0] }); }
@@ -92,7 +95,7 @@ function ruin(B, R0, i) {
   } else if (R0.kind === 'fort') {
     const S = 13; K.wall(-S, -S, S, -S, 3.4, r, { t: 0.9, gaps: 0.18 }); K.wall(S, -S, S, S, 3.4, r, { t: 0.9, seed: 2 }); K.wall(S, S, 2.5, S, 3.4, r, { t: 0.9, seed: 3 }); K.wall(-2.5, S, -S, S, 3.4, r, { t: 0.9, seed: 4 }); K.wall(-S, S, -S, -S, 3.4, r, { t: 0.9, seed: 5, gaps: 0.3 });
     for (const [cx, cz] of [[-S, -S], [S, -S], [S, S], [-S, S]]) K.block(3.4, 3 + r() * 3, 3.4, cx, 0, cz, { k: 0.3 });
-    K.block(5, 0.5, 5, 0, 0, 0); loot(-6, -6); loot(6, 4);
+    K.block(5, 0.5, 5, 0, 0, 0); loot(-6, -6); loot(6, 4); well(B, K, -6, 6);
   } else if (R0.kind === 'chapel') {
     K.wall(-4, -7, 4, -7, 6.5, r, { t: 0.7, even: false, gaps: 0.05 }); K.wall(4, -7, 4, 7, 4, r, { t: 0.7, seed: 1 }); K.wall(-4, 7, -1, 7, 4, r, { t: 0.7, seed: 2 }); K.wall(1, 7, 4, 7, 4, r, { t: 0.7, seed: 3 }); K.wall(-4, 7, -4, -7, 4, r, { t: 0.7, seed: 4, gaps: 0.2 });
     for (let k = 0; k <= 8; k++) { const a = k / 8 * PI; K.block(0.5, 0.5, 0.75, Math.cos(a) * 1.15, 3.2 + Math.sin(a) * 1.1, 7, { col: false }); }
@@ -103,6 +106,7 @@ function ruin(B, R0, i) {
     for (let k = 0; k < 6; k++) K.block(1.2, 0.7, 1.2, (r() - 0.5) * 12, 0, 3 + r() * 6, { rot: [r() * 0.4, r() * 3, r() * 0.3] });
     K.wall(-10, -6, -4, -6, 2.4, r, {}); K.wall(4, -6, 10, -6, 2, r, { seed: 3 }); loot(0, -3);
   } else if (R0.kind === 'camp') {
+    well(B, K, 3.8, 3.6);
     // abandoned campsite: fire ring, log seats, a torn tent, crates and a barrel
     for (let k = 0; k < 9; k++) { const a = k / 9 * PI * 2; const m = realRock(k, 0.32, true); m.position.set(Math.cos(a) * 0.9, 0.05, Math.sin(a) * 0.9); K.g.add(m); }
     for (let k = 0; k < 3; k++) { const a = k / 3 * PI * 2 + 0.4; const lg = new THREE.CylinderGeometry(0.22, 0.24, 1.8, 10); K.mesh(lg, remainsMat('oldwood'), Math.cos(a) * 2.4, 0.22, Math.sin(a) * 2.4, [0, -a, PI / 2]); }
@@ -183,7 +187,7 @@ function carWreck(B, C, i) {
 function buildWilds(B) {
   const T = wildTerrain(), P = T.poi, r = mulberry(606);
   T.forest = forestOf(T);
-  B.killY = -40; B.water = 0; B.open = true; B.wild = true; B.T = T; B.stars = []; B.races = []; B.stations = []; B.npcs = []; B.svLoot = []; B.bushes = [];
+  B.killY = -40; B.water = 0; B.open = true; B.wild = true; B.T = T; B.stars = []; B.races = []; B.stations = []; B.npcs = []; B.svLoot = []; B.bushes = []; B.svWells = [];
   B.chunkSize = 110; B.cullDist = 330;
   B.heightfield(T);
   B.root.add(realTerrain(T, B.gfx.theme, { snowLine: 62, detail: B.gfx.quality === 'low' ? 0 : 1 }));

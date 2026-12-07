@@ -679,7 +679,7 @@ export class World {
     const c = this.staticCol(R.ColliderDesc.cuboid(w / 2, 0.15, len / 2).setFriction(0.9), x, y - 0.15, z, q);
     const dir = new V3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(speed); this.surface.set(c.handle, dir);
     const t = new THREE.CanvasTexture((() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#3d434f'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#f2c94c'; g.beginPath(); g.moveTo(10, 44); g.lineTo(32, 20); g.lineTo(54, 44); g.lineTo(44, 44); g.lineTo(32, 31); g.lineTo(20, 44); g.fill(); return cv; })());
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(Math.max(1, Math.round(w / 1.2)), len / 1.2); t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(Math.max(1, Math.round(w / 1.2)), len / 1.2); t.colorSpace = THREE.SRGBColorSpace; t.userData.perLevel = true;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, len), [this.M.get('belt'), this.M.get('belt'), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }), this.M.get('belt'), this.M.get('belt'), this.M.get('belt')]);
     m.position.set(x, y - 0.15, z); m.rotation.y = yaw; this.shadow(m); this.root.add(m);
     for (const s of [-1, 1]) { const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, w + 0.1, 12), this.M.get('metal')); roller.rotation.z = Math.PI / 2; roller.position.set(0, -0.05, s * len / 2); m.add(roller); }

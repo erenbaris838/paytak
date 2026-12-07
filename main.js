@@ -1,8 +1,9 @@
 import { THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh } from './gfx.js';
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
-import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge } from './input.js';
-import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet } from './audio.js';
+import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge, setSurvMode } from './input.js';
+import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet, natureSet, audioSuspend } from './audio.js';
+import { RECIPES } from './survival.js';
 import { Weather, WX, WX_ICON } from './weather.js';
 import { buildSkyRoad } from './skyroad.js';
 import { OPEN_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs } from './openworld.js';
@@ -18,7 +19,7 @@ const SURV_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '6.0.0';
+const VERSION = '7.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -118,6 +119,7 @@ function makeWorld(def, client) {
   return w;
 }
 function goMenu() {
+  svSave();
   if (cine && cine.active) cine.finish(true);
   const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; $('#credits').hidden = true; if (App.chatting) closeChat();
   leaveNet(); App.mode = 'menu'; App.level = -1; App.done = false; App.paused = false; $('#done').hidden = true;
@@ -144,7 +146,7 @@ function startLevel(n, o = {}) {
   const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
-  if (def.world) { w.setStars(progress.stars || []); if (!def.survival) placeInWorld(w, o.at); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); }
+  if (def.world) { w.setStars(progress.stars || []); if (!def.survival) placeInWorld(w, o.at); else { if (w.surv) { w.surv.diff = o.svDiff ?? settings.svDiff ?? 1; if (o.sv && w.surv.restore(o.sv)) setTimeout(() => { if (App.world === w) toast('💾 ' + t('svLoaded', { n: w.surv.night + (w.surv.isNight ? 0 : 1) }), 3000); }, 900); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); } App.svSaveT = 30; } }
   else { w.guide = !App.shot; w.placeCoins(); }
   setupLocals();
   if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
@@ -319,29 +321,91 @@ function survHud(w) {
   let bb = $('#svBoss'); if (!bb) { bb = document.createElement('div'); bb.id = 'svBoss'; bb.style.cssText = 'position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:6;width:min(420px,60vw);pointer-events:none;font:900 14px system-ui,sans-serif;color:#fff;text-align:center;text-shadow:0 2px 6px #000'; document.body.appendChild(bb); }
   let ub = $('#svUse'); if (!ub) { ub = document.createElement('div'); ub.id = 'svUse'; ub.style.cssText = 'position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:6;width:120px;height:10px;border-radius:6px;background:rgba(0,0,0,.45);overflow:hidden;pointer-events:none;box-shadow:0 0 0 2px rgba(255,255,255,.7)'; ub.innerHTML = '<div style="height:100%;width:0;background:linear-gradient(90deg,#ffd35a,#7dff9a)"></div>'; document.body.appendChild(ub); }
   const S = w && w.surv, on = !!(S && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
-  if (el.hidden !== !on) el.hidden = !on; if (!on) { bb.hidden = true; ub.hidden = true; return; }
+  if (el.hidden !== !on) el.hidden = !on; if (document.body.classList.contains('svon') !== on) document.body.classList.toggle('svon', on); survHudExtra(S, on && App.locals.length > 1); if (!on) { bb.hidden = true; ub.hidden = true; return; }
   const L = App.locals[0], id = L ? L.id : 1, d = S.info(id), day = !S.isNight;
   const left = day ? Math.max(0, Math.ceil(150 - S.clock)) : Math.max(0, Math.ceil(260 - S.clock));
-  const hun = Math.ceil(d.hunger), tools = SV_TOOLS.map((ic, i) => `<span style="opacity:${d.tools & (1 << i) ? 1 : 0.28}">${ic}</span>`).join('');
   const goal = S.radioFixed ? (S.night >= 5 ? t('svGoalShip') : t('svGoalHold', { n: 5 })) : S.parts >= 3 ? t('svGoalRepair') : t('svGoalParts', { n: S.parts, m: 3 });
   const W = gfx.weather ? (WX_ICON[gfx.weather.type] || '') : '';
   let mates = ''; for (const r of App.roster) { if (r.id === id || r.away) continue; const m = S.info(r.id); mates += `<div style="font-size:12px;font-weight:800;opacity:.92"><span style="color:${r.color}">●</span> ${esc(r.name || t('player', { n: r.slot + 1 }))} ${m.down > 0 ? '💀 ' + m.down + 's' : '❤️'.repeat(Math.max(0, m.hp)) || '🖤'}</div>`; }
-  const html = `<div>${'❤️'.repeat(Math.max(0, d.hp))}${'🖤'.repeat(Math.max(0, 6 - d.hp))} <span style="letter-spacing:-2px">${'🍗'.repeat(Math.max(0, hun))}</span></div><div>🪵 ${d.inv[0]} &nbsp; 🪨 ${d.inv[1]} &nbsp; 🍎 ${d.inv[2]} &nbsp; ${tools} &nbsp; 💖 ${S.lives}</div><div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} ${W}</div><div style="color:#ffd98a;font-size:13px">${S.radioFixed ? '🚢' : '📻'} ${esc(goal)}</div>${mates}${d.down > 0 ? `<div style="color:#ff8a8a">💀 ${esc(t('svDowned', { n: d.down }))}</div>` : ''}<div class="svk" style="font-size:11.5px;opacity:.78;font-weight:700">${esc(t('svKeys6'))}</div>`;
+  const tut = survTutorial(S, d), keys = devKind() === 'km' && !touch.on ? `<div class="svk" style="font-size:11.5px;opacity:.78;font-weight:700">${esc(t('svKeys7'))}</div>` : devKind() === 'gp' ? `<div class="svk" style="font-size:11.5px;opacity:.78;font-weight:700">${esc(t('svPad7'))}</div>` : '';
+  const html = `${svStats(S, d)}<div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} ${W} <span style="opacity:.7;font-size:12px">${['🌱', '⚔️', '💀'][S.diff] || ''}</span></div><div style="color:#ffd98a;font-size:13px">${S.radioFixed ? '🚢' : '📻'} ${esc(goal)}</div>${tut ? `<div style="color:#9fffc4;font-size:12.5px">🎯 ${esc(tut)}</div>` : ''}${mates}${d.down > 0 ? `<div style="color:#ff8a8a">💀 ${esc(t('svDowned', { n: d.down }))}</div>` : ''}${keys}`;
   if (el._h !== html) { el._h = html; el.innerHTML = html; }
   const sc = $('#starc'); if (sc) sc.style.visibility = 'hidden';
   const bh = S.boss ? [Math.max(0, S.boss.hp), S.boss.maxHp] : S.bossHp; bb.hidden = !bh;
   if (bh) { const hb = `👑 ${esc(t('svBoss'))}<div style="margin-top:4px;height:12px;border-radius:7px;background:rgba(0,0,0,.5);overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.6)"><div style="height:100%;width:${Math.round(bh[0] / bh[1] * 100)}%;background:linear-gradient(90deg,#ff4d4d,#ffb347)"></div></div>`; if (bb._h !== hb) { bb._h = hb; bb.innerHTML = hb; } }
   ub.hidden = !(d.useK > 0.02 && d.useK < 1); if (!ub.hidden) ub.firstChild.style.width = Math.round(d.useK * 100) + '%';
 }
-const SV_TOOLS = ['🪓', '⛏️', '🗡️'];
+const SV_TOOLS = ['🪓', '⛏️', '🗡️', '🎣', '🏹', '🦺'], SV_BITS = [1, 2, 4, 8, 16, 32];
+function svStats(S, d, small) {
+  const n = (ic, v, show = true) => show ? `${ic} ${v} &nbsp; ` : '', inv = d.inv || [];
+  const tools = SV_TOOLS.map((ic, i) => (d.tools & SV_BITS[i]) ? `<span>${ic}</span>` : (i < 3 ? `<span style="opacity:.25">${ic}</span>` : '')).join('');
+  return `<div${small ? ' style="font-size:12px"' : ''}>${'❤️'.repeat(Math.max(0, d.hp))}${'🖤'.repeat(Math.max(0, 6 - d.hp))} <span style="letter-spacing:-2px">${'🍗'.repeat(Math.max(0, Math.ceil(d.hunger)))}</span> <span style="letter-spacing:-2px">${'💧'.repeat(Math.max(0, Math.ceil(d.water ?? 6)))}</span></div><div${small ? ' style="font-size:12px"' : ''}>${n('🪵', inv[0])}${n('🪨', inv[1])}${n('🫐', inv[2])}${n('🥩', inv[3], inv[3] > 0)}${n('🍖', inv[4], inv[4] > 0)}${n('🧴', inv[5])}${n('➶', inv[6], inv[6] > 0 || (d.tools & 16))}${n('🟫', inv[7], inv[7] > 0)}${tools}${small ? '' : ' &nbsp; 💖 ' + S.lives}</div>`;
+}
+// same-screen co-op: every extra player gets a small status box in the corner of their own view
+function survHudExtra(S, on) {
+  const vs = views(); App.svHuds = App.svHuds || [];
+  for (let i = 1; i < 4; i++) {
+    let el = App.svHuds[i]; const L = App.locals[i], show = on && L && vs[i];
+    if (!el) { if (!show) continue; el = App.svHuds[i] = document.createElement('div'); el.style.cssText = 'position:fixed;z-index:6;background:rgba(14,18,30,.62);border-radius:12px;padding:5px 9px;font:800 13px system-ui,sans-serif;color:#fff;line-height:1.45;pointer-events:none'; document.body.appendChild(el); }
+    el.hidden = !show; if (!show) continue;
+    const r = vs[i]; el.style.left = (r.x * innerWidth + 10) + 'px'; el.style.top = ((1 - r.y - r.h) * innerHeight + 10) + 'px';
+    const d = S.info(L.id), html = `<span style="color:${(App.roster.find(q => q.id === L.id) || {}).color || '#fff'}">●</span> ${svStats(S, d, true)}${d.down > 0 ? '💀 ' + d.down + 's' : ''}`; if (el._h !== html) { el._h = html; el.innerHTML = html; }
+  }
+}
+// first games: a few small goals that teach the basics
+const SV_TUT = [d => d.inv[0] >= 5, d => d.inv[1] >= 3, d => d.tools & 1, (d, S) => [...S.blocks.values()].some(b => b.t === 5), (d, S) => S.stats.crates >= 1, () => App.svDrank, (d, S) => S.night >= 1 && !S.isNight];
+function survTutorial(S, d) {
+  const i = progress.svTut | 0; if (i >= SV_TUT.length || App.mode === 'client' && !d) return '';
+  if (SV_TUT[i](d, S)) { progress.svTut = i + 1; saveProgress(); sfx('coin', null, 0, 3); if (progress.svTut >= SV_TUT.length) toast('🎓 ' + t('svTDone'), 3500); return ''; }
+  return t('svT' + i, { n: Math.min(d.inv[0], 5), m: Math.min(d.inv[1], 3), k: devKind() === 'touch' ? '🔨' : devKind() === 'gp' ? '◀' : 'Tab' });
+}
+/* ---------------- survival: difficulty, saved games, crafting ---------------- */
+const svLoad = () => { const o = store.get('sv7', null); return o && o.v === 7 ? o : null; };
+function svSave() { const w = App.world, S = w && w.surv; if (!S || App.mode === 'client' || App.shot || S.over || !S.livesSet) return; store.set('sv7', S.serialize()); }
+function svClear() { try { localStorage.removeItem('paytak:sv7'); } catch (e) {} }
+function survScreen(mode, back) {
+  const sv = svLoad(), dn = ['svEasy', 'svNormal', 'svHard'];
+  panel(`<h2>🧟 ${esc(t('survival'))}</h2>
+    ${sv ? btn('bSvCont', '▶ ' + esc(t('svContinue', { n: sv.night + (sv.isNight ? 0 : 1) })) + ' <small>' + esc(t(dn[sv.diff] || dn[1])) + '</small>', 'primary', 'data-focus') : ''}
+    <div class="small" style="margin:8px 0 4px">${esc(t(sv ? 'svNewGame' : 'svChooseDiff'))}</div>
+    <div class="row">${btn('bSvE', '🌱 ' + esc(t('svEasy')), 'green')}${btn('bSvN', '⚔️ ' + esc(t('svNormal')), sv ? 'blue' : 'primary', sv ? '' : 'data-focus')}${btn('bSvH', '💀 ' + esc(t('svHard')))}</div>
+    <div class="small">${esc(t('svDiffTip'))}</div>${btn('bBack', esc(t('back')))}`);
+  const go = (diff, load) => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } settings.svDiff = diff; saveSettings(); if (!load) svClear(); startLevel(SURV_N, { svDiff: diff, sv: load ? sv : null }); };
+  on('#bSvCont', () => go(sv.diff, true)); on('#bSvE', () => go(0)); on('#bSvN', () => go(1)); on('#bSvH', () => go(2)); on('#bBack', () => back());
+}
+function myPlayerSurv() { const w = App.world, L = App.locals[0]; return w && L ? w.players.find(q => q.id === L.id) : null; }
+function doCraft(L, i) {
+  const w = App.world, S = w && w.surv; if (!S || !L) return;
+  if (App.mode === 'client') { L.cqSeq = ((L.cqSeq | 0) + 1) & 1023; L.cq = (L.cqSeq << 5) | i; return; }
+  const p = w.players.find(q => q.id === L.id); if (p) S.craft(p, i);
+}
+function craftScreen() {
+  const w = App.world; if (!w || !w.surv || App.screen !== 'game') return;
+  App.screen = 'craft'; App.paused = App.mode === 'solo' || App.mode === 'local'; exitLock(); renderCraft();
+}
+function renderCraft() {
+  const S = App.world && App.world.surv; if (!S || App.screen !== 'craft') return;
+  const L = App.locals[0], d = S.info(L ? L.id : 1), inv = d.inv || [];
+  const items = [['🪵', 'svWood', 0], ['🪨', 'svStone', 1], ['🫐', 'svBerries', 2], ['🥩', 'svRaw', 3], ['🍖', 'svCooked', 4], ['🧴', 'svBottles', 5], ['➶', 'svArrowsN', 6], ['🟫', 'svHides', 7]];
+  const cost = c => [c[0] ? c[0] + '🪵' : '', c[1] ? c[1] + '🪨' : '', c[2] ? c[2] + '🟫' : ''].filter(Boolean).join(' ');
+  const rows = RECIPES.map((r, i) => { const own = r.bit && (d.tools & r.bit), can = inv[0] >= r.cost[0] && inv[1] >= r.cost[1] && inv[7] >= r.cost[2]; return `<div class="crow${own ? ' own' : ''}"><span class="ci">${r.icon}</span><span class="cn"><b>${esc(t(r.key))}</b><small>${esc(t(r.key + 'D'))}</small></span>${own ? '<span class="cok">✓</span>' : btn('bCr' + i, cost(r.cost), can ? 'primary' : '', can ? '' : 'disabled')}</div>`; }).join('');
+  panel(`<div class="chead"><h2>🎒 ${esc(t('svBag'))}</h2>${btn('bBack', '✕', '', 'data-focus aria-label="close"')}</div><div class="cinv">${items.map(([ic, k, i]) => `<div><span>${ic}</span><b>${inv[i] | 0}</b><small>${esc(t(k))}</small></div>`).join('')}</div>
+    <h3 style="margin:10px 0 4px">🔨 ${esc(t('svCraftT'))}</h3><div class="crafts">${rows}</div><div class="small" style="margin-top:6px">${esc(t('svCraftTip'))}</div>`, { wide: true });
+  RECIPES.forEach((r, i) => on('#bCr' + i, () => { doCraft(L, i); setTimeout(renderCraft, App.mode === 'client' ? 250 : 30); }));
+  on('#bBack', () => resume());
+}
 // show where the next block goes while a build key is held
 function survPrompt(w, me, myId, k) {
   const S = w.surv;
   for (const [id, vv] of w.views) if (id !== myId && S.info(id).down > 0 && vv.root.position.distanceTo(me) < 2.3) return t('svRevive', { k });
   if (S.nearRadio(me)) return S.radioFixed ? t('svRadioOn') : S.parts >= 3 ? t('svRadio', { k }) : t('svNeedParts', { n: S.parts, m: 3 });
   if (S.crates.some(c => !c.open && c.h <= 0 && Math.hypot(c.x - me.x, c.z - me.z) < 2.2)) return t('svOpen', { k });
+  const d = S.info(myId), P = { cur: { p: me }, input: { yaw: (App.locals[0] || {}).yaw }, facing: 0 };
+  if (d.inv && d.inv[3] > 0 && S.nearFire(me, 2.8)) return t('svCook', { k });
+  if (S.nearFresh(me)) return (d.water ?? 6) < 5.8 || (d.inv && d.inv[5] < 3) ? t('svDrink', { k }) : t('svFull');
   if (S.bushes && S.bushes.length && S.nearBush(me)) return t('svBerry', { k });
   if (S.nearRes({ cur: { p: me } })) return t('svGather', { k });
+  if (S.facingWater(P)) return (d.tools & 8) ? t('svFish', { k }) : me.y < 3.2 && (d.water ?? 6) < 4 ? t('svSalty') : '';
   return '';
 }
 function survPreview(w) {
@@ -354,8 +418,8 @@ function survEnd(win, n) {
   if (App.screen !== 'game' && App.screen !== 'pause') return; App.screen = 'done';
   const S = App.world && App.world.surv, st = S ? S.stats : { kills: 0, built: 0, crates: 0 };
   let best = null; if (S) for (const r of App.roster) { const k = S.info(r.id).kills; if (!best || k > best.k) best = { k, r }; }
-  exitLock(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p><p class="small">🧟 ${esc(t('svKills', { n: st.kills }))} · 🧱 ${esc(t('svBuilt', { n: st.built }))} · 📦 ${esc(t('svCrates', { n: st.crates }))}${best && App.roster.length > 1 && best.k > 0 ? '<br>🏅 ' + esc(t('svBest', { name: best.r.name || t('player', { n: best.r.slot + 1 }), n: best.k })) : ''}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
-  on('#bAgain', () => startLevel(SURV_N)); on('#bMenu', () => goMenu());
+  exitLock(); if (App.mode !== 'client') svClear(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p><p class="small">🧟 ${esc(t('svKills', { n: st.kills }))} · 🧱 ${esc(t('svBuilt', { n: st.built }))} · 📦 ${esc(t('svCrates', { n: st.crates }))}${best && App.roster.length > 1 && best.k > 0 ? '<br>🏅 ' + esc(t('svBest', { name: best.r.name || t('player', { n: best.r.slot + 1 }), n: best.k })) : ''}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
+  on('#bAgain', () => startLevel(SURV_N, { svDiff: S ? S.diff : 1 })); on('#bMenu', () => goMenu());
 }
 function coinHud(w) {
   let el = $('#coinHud'); if (!el) { el = document.createElement('div'); el.id = 'coinHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(255,255,255,.9);border-radius:14px;padding:6px 12px;font:900 16px system-ui,sans-serif;color:#26324a;box-shadow:0 4px 14px rgba(0,0,0,.15);pointer-events:none'; document.body.appendChild(el); }
@@ -379,7 +443,7 @@ function updateWorldHud(dt) {
   else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
   const pe = $('#prompt'); if (pe.textContent !== pr) pe.textContent = pr; pe.hidden = !pr || App.screen !== 'game';
   const sd = $('#speedo');
-  if (seat && seat.i === 0) { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; const en = engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0 }); App.engOn = true;
+  if (seat && seat.i === 0 && App.screen === 'game') { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; const en = engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0 }); App.engOn = true;
     const gear = en ? (en.gear < 0 ? 'R' : en.gear === 0 ? '' : String(en.gear)) : '', rp = en ? Math.round(en.rpm / en.red * 20) : 0, key = kmh + '|' + gear + '|' + rp;
     if (sd._k !== key) { sd._k = key; sd.innerHTML = kmh + '<small>km/h</small>' + (gear ? `<b class="gear">${gear}</b>` : '') + (en ? `<i class="rpm"><i style="width:${rp * 5}%;background:${rp > 17 ? '#ff5a4a' : rp > 13 ? '#ffc04a' : '#7dff9a'}"></i></i>` : ''); } }
   else { sd.hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } }
@@ -470,7 +534,7 @@ function playEvent(e) {
     case 'roadopen': if (!quiet) { const nk = App.world && App.world.road ? App.world.road.next : ''; bigText('🌈 ' + t('roadOpen')); toast('➡️ ' + t('roadNext', { lv: nk ? t(nk) : '' }), 4200); } fx.confetti(v3.clone().setY(e.y + 2), 50); break;
     case 'wx': if (App.screen === 'game' && WX[e.k]) toast(WX_ICON[WX[e.k]] + ' ' + t('wx_' + WX[e.k]), 2600); break;
     case 'night': bigText('🌙 ' + t('svNightN', { n: e.k, m: 5 })); toast(t('svNightTip'), 3500); break;
-    case 'dawn': bigText('☀️ ' + t('svDawn')); break;
+    case 'dawn': bigText('☀️ ' + t('svDawn')); if (App.mode !== 'client') setTimeout(svSave, 300); break;
     case 'chop': fx.bits(v3, 8, ['#a9773f', '#7a5230', '#c99a5e']); break;
     case 'mine': fx.bits(v3, 8, ['#9a958c', '#cfc8bd', '#6e6a64']); break;
     case 'blk': if (App.mode === 'client' && w.surv) w.surv.addBlock(e.k[0], e.k[1], e.x, e.y, e.z, e.k[2], e.k[3], e.k[4]); fx.dust(v3.clone().setY(e.y - 0.5), 8, dustCol(), 1.4, 0.12); break;
@@ -481,15 +545,26 @@ function playEvent(e) {
     case 'zdie': case 'zsplat': fx.puff(v3, 22, '#7d8a6a', 2.6, 0.25); fx.bits(v3, 12, ['#6e7a5a', '#4d5a3f']); break;
     case 'zburn': fx.puff(v3, 26, '#3a3a3a', 2.8, 0.3); fx.sparkle(v3, 10, '#ff9a3c'); break;
     case 'down': if (isLocalSlot(e.s)) toast(t('svDown', { n: e.k }), 3000); break;
-    case 'nores': if (isLocalSlot(e.s)) toast(e.k >= 10 ? t('svNoTool', { c: ['3🪵 2🪨', '2🪵 3🪨', '2🪵 4🪨'][e.k - 10] }) : t('svNoRes'), 1800); break;
+    case 'nores': if (isLocalSlot(e.s)) { const R0 = RECIPES[e.k - 10]; toast(R0 ? t('svNoTool', { c: [R0.cost[0] ? R0.cost[0] + '🪵' : '', R0.cost[1] ? R0.cost[1] + '🪨' : '', R0.cost[2] ? R0.cost[2] + '🟫' : ''].filter(Boolean).join(' ') }) : t('svNoRes'), 1800); renderCraft(); } break;
     case 'nobuild': if (isLocalSlot(e.s)) toast(t('svNoBuild'), 1200); break;
     case 'swing': break;
     case 'eat': if (isLocalSlot(e.s)) toast('🍎 ' + t('svEat'), 1400); break;
     case 'fruit': fx.sparkle(v3, 6, '#ff6b5a'); break;
     case 'berry': fx.sparkle(v3, 8, '#c2184b'); if (isLocalSlot(e.s)) toast('🫐 ' + t('svBerryGot'), 1400); break;
-    case 'meat': fx.puff(v3, 10, '#8a2a2a', 1.2, 0.12); if (isLocalSlot(e.s)) toast('🍖 ' + t('svMeat'), 2200); break;
+    case 'meat': fx.puff(v3, 10, '#8a2a2a', 1.2, 0.12); if (isLocalSlot(e.s)) toast('🥩 ' + t('svMeat7'), 2600); break;
     case 'deerhit': fx.puff(v3, 6, '#a04040', 1.1, 0.1); break;
-    case 'craft': fx.sparkle(v3.clone().setY(e.y + 1), 16, '#ffd35a'); if (isLocalSlot(e.s)) toast(['🪓', '⛏️', '🗡️'][e.k] + ' ' + t(['svAxe', 'svPick', 'svSword'][e.k]), 2600); break;
+    case 'craft': fx.sparkle(v3.clone().setY(e.y + 1), 16, '#ffd35a'); if (isLocalSlot(e.s) && RECIPES[e.k]) { toast(RECIPES[e.k].icon + ' ' + t(RECIPES[e.k].key) + ' · ' + t(RECIPES[e.k].key + 'D'), 2600); renderCraft(); } break;
+    case 'cook': fx.puff(v3, 8, '#cfc8bd', 1.4, 0.14); if (isLocalSlot(e.s)) toast('🍖 ' + t('svCooked1'), 1400); break;
+    case 'drink': if (isLocalSlot(e.s)) { if (e.k === 9) { App.svDrank = true; toast('💧 ' + t('svDrank'), 1600); } else toast('🧴 ' + t('svSip'), 1200); } break;
+    case 'fish': fx.puff(v3, 14, '#bfe6ff', 2, 0.14); if (isLocalSlot(e.s)) toast('🐟 ' + t('svFishGot'), 2000); break;
+    case 'arrow': if (e.k) fx.puff(v3, 6, '#a04040', 1.1, 0.1); else fx.dust(v3, 5, dustCol(), 0.8, 0.08); break;
+    case 'swing': if (w.surv && view) w.surv.swingView(view, e.k & 3); break;
+    case 'wbite': if (isLocalSlot(e.s)) { shake(e.s, 0.6); gfx.flash = 0.4; } fx.puff(v3, 8, '#ff6b6b', 1.3, 0.12); break;
+    case 'boar': if (e.k && isLocalSlot(e.s)) { shake(e.s, 0.9); toast('🐗 ' + t('svBoarHit'), 1600); } break;
+    case 'block': fx.sparkle(v3.clone().setY(e.y + 0.3), 8, '#ffe7a3'); if (isLocalSlot(e.s)) toast('🦺 ' + t('svBlocked'), 1000); break;
+    case 'sick': if (isLocalSlot(e.s)) toast('🤢 ' + t('svSick'), 2200); break;
+    case 'edge': if (isLocalSlot(e.s)) toast('🌊 ' + t('svEdge'), 2600); break;
+    case 'zspawn': if (w.surv && !App.shot) fx.dust(v3.clone().setY(e.y - 0.25), 6, '#5a4632', 1.2, 0.09); break;
     case 'downed': { const r = App.roster.find(q => q.slot === e.s); toast('💀 ' + (isLocalSlot(e.s) ? t('svDownedMe') : t('svDownedFriend', { name: r ? r.name : t('player', { n: e.s + 1 }) })), 3600); break; }
     case 'revive': fx.sparkle(v3.clone().setY(e.y + 1), 22, '#7dff9a'); toast('💚 ' + t('svRevived'), 2200); break;
     case 'radio': fx.confetti(v3, 60); bigText('📻 ' + t('svRadioOk')); break;
@@ -577,9 +652,10 @@ function tick(now, dt, render) {
   ensureTicker();
   { const ig = App.screen === 'game' && !touch.on; if (document.body.classList.contains('ingame') !== ig) document.body.classList.toggle('ingame', ig); }
   menuNav(dt);
-  const w = App.world;
+  const w = App.world; setSurvMode(!!(w && w.surv));
+  App.tabEat = false; if (App.screen === 'craft' && (keyEdge('Tab') || keyEdge('Escape'))) { resume(); App.tabEat = true; }
   if (w) {
-    const simulate = App.mode !== 'client' && !(App.paused && App.screen === 'pause');
+    const simulate = App.mode !== 'client' && !(App.paused && (App.screen === 'pause' || App.screen === 'craft'));
     gatherInput(dt);
     if (simulate) {
       App.acc += dt; let n = 0;
@@ -600,8 +676,8 @@ function tick(now, dt, render) {
     if (render) {
       if (cine.active) cine.update(dt);
       updateTfx(dt);
-      { const W = gfx.weather; W.set(App.mode === 'menu' ? 'clear' : (w.wx || 'clear')); const on = App.screen === 'game' || App.screen === 'pause'; ambientSet(on ? W.cur.rain : 0, on ? W.cur.wind + W.cur.snow * 0.4 : 0); }
-      updateFeet(w); updateCameras(dt); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
+      { const W = gfx.weather; W.set(App.mode === 'menu' ? 'clear' : (w.wx || 'clear')); const on = App.screen === 'game' || App.screen === 'pause'; ambientSet(on ? W.cur.rain : 0, on ? W.cur.wind + W.cur.snow * 0.4 : 0); natureTick(w, on, W, dt); }
+      updateFeet(w); footsteps(w); updateCameras(dt); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
     }
   }
   netTick(dt);
@@ -635,10 +711,12 @@ function gatherInput(dt) {
     L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.lookT = Math.abs(o.lookX) + Math.abs(o.lookY) > 0.002 ? 0 : (L.lookT || 0) + dt; L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
     const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw);
     let mx = fx * o.my + rx * o.mx, mz = fz * o.my + rz * o.mx; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    if (active && (keyEdge('KeyV') || (L.dev !== 'km' && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
+    if (active && (keyEdge('KeyV') || (L.dev !== 'km' && !w.surv && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
     if (!active) L.selfie = false;
     const v = L.selfie && w.views.get(L.id);
-    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk: o.bk | 0 };
+    let bk = o.bk | 0;
+    if (w.surv && active) { const cb = bk & 32; if (cb && !L.craftHeld && L.idx === 0) craftScreen(); L.craftHeld = !!cb; bk &= ~32; if (L.dev === 'km' || L.dev === 'any') { [['Digit7', 3], ['Digit8', 4], ['Digit9', 5], ['Digit0', 6]].forEach(([c, i]) => { if (keyEdge(c)) doCraft(L, i); }); if (keyEdge('Tab') && !App.tabEat && L.idx === 0) craftScreen(); } }
+    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: w.surv ? 0 : o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk, cq: L.cq | 0 };
   }
   App.selfieToggle = false;
 }
@@ -707,6 +785,24 @@ function updateCameras(dt) {
   if (fcount) { fsum.divideScalar(fcount); gfx.focusShadow(fsum, many ? 34 : 24); }
   updateGuide(dt);
   const L0 = App.locals[0]; setListener(L0.cam.position, L0.yaw);
+}
+// footsteps for the players on this screen: sand, grass, rock, snow, wood or splashing water
+function footsteps(w) {
+  if (!w || App.mode === 'menu' || App.screen !== 'game') return;
+  for (const L of App.locals) { const v = w.views.get(L.id); if (!v || !v.wasGround || v.root.visible === false) continue; const st = Math.floor((v.walk || 0) / Math.PI); if (st === v._stp) continue; v._stp = st;
+    const p = v.root.position, sp = v.prevVel ? Math.hypot(v.prevVel.x, v.prevVel.z) : 0; if (sp < 1.2) continue; let k = 0;
+    if (w.water != null && p.y < w.water + 0.5) k = 4; else if (w.T && w.wild) { const g = w.T.at(p.x, p.z); k = p.y - 0.62 > g + 0.35 ? 2 : g < 2.4 ? 1 : g > 62 ? 3 : Math.abs(w.T.at(p.x + 2, p.z) - w.T.at(p.x - 2, p.z)) + Math.abs(w.T.at(p.x, p.z + 2) - w.T.at(p.x, p.z - 2)) > 2.6 ? 2 : 0; } else k = w.open ? 0 : 2;
+    if (w.wx === 'snow' && k === 0) k = 3; sfx('foot', p, 0, k); }
+}
+// birds, crickets, owls and surf around the local player
+function natureTick(w, on, W, dt) {
+  App.natT = (App.natT || 0) - dt; const L = App.locals[0], v = L && w.views.get(L.id);
+  if (App.natT <= 0 && v) { App.natT = 0.5; let sea = 0; const T = w.T, p = v.root.position; if (T && w.open) { for (let a = 0; a < 8; a++) { const x = p.x + Math.cos(a * 0.785) * 30, z = p.z + Math.sin(a * 0.785) * 30; if (T.at(x, z) < -1.5) sea += 0.125; } if (w.wild && w.surv && w.surv.lakes.some(Lk => Math.hypot(Lk.x - p.x, Lk.z - p.z) < Lk.r * 1.5)) sea *= 0.3; }
+    App.natSt = { sea, forest: w.wild && T.forest ? 0.6 + T.forest(p.x, p.z) * 0.8 : 0.7 }; }
+  const S = w.surv, night = S ? S.dayK() : (gfx.night || 0);
+  natureSet(on && w.open && App.mode !== 'menu' ? { on: true, night, sea: (App.natSt || {}).sea || 0, rain: W.cur.rain, forest: (App.natSt || {}).forest } : { on: false });
+  // autosave survival every 45 s
+  if (S && on && App.mode !== 'client') { App.svSaveT = (App.svSaveT ?? 45) - dt; if (App.svSaveT <= 0) { App.svSaveT = 45; svSave(); } }
 }
 function updateFeet(w) {
   let i = 0;
@@ -825,7 +921,7 @@ function hostMsg(conn, m) {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
     const f = v => (typeof v === 'number' && isFinite(v) ? v : 0);
     let mx = f(m.mx), mz = f(m.mz); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 1023 };
+    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 1023, cq: f(m.cq) | 0 };
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
   } else if (m.t === 'ping') {
@@ -890,8 +986,8 @@ function setFace(id, f) { if (f !== null && !(typeof f === 'string' && f.length 
 function clientSendInput(dt) {
   const L = App.locals[0]; if (!L || !L.input || !App.hostConn) return;
   App.sendT -= dt; const i = L.input;
-  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0, bk: i.bk | 0 };
-  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + msg.u + msg.bk + ',' + msg.dx + ',' + msg.dy + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
+  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0, bk: i.bk | 0, cq: i.cq | 0 };
+  const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + msg.u + msg.bk + ',' + msg.cq + ',' + msg.dx + ',' + msg.dy + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
   if (App.sendT <= 0 || key !== App.lastSent) { App.hostConn.send(msg); App.lastSent = key; App.sendT = 0.1; }
 }
 // ping the host every 2 s; drop players who stay disconnected for 30 s
@@ -995,7 +1091,7 @@ function menuScreen() {
   on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
   on('#bPlay', () => levelsScreen('solo'));
   on('#bWorld', () => { App.mode = 'solo'; App.roster = [me()]; startWorld(); });
-  on('#bSurv', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(SURV_N); });
+  on('#bSurv', () => survScreen('solo', menuScreen));
   on('#bOnline', () => onlineScreen());
   on('#bLocal', () => localLobby());
   on('#bCustom', () => customScreen());
@@ -1054,7 +1150,7 @@ function lobbyScreen() {
     <h3>${esc(t('players'))} · ${App.roster.filter(r => !r.away).length}/${MAXP}</h3>${plist()}
     ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bSurvOn', '🧟 ' + esc(t('survival')), 'blue') + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
     ${btn('bBack', esc(t('back')))}<div class="small">💬 ${esc(t('chatTip'))}</div>`);
-  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => startLevel(SURV_N));
+  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => survScreen('host', lobbyScreen));
   on('#bStoryOn', () => { const cp = progress.cp; if (cp && LEVELS[cp.lv]) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
 }
 function localLobby(keep) {
@@ -1063,7 +1159,7 @@ function localLobby(keep) {
   panel(`<h2>🎮 ${esc(t('local'))}</h2><div class="small" style="margin:0 0 6px">${esc(t('localJoin'))}</div>
     <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
     ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurvL', '🧟 ' + esc(t('survival')), 'blue')}${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
-  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => startLevel(SURV_N));
+  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => survScreen('local', () => localLobby(true)));
 }
 function localJoinPad(i) {
   const dev = 'gp' + i; if (App.roster.some(r => r.dev === dev)) return;
@@ -1337,7 +1433,7 @@ function shot(name) {
       const fx = Math.sin(dir), fz = Math.cos(dir), rx = fz, rz = -fx;
       const put = (p, f, r) => { const x = cx + fx * f + rx * r, z = cz + fz * f + rz * r; p.teleport(x, T.at(x, z) + 1.0, z); };
       put(ps[0], 2, -1.2); put(ps[1], 1, 0.8); put(ps[2], 3.5, 1.8); put(ps[3], 0, -2.6);
-      for (let k = 0; k < 3; k++) { const x = cx + fx * (16 + k * 2.5) + rx * (6 - k * 3), z = cz + fz * (16 + k * 2.5) + rz * (6 - k * 3); S.animals.push({ id: S.aid++, x, y: T.at(x, z), z, yaw: dir + 1.2 + k, dir: dir + 1.2, st: k === 1 ? 1 : 0, t: 99, hp: 2, fear: 0, buck: k === 0, dead: 0, deadT: 0 }); }
+      for (let k = 0; k < 3; k++) { const x = cx + fx * (16 + k * 2.5) + rx * (6 - k * 3), z = cz + fz * (16 + k * 2.5) + rz * (6 - k * 3); S.animals.push({ id: S.aid++, type: 0, x, y: T.at(x, z), z, yaw: dir + 1.2 + k, dir: dir + 1.2, st: k === 1 ? 1 : 0, t: 99, hp: 2, fear: 0, buck: k === 0, dead: 0, deadT: 0 }); }
       hold(ps, 30, w); ps.forEach(p => face(p, cx + fx * 20, cz + fz * 20)); ps[1].cheer = 3; ps[3].input.gl = true; hold(ps, 12, w);
       const cpx = cx - fx * 7 + rx * 3, cpz = cz - fz * 7 + rz * 3;
       App.camOverride = { p: [cpx, T.at(cpx, cpz) + 2.4, cpz], t: [cx + fx * 30, T.at(cx, cz) + 4, cz + fz * 30], fov: 58, span: 32 };
@@ -1407,4 +1503,5 @@ window.__pk = {
   hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot, startWorld, enterStation, mySeat, WORLD_N, progress, saveWorldPos, terrain
 };
 
+document.addEventListener('visibilitychange', () => { if (document.hidden) { svSave(); audioSuspend(true); } else audioSuspend(false); });
 boot();

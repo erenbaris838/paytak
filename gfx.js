@@ -353,7 +353,10 @@ export class Gfx {
   }
   clearLevel() {
     this.scene.remove(this.level);
-    this.level.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    // free GPU memory owned by this level: unshared geometry, and textures made just for it (height maps, signs, labels)
+    const tx = new Set(), grab = m => { if (!m) return; for (const k in m) { const v = m[k]; if (v && v.isTexture && v.userData.perLevel) tx.add(v); } if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture && v.userData.perLevel) tx.add(v); } };
+    this.level.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(grab); });
+    for (const t of tx) t.dispose();
     this.level = new THREE.Group(); this.scene.add(this.level);
     this.fx.clear();
   }
@@ -650,7 +653,7 @@ export function signTexture(lines, opts = {}) {
   while (wrap.length * size * 1.25 > h - 80 && size > 30) { size -= 4; g.font = `800 ${size}px ${font}`; }
   const lh = size * 1.25, y0 = h / 2 - (wrap.length - 1) * lh / 2;
   wrap.forEach((L, i) => g.fillText(L, w / 2, y0 + i * lh));
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.perLevel = true; return t;
 }
 
 /* name label sprite */
@@ -660,7 +663,7 @@ export function labelSprite(text, color) {
   g.fillStyle = 'rgba(20,35,60,.6)'; const x = 128 - tw / 2; g.beginPath(); g.roundRect(x, 8, tw, 48, 24); g.fill();
   g.fillStyle = color; g.beginPath(); g.arc(x + 20, 32, 8, 0, 7); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128 + 8, 33);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.perLevel = true;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true })); s.scale.set(1.6, 0.4, 1); s.renderOrder = 5; return s;
 }
 
@@ -909,7 +912,7 @@ export class CharacterView {
     this.color.set(color); this.look.c = '#' + this.color.getHexString(); this.mat.color.set(color); this.matDark.color.copy(this.color).multiplyScalar(0.8); this.matBelly.color.copy(this.color).lerp(new THREE.Color('#ffffff'), 0.5); this.mat.sheenColor.copy(this.matBelly.color);
     if (this.matStripes) this.matStripes.color.copy(this.color);
   }
-  dispose() { this.scene.remove(this.root); this.scene.remove(this.limbs); if (this.bubble) { this.bubble.material.map.dispose(); this.bubble = null; } if (this.photo) { this.photo.material.map && this.photo.material.map.dispose(); this.photo.material.dispose(); } }
+  dispose() { this.scene.remove(this.root); this.scene.remove(this.limbs); if (this.label) { this.label.material.map.dispose(); this.label.material.dispose(); } if (this.bubble) { this.bubble.material.map.dispose(); this.bubble = null; } if (this.photo) { this.photo.material.map && this.photo.material.map.dispose(); this.photo.material.dispose(); } }
   say(text, dur = 2.2) {
     if (this.bubble) { this.limbs.remove(this.bubble); this.bubble.material.map.dispose(); }
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(text), depthWrite: false, depthTest: false, transparent: true })); sp.renderOrder = 8;

@@ -153,8 +153,8 @@ export function grassCarpet(T, densFn, opts = {}) {
   const R = opts.radius || 30, count = opts.count || 40000, S = 512;
   const hd = new Float32Array(S * S), dd = new Uint8Array(S * S);
   for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = T.x0 + (i + 0.5) / S * T.size, z = T.z0 + (j + 0.5) / S * T.size; hd[j * S + i] = T.at(x, z); dd[j * S + i] = Math.round(Math.max(0, Math.min(1, densFn(x, z))) * 255); }
-  const hTex = new THREE.DataTexture(hd, S, S, THREE.RedFormat, THREE.FloatType); hTex.needsUpdate = true;
-  const dTex = new THREE.DataTexture(dd, S, S, THREE.RedFormat, THREE.UnsignedByteType); dTex.magFilter = THREE.LinearFilter; dTex.minFilter = THREE.LinearFilter; dTex.needsUpdate = true;
+  const hTex = new THREE.DataTexture(hd, S, S, THREE.RedFormat, THREE.FloatType); hTex.needsUpdate = true; hTex.userData.perLevel = true;
+  const dTex = new THREE.DataTexture(dd, S, S, THREE.RedFormat, THREE.UnsignedByteType); dTex.magFilter = THREE.LinearFilter; dTex.minFilter = THREE.LinearFilter; dTex.needsUpdate = true; dTex.userData.perLevel = true;
   // clump of 3 bent blades
   const pos = [], uv = [], idx = [], rr = mulberry(77);
   for (let b = 0; b < 3; b++) { const a = b / 3 * Math.PI + rr() * 0.6, ox = (rr() - 0.5) * 0.12, oz = (rr() - 0.5) * 0.12, ca = Math.cos(a), sa = Math.sin(a), lean = 0.12 + rr() * 0.22, base = pos.length / 3;

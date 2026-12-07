@@ -53,7 +53,7 @@ export class Vehicle {
     // abandoned far away, sunk or stuck: drive itself home (poof)
     const t = b.translation(), wet = this.kind === 'car' && this.w.water != null && t.y < this.w.water - 0.5;
     if (wet) { this.wetT += dt; if (this.wetT > 1.4) for (const p of this.seats) if (p) this.w.leaveSeat(p); } else this.wetT = 0;
-    if (!this.seats.some(Boolean) && ((wet && this.wetT > 6) || (this.idle > 150 && Math.hypot(t.x - this.home.x, t.z - this.home.z) > 40) || t.y < this.w.killY)) this.goHome();
+    if (!this.seats.some(Boolean) && ((wet && this.wetT > 6) || (!this.w.surv && this.idle > 150 && Math.hypot(t.x - this.home.x, t.z - this.home.z) > 40) || t.y < this.w.killY)) this.goHome();
   }
   stepCar(dt, thr, st, hand) {
     const vc = this.vc, sp = vc.currentVehicleSpeed(), drv = this.driver;

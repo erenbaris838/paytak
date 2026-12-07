@@ -20,7 +20,7 @@ const NOFX = { emit() {}, puff() {}, dust() {}, sparkle() {}, confetti() {}, bit
 function heightTex(T) {
   const N = T.n + 1, d = new Uint8Array(N * N * 4), lo = -9, hi = 8;
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const v = Math.round(Math.max(0, Math.min(1, (T.H[i * N + j] - lo) / (hi - lo))) * 255), k = (j * N + i) * 4; d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255; }
-  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; t.userData.perLevel = true;
   return { tex: t, x0: T.x0, z0: T.z0, size: T.size, hmin: lo, hmax: hi };
 }
 

@@ -3,7 +3,8 @@ const keys = new Set();
 let mouse = { dx: 0, dy: 0, l: false, r: false, wheel: 0, x: null, y: null }, locked = false, lockLost = -1e9;
 const edges = new Set();
 export const touch = { on: false, mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, flop: false, shout: false, use: false, build: false, stone: false, torch: false, spike: false, craft: false, fire: false };
-let canvas = null, onPauseCb = null, lastDevice = 'km', devCb = null;
+let canvas = null, onPauseCb = null, lastDevice = 'km', devCb = null, survMode = false;
+export function setSurvMode(on) { survMode = !!on; }
 export function lastInputDevice() { return lastDevice; }
 function setDev(d) { if (d !== lastDevice) { lastDevice = d; devCb && devCb(d); } }
 
@@ -88,8 +89,10 @@ export function readDevice(dev, dt, settings) {
     o.lookX = rx * Math.abs(rx) * 2.8 * dt * sens; o.lookY = ry * Math.abs(ry) * 2.2 * dt * sens * inv;
     const b = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.35));
     o.jump = b(0); o.gl = b(6); o.gr = b(7) || b(5);
-    if (b(12)) o.zoom = -0.05; if (b(13)) o.zoom = 0.05; o.bk = (b(10) ? 1 : 0) | (b(8) ? 2 : 0) | (b(12) ? 4 : 0) | (b(4) ? 8 : 0) | (b(13) ? 16 : 0) | (b(14) ? 32 : 0) | (b(11) ? 512 : 0);
-    o.flop = b(1); o.shout = b(2); o.emote = b(14) ? 1 : b(3) ? 2 : b(15) ? 3 : 0; o.use = b(3);
+    // survival uses the d-pad and stick clicks for building; elsewhere they zoom and emote
+    if (survMode) o.bk = (b(10) ? 1 : 0) | (b(8) ? 2 : 0) | (b(12) ? 4 : 0) | (b(4) ? 8 : 0) | (b(13) ? 16 : 0) | (b(14) ? 32 : 0) | (b(11) ? 512 : 0);
+    else { if (b(12)) o.zoom = -0.05; if (b(13)) o.zoom = 0.05; o.emote = b(14) ? 1 : b(10) ? 2 : b(15) ? 3 : 0; o.bk = b(4) ? 8 : 0; }
+    o.flop = b(1); o.shout = b(2); o.use = b(3);
     if (o.mx || o.my || rx || ry || o.jump || o.gl || o.gr || o.flop || o.shout || o.emote) setDev('gp');
   }
   return o;

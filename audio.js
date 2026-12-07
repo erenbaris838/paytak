@@ -128,7 +128,18 @@ export function sfx(type, pos, slot = 0, k = 1) {
     case 'svover': { const d = out(null, 0.9); [392, 330, 262, 196].forEach((f, i) => osc('triangle', f, f * 0.98, t + i * 0.25, 0.7, 0.14, d)); break; }
     case 'zgroan': { const d = out(pos, k === 2 ? 0.55 : 0.38), f = (k === 2 ? 70 : 95) + Math.random() * 40; osc('sawtooth', f, f * 0.7, t, 0.9 + Math.random() * 0.5, 0.12, d); osc('square', f * 1.5, f, t + 0.05, 0.7, 0.04, d); noise(t, 0.8, 0.1, d, 'bandpass', 500, 300, 2); break; }
     case 'zroar': case 'boss': { const d = out(pos, 0.95); osc('sawtooth', 62, 38, t, 1.8, 0.3, d); osc('square', 93, 55, t, 1.6, 0.12, d); noise(t, 1.6, 0.45, d, 'lowpass', 600, 120, 1.5); break; }
-    case 'swing': { const d = out(pos, 0.4); noise(t, 0.14, 0.4, d, 'bandpass', 1800, 700, 1.4); break; }
+    case 'swing': { if ((k & 3) === 2) { const d = out(pos, 0.7); osc('triangle', 180, 120, t, 0.18, 0.35, d); noise(t, 0.12, 0.35, d, 'bandpass', 900, 300, 3); noise(t + 0.02, 0.25, 0.25, d, 'highpass', 2500, 5000, 0.7); } else { const d = out(pos, 0.4); noise(t, 0.14, 0.4, d, 'bandpass', 1800, 700, 1.4); } break; }
+    case 'foot': { const d = out(pos, k === 2 ? 0.16 : 0.12); if (k === 1) noise(t, 0.09, 0.35, d, 'bandpass', 1400, 600, 0.8); else if (k === 2) { noise(t, 0.04, 0.4, d, 'bandpass', 2200, 900, 2); osc('sine', 180, 90, t, 0.04, 0.12, d); } else if (k === 3) { noise(t, 0.12, 0.35, d, 'highpass', 1800, 3500, 0.8); noise(t, 0.08, 0.2, d, 'lowpass', 400); } else if (k === 4) { noise(t, 0.15, 0.4, d, 'bandpass', 900, 300, 1.5); } else { noise(t, 0.07, 0.3, d, 'lowpass', 900, 260); noise(t + 0.01, 0.05, 0.12, d, 'highpass', 3200); } break; }
+    case 'cook': { const d = out(pos, 0.6); for (let i = 0; i < 10; i++) noise(t + i * 0.07, 0.06, 0.18 + Math.random() * 0.1, d, 'highpass', 3000 + Math.random() * 3000, 0, 1.2); osc('sine', 660, 990, t + 0.7, 0.12, 0.15, d); break; }
+    case 'drink': { const d = out(pos, 0.5); const n = k === 9 ? 4 : 2; for (let i = 0; i < n; i++) { osc('sine', 300 + i * 20, 160, t + i * 0.24, 0.12, 0.3, d); noise(t + i * 0.24, 0.08, 0.15, d, 'lowpass', 600); } break; }
+    case 'fish': { const d = out(pos, 0.8); noise(t, 0.35, 0.5, d, 'bandpass', 1500, 400, 1.2); [784, 988, 1319].forEach((f, i) => osc('sine', f, f, t + 0.25 + i * 0.08, 0.14, 0.18, d)); break; }
+    case 'arrow': { const d = out(pos, 0.6); if (k === 1) { osc('square', 220, 90, t, 0.08, 0.25, d); noise(t, 0.08, 0.5, d, 'lowpass', 1400, 300); } else { noise(t, 0.05, 0.4, d, 'bandpass', 1200, 500, 2); osc('triangle', 330, 200, t, 0.06, 0.15, d); } break; }
+    case 'wolf': { const d = out(pos, 0.55), f = 380 + Math.random() * 80; const o = osc('sawtooth', f * 0.8, f, t, 0.5, 0.12, d, 'lin'); const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.setValueAtTime(f * 0.8, t); o2.frequency.linearRampToValueAtTime(f * 1.15, t + 0.6); o2.frequency.linearRampToValueAtTime(f * 1.1, t + 1.8); o2.frequency.linearRampToValueAtTime(f * 0.7, t + 2.6); g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.32, t + 0.4); g2.gain.setValueAtTime(0.3, t + 1.9); g2.gain.exponentialRampToValueAtTime(0.0001, t + 2.7); const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 1400; o2.connect(lf); lf.connect(g2); g2.connect(d); g2.connect(verb); o2.start(t); o2.stop(t + 2.8); break; }
+    case 'wbite': { const d = out(pos, 0.8); noise(t, 0.18, 0.6, d, 'bandpass', 700, 300, 2); osc('sawtooth', 160, 90, t, 0.2, 0.2, d); noise(t + 0.12, 0.05, 0.5, d, 'highpass', 2000); break; }
+    case 'boar': { const d = out(pos, k ? 0.9 : 0.6); if (k) { noise(t, 0.2, 0.8, d, 'lowpass', 900, 200); osc('sine', 120, 60, t, 0.2, 0.4, d); } for (let i = 0; i < 3; i++) { osc('sawtooth', 110 + Math.random() * 30, 80, t + i * 0.14, 0.12, 0.22, d); noise(t + i * 0.14, 0.1, 0.3, d, 'bandpass', 500, 300, 3); } break; }
+    case 'block': { const d = out(pos, 0.7); osc('square', 520, 380, t, 0.08, 0.2, d); osc('triangle', 1040, 900, t, 0.12, 0.15, d); noise(t, 0.06, 0.3, d, 'highpass', 2500); break; }
+    case 'sick': { const d = out(pos, 0.6), p = VOICE[slot % 4]; syl(t, p * 0.9, p * 0.6, 0.45, 3, d, 0.45, false); break; }
+    case 'edge': { const d = out(null, 0.6); noise(t, 2.2, 0.45, d, 'bandpass', 400, 1200, 0.8); osc('sine', 600, 1100, t, 0.6, 0.06, d); break; }
     case 'eat': { const d = out(pos, 0.5); for (let i = 0; i < 3; i++) noise(t + i * 0.13, 0.07, 0.4, d, 'bandpass', 1200 + i * 200, 900, 3); break; }
     case 'fruit': { const d = out(pos, 0.4); osc('sine', 660, 990, t, 0.12, 0.2, d); break; }
     case 'craft': { const d = out(pos, 0.7); [0, 0.16, 0.32].forEach((o, i) => { osc('square', 1400 - i * 120, 900, t + o, 0.08, 0.1, d); noise(t + o, 0.05, 0.3, d, 'highpass', 3000); }); osc('triangle', 784, 784, t + 0.5, 0.4, 0.14, d); break; }
@@ -315,4 +326,24 @@ export function engineSet(st) {
   eng.g.gain.setTargetAtTime((0.05 + L * 0.07 + r * 0.06) * vol, n, 0.06);
   if (eng.wn) { eng.wn.gain.setTargetAtTime(Math.min(0.12, v * 0.008) * vol, n, 0.2); eng.wf.frequency.setTargetAtTime(300 + v * 60, n, 0.2); }
   return { rpm, gear: eng.gear, red: RED };
+}
+
+/* ---------------- nature: waves on the shore, birds by day, crickets and owls at night ---------------- */
+let nat = null;
+function panOut(vol, pan) { const g = ctx.createGain(); g.gain.value = vol; if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(sfxBus); } else g.connect(sfxBus); return g; }
+export function natureSet(st) {
+  if (!ctx || !noiseBuf || ctx.state !== 'running') return;
+  if (!nat) { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = 0.5; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; const g = ctx.createGain(); g.gain.value = 0; src.connect(f); f.connect(g); g.connect(sfxBus); src.start(); nat = { g, f, bird: 0, cr: 0, owl: ctx.currentTime + 12 }; }
+  const n = ctx.currentTime, on = st && st.on, night = on ? st.night : 0, day = on ? (1 - night) * (1 - Math.min(1, st.rain || 0)) : 0;
+  // surf: slow swells while you're near the sea
+  const sw = 0.55 + 0.45 * Math.sin(n * 0.5) * Math.sin(n * 0.23 + 1);
+  nat.g.gain.setTargetAtTime(on ? (st.sea || 0) * 0.16 * sw : 0, n, 0.4); nat.f.frequency.setTargetAtTime(380 + sw * 420, n, 0.4);
+  if (!on) return;
+  // birds: short chirpy phrases from random directions
+  if (day > 0.2 && n > nat.bird) { nat.bird = n + 1.5 + Math.random() * 4.5; const d = panOut(0.05 * day * (st.forest ?? 1), (Math.random() - 0.5) * 1.6), f = 2200 + Math.random() * 2600, c = 2 + Math.floor(Math.random() * 5), kind = Math.random();
+    for (let i = 0; i < c; i++) { const tt = n + i * (kind < 0.5 ? 0.09 : 0.16); osc('sine', f * (kind < 0.5 ? 1 + (i % 2) * 0.25 : 1.3 - i * 0.06), f * (kind < 0.5 ? 0.8 : 1.1), tt, kind < 0.5 ? 0.06 : 0.12, 0.6, d); } }
+  // crickets: fast pulsed chirps, two voices
+  if (night > 0.3 && n > nat.cr) { nat.cr = n + 0.28 + Math.random() * 0.45; const d = panOut(0.022 * night, (Math.random() - 0.5) * 1.4), f = Math.random() < 0.5 ? 4300 : 4900; for (let i = 0; i < 3; i++) osc('sine', f, f, n + i * 0.045, 0.03, 0.7, d); }
+  // an owl now and then
+  if (night > 0.6 && n > nat.owl) { nat.owl = n + 14 + Math.random() * 20; const d = panOut(0.09 * night, (Math.random() - 0.5) * 1.6); const hoo = (tt, f, du) => { const o = osc('sine', f, f * 0.94, tt, du, 0.7, d); }; hoo(n, 390, 0.28); hoo(n + 0.42, 360, 0.22); hoo(n + 0.75, 370, 0.5); }
 }
