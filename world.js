@@ -1088,8 +1088,9 @@ export class World {
   ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
-  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; }
-  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; }
+  setGifts(list) { for (const o of this.gifts || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
+  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; }
+  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
@@ -1335,7 +1336,7 @@ export class World {
       const geos = e.list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); return g; });
       let geo = null; try { geo = mergeGeometries(geos, false); } catch (err) { geo = null; }
       geos.forEach(g => g.dispose()); if (!geo) continue;
-      const mesh = new THREE.Mesh(geo, e.mat); mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.userData.noBatch = true; root.add(mesh);
+      const mesh = new THREE.Mesh(geo, e.mat); mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.userData.noBatch = true; if (e.mat.userData.fellDepth && geo.attributes.tid) mesh.customDepthMaterial = e.mat.userData.fellDepth; root.add(mesh);
       if (e.ck) { geo.computeBoundingSphere(); (this.chunkMeshes || (this.chunkMeshes = [])).push(mesh); }
       e.list.forEach(m => victims.push(m)); merged += e.list.length;
     }

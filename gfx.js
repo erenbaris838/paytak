@@ -333,6 +333,7 @@ export class Gfx {
   }
   // survival: blend from the current day theme (k = 0) to moonlit night (k = 1); sun moves across the sky
   setDayNight(k, arc = 0.5, water = null) {
+    this.nightK = k;
     if (!this._dayBase) { const t = this.theme; this._dayBase = { top: new THREE.Color(t.top), horizon: new THREE.Color(t.horizon), bottom: new THREE.Color(t.bottom), sun: new THREE.Color(t.sun), fog: new THREE.Color(t.fog), hemiSky: new THREE.Color(t.hemiSky), hemiGround: new THREE.Color(t.hemiGround), sunInt: t.sunInt, hemiInt: t.hemiInt, exposure: t.exposure, env: t.env, fogNear: t.fogNear, fogFar: t.fogFar }; this._night = { top: new THREE.Color('#050a1f'), horizon: new THREE.Color('#1c2b4d'), bottom: new THREE.Color('#0b1222'), sun: new THREE.Color('#9fb7ff'), fog: new THREE.Color('#18233d'), hemiSky: new THREE.Color('#5a6fa8'), hemiGround: new THREE.Color('#1a2030') }; }
     const D = this._dayBase, N = this._night, u = this.skyMat.uniforms, L = (a, b) => a.clone().lerp(b, k);
     const dusk = Math.max(0, 1 - Math.abs(k - 0.5) * 2.4);
@@ -384,7 +385,7 @@ export class Gfx {
       const hi = this.quality === 'high', ao = this.ao = new GTAOPass(this.scene, this.camera, w, h);
       ao.output = GTAOPass.OUTPUT.Default; ao.blendIntensity = 0.85;
       // sprites (speech bubbles, labels) and see-through effects must not cast ambient occlusion
-      ao.overrideVisibility = function () { const cache = this._visibilityCache; this.scene.traverse(o => { cache.set(o, o.visible); if (o.isPoints || o.isLine || o.isSprite || (o.material && ((o.material.transparent && o.material.depthWrite === false) || o.material.alphaTest > 0))) o.visible = false; }); };
+      ao.overrideVisibility = function () { const cache = this._visibilityCache; this.scene.traverse(o => { cache.set(o, o.visible); if (o.isPoints || o.isLine || o.isSprite || (o.material && ((o.material.transparent && o.material.depthWrite === false) || o.material.alphaTest > 0)) || (o.geometry && o.geometry.attributes && o.geometry.attributes.tid)) o.visible = false; }); };
       ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: hi ? 12 : 6, distanceFallOff: 1, screenSpaceRadius: false });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: hi ? 6 : 4, rings: 2, samples: hi ? 12 : 6 });
       c.addPass(ao);
@@ -460,7 +461,7 @@ class Particles {
     }
     for (const o of L) {
       if (n >= this.max) break;
-      const k = o.t / o.life, sz = o.size * (1 + o.grow * k) * (k > 0.7 ? (1 - k) / 0.3 : 1);
+      const k = o.t / o.life, sz = o.size * (1 + o.grow * k) * (k > 0.7 ? (1 - k) / 0.3 : 1) * (o.blink ? Math.max(0, Math.sin(o.t * o.blink + o.rx)) : 1);
       this.e.set(o.rx, o.ry, 0); this.q.setFromEuler(this.e); this.s.set(sz, o.flat ? sz * 0.25 : sz, sz);
       this.m.compose(o.p, this.q, this.s); this.mesh.setMatrixAt(n, this.m); this.c.set(o.col); this.mesh.setColorAt(n, this.c); n++;
     }
@@ -668,10 +669,10 @@ export function labelSprite(text, color) {
 }
 
 /* ---------------- character ---------------- */
-export const HATS = ['none', 'beanie', 'cap', 'party', 'crown', 'flower', 'bow', 'viking', 'cowboy', 'tophat', 'chef', 'headphones', 'bunny', 'cat', 'pirate', 'halo'];
+export const HATS = ['none', 'beanie', 'cap', 'party', 'crown', 'flower', 'bow', 'viking', 'cowboy', 'tophat', 'chef', 'headphones', 'bunny', 'cat', 'pirate', 'halo', 'santa', 'wizard', 'helmet', 'antlers', 'mushroom'];
 export const EYES = ['round', 'big', 'sleepy', 'angry', 'happy'];
 export const ACCS = ['none', 'glasses', 'shades', 'mustache', 'beard', 'bandaid'];
-export const FITS = ['none', 'overalls', 'suit', 'cape', 'scarf', 'backpack', 'stripes'];
+export const FITS = ['none', 'overalls', 'suit', 'cape', 'scarf', 'backpack', 'stripes', 'jacket', 'knight', 'lifevest'];
 const HEX = /^#[0-9a-f]{6}$/i;
 export const FACE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 // a character's look: body colour, hat, eyes, face accessory, outfit, shoes and an optional photo face
@@ -810,7 +811,7 @@ export class CharacterView {
     scene.add(this.root);
     if (name) { this.label = labelSprite(name, '#' + this.color.getHexString()); this.label.position.y = 1.35; this.root.add(this.label); }
     // anim state
-    this.tilt = new V3(); this.tiltV = new V3(); this.squash = 0; this.squashV = 0; this.prevVel = new V3(); this.walk = 0; this.blinkT = 2 + Math.random() * 3; this.blink = 0;
+    this.tilt = new V3(); this.tiltV = new V3(); this.squash = 0; this.squashV = 0; this.prevVel = new V3(); this.walk = 0; this.blinkT = 2 + Math.random() * 3; this.blink = 0; this.idleT = 0; this.idleAct = 0; this.idleA = 0;
     this.flopQ = new THREE.Quaternion(); this.flopBlend = 0; this.flopT = 0; this.bubble = null; this.up = new V3(0, 1, 0); this._yq = new THREE.Quaternion(); this._fq = new THREE.Quaternion();
     this.yaw = 0; this.wasGround = true; this.footPos = [new V3(), new V3()]; this.time = Math.random() * 10;
     this._v = new V3(); this._q = new THREE.Quaternion(); this._m = new THREE.Matrix4();
@@ -845,6 +846,11 @@ export class CharacterView {
     else if (name === 'bunny') { for (const s of [-1, 1]) { const e = add(new THREE.SphereGeometry(0.07, 12, 10), this.mat, s * 0.12, 0.16, -0.02, 1, 3.1, 0.7); e.rotation.z = -s * 0.18; const inn = add(new THREE.SphereGeometry(0.045, 10, 8), m('#ff9fc0'), s * 0.12, 0.16, 0.025, 1, 3.4, 0.4); inn.rotation.z = -s * 0.18; } }
     else if (name === 'cat') { for (const s of [-1, 1]) { const e = add(new THREE.ConeGeometry(0.1, 0.2, 4), this.mat, s * 0.17, -0.0, 0); e.rotation.z = -s * 0.35; const inn = add(new THREE.ConeGeometry(0.055, 0.12, 4), m('#ff9fc0'), s * 0.17, -0.02, 0.04); inn.rotation.z = -s * 0.35; } }
     else if (name === 'pirate') { add(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 3), m('#262833', 0.6), 0, -0.07, 0).rotation.y = Math.PI / 6 + Math.PI; add(new THREE.SphereGeometry(0.25, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), m('#262833', 0.6), 0, -0.07, 0, 1, 0.8, 1); add(new THREE.SphereGeometry(0.05, 10, 8), m('#f4f1ea'), 0, 0.06, 0.24); }
+    else if (name === 'santa') { const c = add(new THREE.ConeGeometry(0.27, 0.5, 20), m('#d92b2b', 0.8), 0.03, 0.1, -0.02); c.rotation.z = -0.35; add(new THREE.TorusGeometry(0.28, 0.065, 10, 28), m('#f6f3ee', 0.95), 0, -0.1, 0).rotation.x = Math.PI / 2; add(new THREE.SphereGeometry(0.075, 12, 10), m('#f6f3ee', 0.95), 0.2, 0.3, -0.02); }
+    else if (name === 'wizard') { add(new THREE.CylinderGeometry(0.46, 0.46, 0.03, 30), m('#2c3a8a', 0.6), 0, -0.1, 0); const c = add(new THREE.ConeGeometry(0.25, 0.66, 22), m('#2c3a8a', 0.6), 0, 0.22, 0); c.rotation.z = 0.15; for (let i = 0; i < 5; i++) add(new THREE.OctahedronGeometry(0.035), MAT('#ffd34d', 0.3, { emissive: '#7a5a00', emissiveIntensity: 0.5 }), Math.cos(i * 1.3) * 0.2, -0.02 + i * 0.09, Math.sin(i * 1.3) * 0.2); }
+    else if (name === 'helmet') { add(new THREE.SphereGeometry(0.31, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2), m('#f2c230', 0.45), 0, -0.13, 0, 1.06, 0.88, 1.06); add(new THREE.CylinderGeometry(0.36, 0.36, 0.025, 28), m('#e0b020', 0.5), 0, -0.13, 0.02); const lamp = add(new THREE.CylinderGeometry(0.06, 0.07, 0.07, 14), m('#3a3a3a', 0.4), 0, 0.0, 0.3); lamp.rotation.x = Math.PI / 2; add(new THREE.CircleGeometry(0.05, 14), MAT('#fff6c8', 0.2, { emissive: '#fff0a0', emissiveIntensity: 2 }), 0, 0.0, 0.338); }
+    else if (name === 'antlers') { const br = m('#8a5a32', 0.8); for (const sd of [-1, 1]) { const a = add(new THREE.CylinderGeometry(0.022, 0.032, 0.36, 6), br, sd * 0.16, 0.06, -0.02); a.rotation.z = -sd * 0.45; for (let k = 0; k < 2; k++) { const t = add(new THREE.CylinderGeometry(0.014, 0.02, 0.17, 5), br, sd * (0.22 + k * 0.05), 0.12 + k * 0.08, 0.03 - k * 0.03); t.rotation.set(0.5, 0, -sd * 0.1); } } }
+    else if (name === 'mushroom') { add(new THREE.SphereGeometry(0.42, 26, 14, 0, Math.PI * 2, 0, Math.PI / 2), m('#d8322f', 0.6), 0, -0.08, 0, 1, 0.55, 1); for (let i = 0; i < 9; i++) { const a = i * 2.4, rr = i % 3 === 0 ? 0.08 : 0.27; add(new THREE.SphereGeometry(0.045, 10, 8), m('#fbf7ee', 0.8), Math.cos(a) * rr, -0.08 + Math.sqrt(Math.max(0, 0.42 * 0.42 - rr * rr)) * 0.55, Math.sin(a) * rr, 1, 0.45, 1); } }
     else if (name === 'halo') { const ring = add(new THREE.TorusGeometry(0.2, 0.03, 10, 32), MAT('#fff1b8', 0.3, { emissive: '#ffd36b', emissiveIntensity: 1.6 }), 0, 0.22, 0); ring.rotation.x = Math.PI / 2; ring.castShadow = false; this.halo = ring; }
   }
   setAcc(name) {
@@ -861,7 +867,7 @@ export class CharacterView {
   setFit(name) {
     const g = this.fit; while (g.children.length) g.remove(g.children[0]); this.look.fit = name; this.cape = null; this.scarfTail = null;
     const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    this.belly.visible = name !== 'overalls' && name !== 'suit';
+    this.belly.visible = !['overalls', 'suit', 'jacket', 'knight', 'lifevest'].includes(name);
     this.body.material = this.mat;
     if (name === 'overalls') {
       const denim = MAT('#3f6fb5', 0.75), btn = MAT('#ffd04d', 0.3, { metalness: 0.4 });
@@ -885,6 +891,19 @@ export class CharacterView {
       const bag = MAT('#3fae6e', 0.7);
       add(rbox(0.44, 0.46, 0.24, 0.08), bag, 0, -0.16, -0.43); add(rbox(0.36, 0.14, 0.08, 0.04), bag, 0, -0.28, -0.57);
       for (const s of [-1, 1]) { const st = add(new THREE.TorusGeometry(0.38, 0.025, 6, 24, Math.PI * 0.7), MAT('#2b6e48', 0.7), s * 0.17, -0.14, 0); st.rotation.set(0, Math.PI / 2, -Math.PI * 0.35); }
+    } else if (name === 'jacket') {
+      const olive = MAT('#5c6b3a', 0.85); add(shellGeo('shellMid', 0.72), olive, 0, 0, 0);
+      add(new THREE.TorusGeometry(0.2, 0.05, 8, 24, Math.PI * 1.3), MAT('#4a5630', 0.85), 0, 0.03, 0.02).rotation.set(Math.PI / 2, 0, Math.PI * 0.85);
+      add(rbox(0.012, 0.42, 0.02, 0.005), MAT('#c9c2b0', 0.4, { metalness: 0.5 }), 0, -0.15, 0.405).rotation.x = -0.12;
+      for (const sx of [-1, 1]) add(rbox(0.13, 0.1, 0.03, 0.02), MAT('#4a5630', 0.85), sx * 0.15, -0.3, 0.38).rotation.set(-0.25, sx * 0.3, 0);
+    } else if (name === 'knight') {
+      const steel = MAT('#b9c0c7', 0.3, { metalness: 0.85 }); add(shellGeo('shellKnight', 0.74, 1.06), steel, 0, 0, 0);
+      add(new THREE.TorusGeometry(0.21, 0.04, 8, 24), steel, 0, 0.05, 0).rotation.x = Math.PI / 2;
+      add(new THREE.CircleGeometry(0.08, 6), MAT('#ffcc33', 0.25, { metalness: 0.8 }), 0, -0.12, 0.43).rotation.x = -0.15;
+    } else if (name === 'lifevest') {
+      const orange = MAT('#ff7a1a', 0.6); add(shellGeo('shellVest', 0.62, 1.07), orange, 0, 0, 0);
+      for (const y of [-0.1, -0.3]) add(new THREE.TorusGeometry(0.41 + (y < -0.2 ? 0.02 : 0), 0.025, 6, 32), MAT('#e8eef3', 0.3, { metalness: 0.4 }), 0, y, 0).rotation.x = Math.PI / 2;
+      add(new THREE.TorusGeometry(0.2, 0.06, 8, 24), orange, 0, 0.04, 0).rotation.x = Math.PI / 2;
     } else if (name === 'stripes') {
       const t = shared('stripesTex', () => { const c = document.createElement('canvas'); c.width = 8; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 8, 64); x.fillStyle = '#b8b8c8'; x.fillRect(0, 0, 8, 26); const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(1, 7); tx.colorSpace = THREE.SRGBColorSpace; return tx; });
       if (!this.matStripes) this.matStripes = gummy(new THREE.MeshPhysicalMaterial({ color: this.color, map: t, roughness: 0.45, sheen: 0.7, sheenColor: '#ffffff', clearcoat: 0.3 }));
@@ -922,6 +941,12 @@ export class CharacterView {
   update(s, dt, cam) {
     this.time += dt;
     const r = this.root;
+    // left standing still for a while, a bean fidgets: looks around, taps a foot or has a big stretch
+    { const hv = Math.hypot(s.vel.x - (s.gvel ? s.gvel.x : 0), s.vel.z - (s.gvel ? s.gvel.z : 0)), busy = !s.ground || s.flop || s.emote || s.sit || s.swim || s.dizzy || s.cheer || (s.grab && (s.grab[0] || s.grab[1]));
+      if (busy || hv > 0.3) { this.idleT = 0; this.idleAct = 0; } else this.idleT += dt;
+      if (this.idleT > 7 && !this.idleAct) { this.idleAct = 1 + Math.floor(Math.random() * 3); this.idleA = 0; }
+      if (this.idleAct) { this.idleA += dt; if (this.idleA > 2.6) { this.idleAct = 0; this.idleT = 3 - Math.random() * 4; } } }
+    const idk = this.idleAct ? Math.sin(Math.PI * Math.min(1, this.idleA / 2.6)) : 0;
     r.position.copy(s.pos);
     let dy = s.yaw - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.yaw += dy * Math.min(1, dt * 14);
     const yq = this._yq.setFromAxisAngle(this.up, this.yaw);
@@ -950,11 +975,13 @@ export class CharacterView {
     else this.inner.rotation.set(this.tilt.x + (s.dizzy ? Math.sin(this.time * 9) * 0.15 : 0) + (em === 3 ? -0.18 + jig : 0), em === 2 ? Math.sin(this.time * 4.25) * 0.45 : 0, this.tilt.z + (s.dizzy ? Math.cos(this.time * 9) * 0.15 : 0) + (em === 2 ? Math.sin(this.time * 8.5) * 0.12 : 0));
     if (s.swim) this.inner.rotation.set(0.95 + Math.sin(this.time * 5) * 0.06, 0, Math.sin(this.time * 2.5) * 0.1);
     else if (s.sit) { this.inner.rotation.x *= 0.6; this.inner.rotation.z *= 0.6; }
+    if (this.idleAct === 3) { this.inner.scale.y += idk * 0.09; this.inner.scale.x -= idk * 0.03; this.inner.scale.z -= idk * 0.03; this.inner.rotation.x -= idk * 0.12; }
     this.inner.position.y = -sq * 0.3 + bob * 0.09;
     // head look: the face slides around the bean toward where the player is looking
     let hy = 0;
     if (s.lookYaw != null && !s.flop && !em) { let a = s.lookYaw - this.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); hy = THREE.MathUtils.clamp(a, -1.25, 1.25); }
     if (s.dizzy) hy = Math.sin(this.time * 7) * 0.6;
+    if (this.idleAct === 1) hy = Math.sin(this.idleA / 2.6 * Math.PI * 2) * 1.0;
     this.headYaw += (hy - this.headYaw) * Math.min(1, dt * 7); this.head.rotation.y = this.headYaw;
     this.face.rotation.x = THREE.MathUtils.clamp(-(s.look || 0) * 0.25, -0.25, 0.2);
     // walk cycle
@@ -967,6 +994,7 @@ export class CharacterView {
       if (s.ground) { fz += Math.sin(ph) * 0.28 * stride; fy += Math.max(0, Math.cos(ph)) * 0.16 * stride; }
       else { fz += Math.sin(ph * 0.6) * 0.12 + 0.08; fy -= 0.04; }
       if (s.cheer) { fy += Math.max(0, Math.sin(this.time * 10 + i * 3)) * 0.05; }
+      if (this.idleAct === 2 && i === 1) { fy += Math.max(0, Math.sin(this.idleA * 15)) * 0.07 * idk; fz += 0.06 * idk; }
       if (em === 2 && s.ground) { fy += Math.max(0, Math.sin(this.time * 8.5 + i * Math.PI)) * 0.12; fx += side * 0.04; }
       if (s.flop) { fx = side * 0.22 + Math.sin(this.time * 9 + i * 2) * 0.06; fy = -0.58 + Math.sin(this.time * 15 + i * 2.4) * 0.1; fz = Math.sin(this.time * 12 + i * 3.1) * 0.26; }
       if (s.sit) { fx = side * 0.19; fy = -0.47 + (s.cheer ? Math.max(0, Math.sin(this.time * 10 + i * 3)) * 0.05 : 0); fz = 0.44; }
@@ -980,6 +1008,7 @@ export class CharacterView {
     // blink & expressions
     this.blinkT -= dt; if (this.blinkT < 0) { this.blink = 0.14; this.blinkT = 2 + Math.random() * 4; }
     if (this.blink > 0) this.blink -= dt;
+    if (this.idleAct === 3 && idk > 0.5) this.blink = Math.max(this.blink, 0.02);
     const ko = s.flop && s.ground && this.flopT > 0.25, spinEyes = (s.flop && !ko) || s.dizzy;
     const surprised = (!s.ground && s.vel.y < -9) || (s.flop && !ko) || s.launched;
     const happy = s.cheer || em === 3 || em === 2;

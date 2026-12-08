@@ -4,7 +4,7 @@ import R from './vendor/rapier.mjs';
 import { THREE, waterMesh, mulberry, carMesh, gullMesh, rbox } from './gfx.js';
 import { Survival } from './survival.js';
 import { buildWildTerrain, wfbm } from './wildmap.js';
-import { realTerrain, grassCarpet, realTree, realBush, realRock, layerTex } from './nature.js';
+import { realTerrain, grassCarpet, realTree, realBush, realRock, layerTex, tagFell, fellReset, farForest } from './nature.js';
 import { wellMesh } from './fauna.js';
 const V3 = THREE.Vector3, PI = Math.PI;
 const sst = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -188,7 +188,7 @@ function buildWilds(B) {
   const T = wildTerrain(), P = T.poi, r = mulberry(606);
   T.forest = forestOf(T);
   B.killY = -40; B.water = 0; B.open = true; B.wild = true; B.T = T; B.stars = []; B.races = []; B.stations = []; B.npcs = []; B.svLoot = []; B.bushes = []; B.svWells = [];
-  B.chunkSize = 110; B.cullDist = 330;
+  B.chunkSize = 110; B.cullDist = 330; fellReset();
   B.heightfield(T);
   B.root.add(realTerrain(T, B.gfx.theme, { snowLine: 62, detail: B.gfx.quality === 'low' ? 0 : 1 }));
   const wm = waterMesh(heightTex(T), B.gfx.theme); B.root.add(wm); B.anim.push(t => wm.userData.tick(t)); B.waterMesh = wm;
@@ -208,8 +208,8 @@ function buildWilds(B) {
   P.boats.forEach((S, i) => B.boat(S.x, 0.35, S.z, S.yaw, { color: ['#8a9096', '#9b7b55'][i % 2] }));
   // forests, meadows, rocks
   const forest = T.forest, slope = (x, z) => Math.abs(T.at(x + 3, z) - T.at(x - 3, z)) + Math.abs(T.at(x, z + 3) - T.at(x, z - 3));
-  const tree = (x, y, z, s, kind, seed) => { (B.trees || (B.trees = [])).push({ x, y, z, wood: kind === 'dead' ? 3 : 6 }); const m = realTree(seed, s, kind); B.add(m, x, y - 0.15, z); B.staticCol(R.ColliderDesc.cylinder(1.6 * s, (kind === 'pine' ? 0.3 : 0.36) * s), x, y + 1.5 * s, z); };
-  const rock = (x, y, z, s, seed, flat) => { (B.rocks || (B.rocks = [])).push({ x, y, z, stone: 5 }); const m = realRock(seed, s, flat); B.add(m, x, y - s * 0.2, z); B.staticCol(R.ColliderDesc.ball(s * (flat ? 0.55 : 0.68)), x, y + s * 0.05, z); };
+  const tree = (x, y, z, s, kind, seed) => { const T0 = B.trees || (B.trees = []); T0.push({ x, y, z, wood: kind === 'dead' ? 3 : 6, kind, s }); const m = realTree(seed, s, kind); tagFell(m, T0.length, x, y - 0.15, z); B.add(m, x, y - 0.15, z); B.staticCol(R.ColliderDesc.cylinder(1.6 * s, (kind === 'pine' ? 0.3 : 0.36) * s), x, y + 1.5 * s, z); };
+  const rock = (x, y, z, s, seed, flat) => { const R1 = B.rocks || (B.rocks = []); R1.push({ x, y, z, stone: 5 }); const m = realRock(seed, s, flat); tagFell(m, 4000 + R1.length, x, y - s * 0.2, z); B.add(m, x, y - s * 0.2, z); B.staticCol(R.ColliderDesc.ball(s * (flat ? 0.55 : 0.68)), x, y + s * 0.05, z); };
   const bush = (x, y, z, s, seed, berry) => { const m = realBush(seed, s, false); B.add(m, x, y - 0.05, z); if (berry) B.bushes.push({ x, y, z, berries: 3, regrow: 0, m: m.userData.berries }); };
   let nT = 0, nR = 0, nB = 0;
   const STEP = 8.5;
@@ -228,6 +228,8 @@ function buildWilds(B) {
     else if (roll < pT + 0.045 + fk * 0.04) { rock(x, h, z, 0.45 + roll2 * 1.1, seed, roll2 > 0.4); nR++; }
   }
   B.wildStats = { trees: nT, rocks: nR, bushes: nB };
+  // wooded hills all the way to the horizon
+  { const ff = farForest(B.trees, (B.cullDist || 330) - 30); B.root.add(ff); B.farForest = ff; }
   // grass everywhere it can grow (not on sand, rock, snow, under dense forest or in the ruins)
   const q = B.gfx.quality;
   if (q !== 'low') {

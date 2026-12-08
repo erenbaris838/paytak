@@ -11,6 +11,10 @@ import { MAP, STATIONS, SPAWN, FERRY, FERRY_STOPS, RACES, STARS, BRIDGE, TOWN, M
 export const OPEN_WORLD = { id: 'world', theme: 'island', music: 7, build: B => buildWorld(B, false), world: true, free: true };
 export const SURVIVAL_WORLD = { id: 'survival', theme: 'island', music: 5, build: B => buildWorld(B, true), world: true, free: true, survival: true };
 export { STATIONS, STARS, RACES, MAP };
+// the winter festival: all of December and the first week of January (?xmas=1 / ?xmas=0 to try it any time)
+export function festive(d = new Date()) { const q = typeof location !== 'undefined' && /[?&]xmas=([01])/.exec(location.search); if (q) return q[1] === '1'; const m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 6); }
+export function festSeason(d = new Date()) { return d.getFullYear() - (d.getMonth() === 0 ? 1 : 0); }
+export const GIFTS = 12;
 const V3 = THREE.Vector3, PI = Math.PI;
 let TERRAIN = null;
 export const terrain = () => TERRAIN || (TERRAIN = buildTerrain());
@@ -44,11 +48,73 @@ function buildWorld(B, surv) {
   ferry(B, T);
   vehicles(B, T);
   if (!surv) { STARS.forEach((s, i) => star(B, T, s, i)); RACES.forEach((R, i) => race(B, T, R, i)); }
+  if (!surv && festive()) winter(B, T);
   football(B, T);
   scatter(B, T, r, nearRoad);
   wildlife(B, T, r);
   if (!surv) npcs(B, T, r);
   if (surv) B.surv = new Survival(B, T);
+}
+
+/* ---------------- the winter festival: a big tree on the plaza and twelve gifts hidden along the roads ---------------- */
+const GIFT_COLS = [['#d8432f', '#ffd35a'], ['#2f8f4e', '#f4f1ea'], ['#3a6fd8', '#ffd35a'], ['#ffd35a', '#d8432f'], ['#a24bd8', '#f4f1ea'], ['#f4f1ea', '#d8432f']];
+function giftMesh(k, s = 1) {
+  const [c1, c2] = GIFT_COLS[k % GIFT_COLS.length], g = new THREE.Group(), box = new THREE.MeshStandardMaterial({ color: c1, roughness: 0.55 }), rib = new THREE.MeshStandardMaterial({ color: c2, roughness: 0.35, metalness: 0.3 });
+  const b = new THREE.Mesh(rbox(0.7 * s, 0.6 * s, 0.7 * s, 0.04 * s), box); g.add(b);
+  const lid = new THREE.Mesh(rbox(0.76 * s, 0.14 * s, 0.76 * s, 0.03 * s), box); lid.position.y = 0.32 * s; g.add(lid);
+  for (const r of [0, PI / 2]) { const band = new THREE.Mesh(new THREE.BoxGeometry(0.14 * s, 0.76 * s, 0.78 * s), rib); band.rotation.y = r; band.position.y = 0.03 * s; g.add(band); }
+  for (const a of [-1, 1]) { const loop = new THREE.Mesh(new THREE.TorusGeometry(0.12 * s, 0.04 * s, 6, 14), rib); loop.position.set(a * 0.1 * s, 0.48 * s, 0); loop.rotation.set(0, PI / 2, a * 0.6); g.add(loop); }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.userData.noBatch = true; return g;
+}
+function xmasTree(B, x, y, z) {
+  const g = new THREE.Group(), green = new THREE.MeshStandardMaterial({ color: '#2d7a3e', roughness: 0.85, flatShading: true }), r = mulberry(1225);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 1.4, 10), new THREE.MeshStandardMaterial({ color: '#6b4428', roughness: 0.9 })); trunk.position.y = 0.7; g.add(trunk);
+  const layers = [[2.7, 2.4, 1.9], [2.2, 2.2, 3.3], [1.7, 2.0, 4.6], [1.15, 1.8, 5.75]];
+  for (const [rad, h, cy] of layers) { const c = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 14, 1), green); c.position.y = cy; c.rotation.y = r() * 3; g.add(c); }
+  // baubles and fairy lights sit on the cone surfaces (one instanced draw each)
+  const onCone = (t, a) => { const L = layers[Math.min(3, Math.floor(t * 4))], k = (t * 4) % 1, rad = L[0] * (1 - k) * 0.96, yy = L[2] - L[1] / 2 + k * L[1] * 0.92; return new V3(Math.cos(a) * rad, yy, Math.sin(a) * rad); };
+  const nb = 34, bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.21, 14, 10), new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.65 }), nb), mx = new THREE.Matrix4(), col = new THREE.Color(), BC = ['#d8432f', '#ffd35a', '#3a6fd8', '#e8e8f0', '#c2185b'];
+  for (let i = 0; i < nb; i++) { const p = onCone(0.08 + 0.86 * r(), r() * PI * 2); mx.makeTranslation(p.x * 1.04, p.y - 0.16, p.z * 1.04); bm.setMatrixAt(i, mx); bm.setColorAt(i, col.set(BC[i % BC.length])); }
+  bm.castShadow = true; g.add(bm);
+  const nl = 80, lm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.095, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), nl), LC = ['#ff5a4d', '#ffd35a', '#6fd3ff', '#7dff9a', '#ff8ac2'];
+  for (let i = 0; i < nl; i++) { const t = i / nl, p = onCone(0.04 + t * 0.92, t * PI * 2 * 7); mx.makeTranslation(p.x * 1.02, p.y, p.z * 1.02); lm.setMatrixAt(i, mx); lm.setColorAt(i, col.set(LC[i % LC.length])); }
+  g.add(lm);
+  // a golden garland winding up the tree
+  const gp = []; for (let i = 0; i <= 90; i++) { const t = 0.03 + i / 90 * 0.9, p = onCone(t, t * PI * 2 * 4.5 + 1); gp.push(new V3(p.x * 1.05, p.y - 0.05, p.z * 1.05)); }
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gp), 260, 0.055, 6, false), new THREE.MeshStandardMaterial({ color: '#ffd35a', metalness: 0.85, roughness: 0.25, emissive: '#6b4a00', emissiveIntensity: 0.4 })));
+  const st = starMesh(); st.scale.setScalar(1.4); st.position.y = 7.15; g.add(st);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2 + 0.4, gm = giftMesh(i, 0.75 + (i % 3) * 0.18); gm.position.set(Math.cos(a) * 1.9, 0.24 + (i % 3) * 0.07, Math.sin(a) * 1.9); gm.rotation.y = a * 2; g.add(gm); }
+  g.traverse(o => { if (o.isMesh && o !== lm) { o.castShadow = true; o.receiveShadow = true; } });
+  g.position.set(x, y, z); g.userData.noBatch = true; B.root.add(g);
+  B.staticCol(R.ColliderDesc.cuboid(0.45, 1.4, 0.45), x, y + 1.4, z);
+  let tw = 0; B.anim.push(t => { st.userData.spin.rotation.y = t * 0.9; if ((tw -= 1 / 60) > 0) return; tw = 0.45; for (let i = 0; i < nl; i++) { const on = Math.sin(t * 2.2 + i * 1.7) > -0.35; lm.setColorAt(i, col.set(on ? LC[(i + Math.floor(t * 0.5)) % LC.length] : '#2a2a30')); } lm.instanceColor.needsUpdate = true; });
+}
+function snowman(B, x, y, z, yaw) {
+  const g = new THREE.Group(), snow = new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.9 }), coal = new THREE.MeshStandardMaterial({ color: '#1d1d22', roughness: 0.6 }), wood = new THREE.MeshStandardMaterial({ color: '#6b4428', roughness: 0.9 });
+  [[0.62, 0.55], [0.46, 1.42], [0.34, 2.08]].forEach(([r, yy]) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), snow); b.position.y = yy; b.scale.y = 0.92; g.add(b); });
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), coal); e.position.set(s * 0.12, 2.17, 0.3); g.add(e); const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.8, 5), wood); arm.position.set(s * 0.68, 1.6, 0); arm.rotation.z = s * -1.0; g.add(arm); }
+  for (let i = 0; i < 3; i++) { const bt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), coal); bt.position.set(0, 1.25 + i * 0.2, 0.44 - Math.abs(i - 1) * 0.02); g.add(bt); }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 8), new THREE.MeshStandardMaterial({ color: '#ff8a2a', roughness: 0.6 })); nose.rotation.x = PI / 2; nose.position.set(0, 2.08, 0.46); g.add(nose);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 18), coal), top = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.36, 18), coal), band = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.07, 18), new THREE.MeshStandardMaterial({ color: '#d8432f', roughness: 0.6 }));
+  brim.position.y = 2.36; top.position.y = 2.55; band.position.y = 2.42; g.add(brim, top, band);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 8, 20), new THREE.MeshStandardMaterial({ color: '#2f8f4e', roughness: 0.8 })); scarf.rotation.x = PI / 2; scarf.position.y = 1.78; g.add(scarf);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.position.set(x, y, z); g.rotation.y = yaw; g.userData.noBatch = true; B.root.add(g);
+  B.staticCol(R.ColliderDesc.cuboid(0.5, 1.1, 0.5), x, y + 1.1, z);
+}
+function winter(B, T) {
+  B.festive = true; B.gifts = [];
+  const cx = TOWN.x, cz = 18, a = 0.52, py = T.at(cx, cz) + 0.12; xmasTree(B, cx + Math.cos(a) * 12.5, py, cz + Math.sin(a) * 12.5);
+  { const b = PI - 0.52; snowman(B, cx + Math.cos(b) * 12.5, py, cz + Math.sin(b) * 12.5, 0.6); }
+  // gifts: spread along the road shoulders, as far from each other as possible (the same on every machine)
+  const pts = []; for (const Rd of T.roads) { const P = Rd.pts; for (let i = 2; i < P.length - 2; i += 3) { const p = P[i], q = P[i + 1], d = Math.hypot(q.x - p.x, q.z - p.z) || 1, side = i % 2 ? 1 : -1, off = Rd.w / 2 + 1.6, x = p.x - (q.z - p.z) / d * off * side, z = p.z + (q.x - p.x) / d * off * side, y = T.at(x, z); if (y > 0.9 && Math.abs(y - p.y) < 1.2 && Math.hypot(x - cx, z - cz) > 20) pts.push({ x, y, z }); } }
+  const pick = [{ x: SPAWN.x, z: SPAWN.z }];
+  for (let k = 0; k < GIFTS && pts.length; k++) { let best = null, bd = -1; for (const c of pts) { let m = 1e9; for (const q of pick) m = Math.min(m, Math.hypot(c.x - q.x, c.z - q.z)); if (m > bd) { bd = m; best = c; } } pick.push(best); }
+  pick.slice(1).forEach((p, idx) => {
+    const m = giftMesh(idx); m.position.set(p.x, p.y + 0.55, p.z); B.root.add(m);
+    const o = { idx, x: p.x, y: p.y + 0.55, z: p.z, m, got: false }; B.gifts.push(o);
+    B.anim.push(t => { if (o.got) return; m.rotation.y = t * 1.1 + idx; m.position.y = o.y + Math.sin(t * 2 + idx) * 0.1; if (Math.random() < 0.05) B.gfx.fx.emit({ p: new V3(p.x + (Math.random() - 0.5), o.y + 0.6, p.z + (Math.random() - 0.5)), v: new V3(0, 0.8, 0), life: 1, size: 0.05, col: '#fff2a8', drag: 0.4 }); });
+    B.devices.push({ kind: 'gift', step: () => { if (o.got) return; for (const pl of B.players) { const q = pl.cur.p; if (Math.abs(q.x - p.x) < 1.6 && Math.abs(q.z - p.z) < 1.6 && Math.abs(q.y - o.y) < 2) { o.got = true; m.visible = false; B.ev('gift', { x: p.x, y: o.y, z: p.z }, pl.slot, idx); break; } } } });
+  });
 }
 
 /* ---------------- town, roads, landmarks ---------------- */
@@ -371,7 +437,7 @@ function npcs(B, T, r) {
   ];
   const cols = ['#ffb4a2', '#8bd450', '#f4f1ea', '#2fd6d0', '#b57bff', '#f45b69'];
   paths.forEach((P, i) => {
-    const look = { c: cols[i], hat: HATS[(i * 5 + 3) % HATS.length], eyes: EYES[i % EYES.length], acc: ACCS[(i * 2) % ACCS.length], fit: FITS[(i * 3 + 1) % FITS.length] };
+    const look = { c: cols[i], hat: B.festive && i % 3 !== 2 ? (i % 4 === 1 ? 'antlers' : 'santa') : HATS[(i * 5 + 3) % HATS.length], eyes: EYES[i % EYES.length], acc: ACCS[(i * 2) % ACCS.length], fit: FITS[(i * 3 + 1) % FITS.length] };
     const view = new CharacterView(B.gfx.scene, look, null);
     const n = { view, P: P.pts, s: r() * P.pts.length, sp: 1.2 + r() * 0.5, said: 0, wave: 0 };
     B.npcs.push(n);

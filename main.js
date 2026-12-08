@@ -4,9 +4,10 @@ import { LEVELS, MENU_LEVEL } from './levels.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge, setSurvMode } from './input.js';
 import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet, natureSet, audioSuspend } from './audio.js';
 import { RECIPES } from './survival.js';
+import { fellHit } from './nature.js';
 import { Weather, WX, WX_ICON } from './weather.js';
 import { buildSkyRoad } from './skyroad.js';
-import { OPEN_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs } from './openworld.js';
+import { OPEN_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs, festive, festSeason, GIFTS } from './openworld.js';
 import { WILD_WORLD } from './wilds.js';
 import { NET, genCode, PROTO } from './net.js';
 import { openFaceEditor } from './custom.js';
@@ -19,7 +20,7 @@ const SURV_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '7.0.0';
+const VERSION = '7.1.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -35,10 +36,10 @@ if (progress.ver !== 2) { if (progress.unlocked >= 4) progress.unlocked++; if (p
 const myLook = () => normLook({ c: profile.color, hat: profile.hat, eyes: profile.eyes, acc: profile.acc, fit: profile.fit, shoe: profile.shoe });
 const lookPublic = l => { const n = normLook(l); delete n.face; return n; };
 const COLORS = ['#ff8a5b', '#4f9dff', '#ffd04d', '#3fcf86', '#b57bff', '#ff6fae', '#2fd6d0', '#f45b69', '#8bd450', '#f4f1ea'];
-const HAT_ICON = { none: '🙂', beanie: '🧶', cap: '🧢', party: '🎉', crown: '👑', flower: '🌼', bow: '🎀', viking: '⚔️', cowboy: '🤠', tophat: '🎩', chef: '🧑‍🍳', headphones: '🎧', bunny: '🐰', cat: '🐱', pirate: '🏴‍☠️', halo: '😇' };
+const HAT_ICON = { none: '🙂', beanie: '🧶', cap: '🧢', party: '🎉', crown: '👑', flower: '🌼', bow: '🎀', viking: '⚔️', cowboy: '🤠', tophat: '🎩', chef: '🧑‍🍳', headphones: '🎧', bunny: '🐰', cat: '🐱', pirate: '🏴‍☠️', halo: '😇', santa: '🎅', wizard: '🧙', helmet: '⛑️', antlers: '🦌', mushroom: '🍄' };
 const EYE_ICON = { round: '👀', big: '😳', sleepy: '😪', angry: '😠', happy: '😊' };
 const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '🥸', beard: '🧔', bandaid: '🩹' };
-const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓' };
+const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓', jacket: '🧥', knight: '🛡️', lifevest: '🦺' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
 const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', world: '🌍' };
@@ -142,11 +143,11 @@ function startLevel(n, o = {}) {
   App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
   if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
   const def = LEVELS[n], w = makeWorld(def, false);
-  w.wx = o.wx || chooseWeather(def); w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = null; gfx.weather.set(w.wx, true);
+  w.wx = o.wx || chooseWeather(def); w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = w.festive ? ['snow', 'snow', 'snow', 'cloudy', 'clear', 'snow', 'cloudy'] : null; gfx.weather.set(w.wx, true);
   const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
-  if (def.world) { w.setStars(progress.stars || []); if (!def.survival) placeInWorld(w, o.at); else { if (w.surv) { w.surv.diff = o.svDiff ?? settings.svDiff ?? 1; if (o.sv && w.surv.restore(o.sv)) setTimeout(() => { if (App.world === w) toast('💾 ' + t('svLoaded', { n: w.surv.night + (w.surv.isNight ? 0 : 1) }), 3000); }, 900); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); } App.svSaveT = 30; } }
+  if (def.world) { w.setStars(progress.stars || []); if (w.gifts) { w.setGifts(giftList()); if (!App.festTold && !App.shot) { App.festTold = 1; setTimeout(() => { if (App.world === w) toast('🎄 ' + t('festIntro', { n: GIFTS }), 6500); }, 2600); } } if (!def.survival) placeInWorld(w, o.at); else { if (w.surv) { w.surv.diff = o.svDiff ?? settings.svDiff ?? 1; w.surv.endless = !!o.svEndless; if (o.sv && w.surv.restore(o.sv)) setTimeout(() => { if (App.world === w) toast('💾 ' + t('svLoaded', { n: w.surv.night + (w.surv.isNight ? 0 : 1) }), 3000); }, 900); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); } App.svSaveT = 30; } }
   else { w.guide = !App.shot; w.placeCoins(); }
   setupLocals();
   if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
@@ -163,7 +164,7 @@ function chooseWeather(def) {
   const q = QS.get('wx'); if (q && WX.includes(q)) return q;
   if (App.shot) return 'clear';
   if (def.theme === 'storm') return 'storm';
-  if (def.world) return 'clear';
+  if (def.world) return def.id === 'world' && festive() ? 'snow' : 'clear';
   const r = Math.random(), jungle = def.theme === 'jungle';
   return r < 0.4 ? 'clear' : r < 0.58 ? 'cloudy' : r < 0.72 ? 'rain' : r < 0.78 ? 'storm' : r < 0.88 ? (jungle ? 'rain' : 'snow') : 'fog';
 }
@@ -324,22 +325,35 @@ function survHud(w) {
   if (el.hidden !== !on) el.hidden = !on; if (document.body.classList.contains('svon') !== on) document.body.classList.toggle('svon', on); survHudExtra(S, on && App.locals.length > 1); if (!on) { bb.hidden = true; ub.hidden = true; return; }
   const L = App.locals[0], id = L ? L.id : 1, d = S.info(id), day = !S.isNight;
   const left = day ? Math.max(0, Math.ceil(150 - S.clock)) : Math.max(0, Math.ceil(260 - S.clock));
-  const goal = S.radioFixed ? (S.night >= 5 ? t('svGoalShip') : t('svGoalHold', { n: 5 })) : S.parts >= 3 ? t('svGoalRepair') : t('svGoalParts', { n: S.parts, m: 3 });
+  const goal = S.endless ? (S.parts >= 3 && !S.radioFixed ? t('svGoalRepair') : t('svGoalEndless', { n: progress.svBest | 0 }) + (S.radioFixed ? '' : ' · 📻 ' + S.parts + '/3')) : S.radioFixed ? (S.night >= 5 ? t('svGoalShip') : t('svGoalHold', { n: 5 })) : S.parts >= 3 ? t('svGoalRepair') : t('svGoalParts', { n: S.parts, m: 3 });
   const W = gfx.weather ? (WX_ICON[gfx.weather.type] || '') : '';
   let mates = ''; for (const r of App.roster) { if (r.id === id || r.away) continue; const m = S.info(r.id); mates += `<div style="font-size:12px;font-weight:800;opacity:.92"><span style="color:${r.color}">●</span> ${esc(r.name || t('player', { n: r.slot + 1 }))} ${m.down > 0 ? '💀 ' + m.down + 's' : '❤️'.repeat(Math.max(0, m.hp)) || '🖤'}</div>`; }
+  if (d.kills > (App.svKills | 0)) { if (App.svKillsW === w) achStat('kills', d.kills - (App.svKills | 0), 50, 'kills'); App.svKills = d.kills; App.svKillsW = w; } else if (App.svKillsW !== w) { App.svKills = d.kills; App.svKillsW = w; }
+  if ((d.tools & 127) === 127) achGrant('master');
   const tut = survTutorial(S, d), keys = devKind() === 'km' && !touch.on ? `<div class="svk" style="font-size:11.5px;opacity:.78;font-weight:700">${esc(t('svKeys7'))}</div>` : devKind() === 'gp' ? `<div class="svk" style="font-size:11.5px;opacity:.78;font-weight:700">${esc(t('svPad7'))}</div>` : '';
-  const html = `${svStats(S, d)}<div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} ${W} <span style="opacity:.7;font-size:12px">${['🌱', '⚔️', '💀'][S.diff] || ''}</span></div><div style="color:#ffd98a;font-size:13px">${S.radioFixed ? '🚢' : '📻'} ${esc(goal)}</div>${tut ? `<div style="color:#9fffc4;font-size:12.5px">🎯 ${esc(tut)}</div>` : ''}${mates}${d.down > 0 ? `<div style="color:#ff8a8a">💀 ${esc(t('svDowned', { n: d.down }))}</div>` : ''}${keys}`;
+  const html = `${svStats(S, d, false, id)}<div style="color:${day ? '#ffe7a3' : '#9fb7ff'}">${day ? '☀️ ' + esc(t('svDay', { n: S.night + 1 })) : '🌙 ' + esc(S.endless ? t('svNightE', { n: S.night }) : t('svNightN', { n: S.night, m: 5 }))} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} ${W} <span style="opacity:.7;font-size:12px">${['🌱', '⚔️', '💀'][S.diff] || ''}</span></div><div style="color:#ffd98a;font-size:13px">${S.endless && (S.radioFixed || S.parts < 3) ? '♾️' : S.radioFixed ? '🚢' : '📻'} ${esc(goal)}</div>${tut ? `<div style="color:#9fffc4;font-size:12.5px">🎯 ${esc(tut)}</div>` : ''}${mates}${d.down > 0 ? `<div style="color:#ff8a8a">💀 ${esc(t('svDowned', { n: d.down }))}</div>` : ''}${keys}`;
   if (el._h !== html) { el._h = html; el.innerHTML = html; }
   const sc = $('#starc'); if (sc) sc.style.visibility = 'hidden';
   const bh = S.boss ? [Math.max(0, S.boss.hp), S.boss.maxHp] : S.bossHp; bb.hidden = !bh;
   if (bh) { const hb = `👑 ${esc(t('svBoss'))}<div style="margin-top:4px;height:12px;border-radius:7px;background:rgba(0,0,0,.5);overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.6)"><div style="height:100%;width:${Math.round(bh[0] / bh[1] * 100)}%;background:linear-gradient(90deg,#ff4d4d,#ffb347)"></div></div>`; if (bb._h !== hb) { bb._h = hb; bb.innerHTML = hb; } }
   ub.hidden = !(d.useK > 0.02 && d.useK < 1); if (!ub.hidden) ub.firstChild.style.width = Math.round(d.useK * 100) + '%';
 }
-const SV_TOOLS = ['🪓', '⛏️', '🗡️', '🎣', '🏹', '🦺'], SV_BITS = [1, 2, 4, 8, 16, 32];
-function svStats(S, d, small) {
-  const n = (ic, v, show = true) => show ? `${ic} ${v} &nbsp; ` : '', inv = d.inv || [];
+const SV_TOOLS = ['🪓', '⛏️', '🗡️', '🎣', '🏹', '🦺', '🏮'], SV_BITS = [1, 2, 4, 8, 16, 32, 64];
+/* ---------------- achievements (saved with your progress) ---------------- */
+const ACH = [['night1', '🌙'], ['hard', '💀'], ['win', '🚢'], ['radio', '📻'], ['king', '👑'], ['kills', '🧟'], ['wolf', '🐺'], ['fish', '🐟'], ['cook', '🍖'], ['trees', '🪓'], ['build', '🧱'], ['master', '🎒'], ['dog', '🐕'], ['endless', '♾️'], ['gifts', '🎁']];
+const giftList = () => progress.giftSeason === festSeason() ? (progress.gifts || []) : [];
+function achGrant(id) { if (App.shot) return; const A = progress.ach || (progress.ach = {}); if (A[id]) return; A[id] = Date.now(); saveProgress(); setTimeout(() => sfx('finish'), 200); const a = ACH.find(x => x[0] === id); toast((a ? a[1] + ' ' : '🏆 ') + t('achGot', { a: t('ach_' + id) }), 3800); }
+function achStat(k, n, goal, id) { if (App.shot) return; const S = progress.ast || (progress.ast = {}); S[k] = (S[k] | 0) + n; saveProgress(); if (S[k] >= goal) achGrant(id); }
+function achScreen(back) {
+  const A = progress.ach || {}, st = progress.ast || {}, prog = { kills: [st.kills, 50], cook: [st.cook, 10], trees: [st.trees, 25], build: [st.built, 50] };
+  panel(`<h2>🏆 ${esc(t('achT'))} <small>${Object.keys(A).length}/${ACH.length}</small></h2><div class="achs">${ACH.map(([id, ic]) => { const got = !!A[id], pr = prog[id]; return `<div class="ach${got ? ' got' : ''}"><span class="ai">${got ? ic : '🔒'}</span><span class="an"><b>${esc(t('ach_' + id))}</b><small>${esc(t('achd_' + id))}${!got && pr ? ` · ${Math.min(pr[0] | 0, pr[1])}/${pr[1]}` : ''}</small></span></div>`; }).join('')}</div>${btn('bBack', esc(t('back')), '', 'data-focus')}`, { wide: true });
+  on('#bBack', () => back());
+}
+function svStats(S, d, small, id) {
+  const n = (ic, v, show = true) => show ? `${ic} ${v} &nbsp; ` : '', inv = d.inv || [], dg = id != null && S.dogOf ? S.dogOf(id) : null;
+  const dogH = dg ? ` &nbsp;🐕<span style="letter-spacing:-2px">${'🧡'.repeat(Math.max(0, Math.ceil((dg.hp | 0) / 2)))}</span>${dg.ko > 0 ? '💤' : ''}` : '';
   const tools = SV_TOOLS.map((ic, i) => (d.tools & SV_BITS[i]) ? `<span>${ic}</span>` : (i < 3 ? `<span style="opacity:.25">${ic}</span>` : '')).join('');
-  return `<div${small ? ' style="font-size:12px"' : ''}>${'❤️'.repeat(Math.max(0, d.hp))}${'🖤'.repeat(Math.max(0, 6 - d.hp))} <span style="letter-spacing:-2px">${'🍗'.repeat(Math.max(0, Math.ceil(d.hunger)))}</span> <span style="letter-spacing:-2px">${'💧'.repeat(Math.max(0, Math.ceil(d.water ?? 6)))}</span></div><div${small ? ' style="font-size:12px"' : ''}>${n('🪵', inv[0])}${n('🪨', inv[1])}${n('🫐', inv[2])}${n('🥩', inv[3], inv[3] > 0)}${n('🍖', inv[4], inv[4] > 0)}${n('🧴', inv[5])}${n('➶', inv[6], inv[6] > 0 || (d.tools & 16))}${n('🟫', inv[7], inv[7] > 0)}${tools}${small ? '' : ' &nbsp; 💖 ' + S.lives}</div>`;
+  return `<div${small ? ' style="font-size:12px"' : ''}>${'❤️'.repeat(Math.max(0, d.hp))}${'🖤'.repeat(Math.max(0, 6 - d.hp))} <span style="letter-spacing:-2px">${'🍗'.repeat(Math.max(0, Math.ceil(d.hunger)))}</span> <span style="letter-spacing:-2px">${'💧'.repeat(Math.max(0, Math.ceil(d.water ?? 6)))}</span>${dogH}</div><div${small ? ' style="font-size:12px"' : ''}>${n('🪵', inv[0])}${n('🪨', inv[1])}${n('🫐', inv[2])}${n('🥩', inv[3], inv[3] > 0)}${n('🍖', inv[4], inv[4] > 0)}${n('🧴', inv[5])}${n('➶', inv[6], inv[6] > 0 || (d.tools & 16))}${n('🟫', inv[7], inv[7] > 0)}${tools}${small ? '' : ' &nbsp; 💖 ' + S.lives}</div>`;
 }
 // same-screen co-op: every extra player gets a small status box in the corner of their own view
 function survHudExtra(S, on) {
@@ -349,7 +363,7 @@ function survHudExtra(S, on) {
     if (!el) { if (!show) continue; el = App.svHuds[i] = document.createElement('div'); el.style.cssText = 'position:fixed;z-index:6;background:rgba(14,18,30,.62);border-radius:12px;padding:5px 9px;font:800 13px system-ui,sans-serif;color:#fff;line-height:1.45;pointer-events:none'; document.body.appendChild(el); }
     el.hidden = !show; if (!show) continue;
     const r = vs[i]; el.style.left = (r.x * innerWidth + 10) + 'px'; el.style.top = ((1 - r.y - r.h) * innerHeight + 10) + 'px';
-    const d = S.info(L.id), html = `<span style="color:${(App.roster.find(q => q.id === L.id) || {}).color || '#fff'}">●</span> ${svStats(S, d, true)}${d.down > 0 ? '💀 ' + d.down + 's' : ''}`; if (el._h !== html) { el._h = html; el.innerHTML = html; }
+    const d = S.info(L.id), html = `<span style="color:${(App.roster.find(q => q.id === L.id) || {}).color || '#fff'}">●</span> ${svStats(S, d, true, L.id)}${d.down > 0 ? '💀 ' + d.down + 's' : ''}`; if (el._h !== html) { el._h = html; el.innerHTML = html; }
   }
 }
 // first games: a few small goals that teach the basics
@@ -364,14 +378,15 @@ const svLoad = () => { const o = store.get('sv7', null); return o && o.v === 7 ?
 function svSave() { const w = App.world, S = w && w.surv; if (!S || App.mode === 'client' || App.shot || S.over || !S.livesSet) return; store.set('sv7', S.serialize()); }
 function svClear() { try { localStorage.removeItem('paytak:sv7'); } catch (e) {} }
 function survScreen(mode, back) {
-  const sv = svLoad(), dn = ['svEasy', 'svNormal', 'svHard'];
+  const sv = svLoad(), dn = ['svEasy', 'svNormal', 'svHard'], rec = progress.svBest | 0;
   panel(`<h2>🧟 ${esc(t('survival'))}</h2>
-    ${sv ? btn('bSvCont', '▶ ' + esc(t('svContinue', { n: sv.night + (sv.isNight ? 0 : 1) })) + ' <small>' + esc(t(dn[sv.diff] || dn[1])) + '</small>', 'primary', 'data-focus') : ''}
+    ${sv ? btn('bSvCont', '▶ ' + esc(t('svContinue', { n: sv.night + (sv.isNight ? 0 : 1) })) + ' <small>' + esc(sv.endless ? '♾️ ' + t('svEndless') : t(dn[sv.diff] || dn[1])) + '</small>', 'primary', 'data-focus') : ''}
     <div class="small" style="margin:8px 0 4px">${esc(t(sv ? 'svNewGame' : 'svChooseDiff'))}</div>
     <div class="row">${btn('bSvE', '🌱 ' + esc(t('svEasy')), 'green')}${btn('bSvN', '⚔️ ' + esc(t('svNormal')), sv ? 'blue' : 'primary', sv ? '' : 'data-focus')}${btn('bSvH', '💀 ' + esc(t('svHard')))}</div>
-    <div class="small">${esc(t('svDiffTip'))}</div>${btn('bBack', esc(t('back')))}`);
-  const go = (diff, load) => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } settings.svDiff = diff; saveSettings(); if (!load) svClear(); startLevel(SURV_N, { svDiff: diff, sv: load ? sv : null }); };
-  on('#bSvCont', () => go(sv.diff, true)); on('#bSvE', () => go(0)); on('#bSvN', () => go(1)); on('#bSvH', () => go(2)); on('#bBack', () => back());
+    <div class="small">${esc(t('svDiffTip'))}</div>${btn('bSvX', '♾️ ' + esc(t('svEndless')) + (rec ? ' <small>' + esc(t('svRecordN', { n: rec })) + '</small>' : ''), 'blue')}<div class="small">${esc(t('svEndlessTip'))}</div>${btn('bAch', '🏆 ' + esc(t('achT')) + ' · ' + Object.keys(progress.ach || {}).length + '/' + ACH.length)}${btn('bBack', esc(t('back')))}`);
+  on('#bAch', () => achScreen(() => survScreen(mode, back)));
+  const go = (diff, load, endless) => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } settings.svDiff = diff; saveSettings(); if (!load) svClear(); startLevel(SURV_N, { svDiff: diff, svEndless: !!endless, sv: load ? sv : null }); };
+  on('#bSvCont', () => go(sv.diff, true)); on('#bSvE', () => go(0)); on('#bSvN', () => go(1)); on('#bSvH', () => go(2)); on('#bSvX', () => go(1, false, true)); on('#bBack', () => back());
 }
 function myPlayerSurv() { const w = App.world, L = App.locals[0]; return w && L ? w.players.find(q => q.id === L.id) : null; }
 function doCraft(L, i) {
@@ -401,11 +416,15 @@ function survPrompt(w, me, myId, k) {
   if (S.nearRadio(me)) return S.radioFixed ? t('svRadioOn') : S.parts >= 3 ? t('svRadio', { k }) : t('svNeedParts', { n: S.parts, m: 3 });
   if (S.crates.some(c => !c.open && c.h <= 0 && Math.hypot(c.x - me.x, c.z - me.z) < 2.2)) return t('svOpen', { k });
   const d = S.info(myId), P = { cur: { p: me }, input: { yaw: (App.locals[0] || {}).yaw }, facing: 0 };
+  const dg = S.animals ? S.animals.find(a => a.type === 3 && !a.dead && Math.hypot(a.x - me.x, a.z - me.z) < 2.4) : null;
+  if (dg && dg.pet == null) return S.dogOf(myId) ? t('svTameHave') : d.inv && (d.inv[3] > 0 || d.inv[4] > 0) ? t('svTame', { k }) : t('svTameNeed');
   if (d.inv && d.inv[3] > 0 && S.nearFire(me, 2.8)) return t('svCook', { k });
   if (S.nearFresh(me)) return (d.water ?? 6) < 5.8 || (d.inv && d.inv[5] < 3) ? t('svDrink', { k }) : t('svFull');
   if (S.bushes && S.bushes.length && S.nearBush(me)) return t('svBerry', { k });
   if (S.nearRes({ cur: { p: me } })) return t('svGather', { k });
-  if (S.facingWater(P)) return (d.tools & 8) ? t('svFish', { k }) : me.y < 3.2 && (d.water ?? 6) < 4 ? t('svSalty') : '';
+  if (S.facingWater(P) && (d.tools & 8)) return t('svFish', { k });
+  if (dg && dg.pet === myId) return t('svPet', { k });
+  if (S.facingWater(P)) return me.y < 3.2 && (d.water ?? 6) < 4 ? t('svSalty') : '';
   return '';
 }
 function survPreview(w) {
@@ -418,8 +437,9 @@ function survEnd(win, n) {
   if (App.screen !== 'game' && App.screen !== 'pause') return; App.screen = 'done';
   const S = App.world && App.world.surv, st = S ? S.stats : { kills: 0, built: 0, crates: 0 };
   let best = null; if (S) for (const r of App.roster) { const k = S.info(r.id).kills; if (!best || k > best.k) best = { k, r }; }
-  exitLock(); if (App.mode !== 'client') svClear(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p><p class="small">🧟 ${esc(t('svKills', { n: st.kills }))} · 🧱 ${esc(t('svBuilt', { n: st.built }))} · 📦 ${esc(t('svCrates', { n: st.crates }))}${best && App.roster.length > 1 && best.k > 0 ? '<br>🏅 ' + esc(t('svBest', { name: best.r.name || t('player', { n: best.r.slot + 1 }), n: best.k })) : ''}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
-  on('#bAgain', () => startLevel(SURV_N, { svDiff: S ? S.diff : 1 })); on('#bMenu', () => goMenu());
+  let rec = ''; if (S && S.endless && !App.shot) { if (n > (progress.svBest | 0)) { progress.svBest = n; saveProgress(); rec = '<p>🏅 ' + esc(t('svRecord', { n })) + '</p>'; } else rec = '<p class="small">♾️ ' + esc(t('svRecordN', { n: progress.svBest | 0 })) + '</p>'; }
+  exitLock(); if (App.mode !== 'client') svClear(); panel(`<h2>${win ? '🏆 ' + esc(t('svWin')) : '💀 ' + esc(t('svOver'))}</h2><p>${esc(t('svNights', { n }))}</p>${rec}<p class="small">🧟 ${esc(t('svKills', { n: st.kills }))} · 🧱 ${esc(t('svBuilt', { n: st.built }))} · 📦 ${esc(t('svCrates', { n: st.crates }))}${best && App.roster.length > 1 && best.k > 0 ? '<br>🏅 ' + esc(t('svBest', { name: best.r.name || t('player', { n: best.r.slot + 1 }), n: best.k })) : ''}</p>${App.mode !== 'client' ? btn('bAgain', '🔁 ' + esc(t('svAgain')), 'primary', 'data-focus') : ''}${btn('bMenu', esc(t('menu')))}`);
+  on('#bAgain', () => startLevel(SURV_N, { svDiff: S ? S.diff : 1, svEndless: !!(S && S.endless) })); on('#bMenu', () => goMenu());
 }
 function coinHud(w) {
   let el = $('#coinHud'); if (!el) { el = document.createElement('div'); el.id = 'coinHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(255,255,255,.9);border-radius:14px;padding:6px 12px;font:900 16px system-ui,sans-serif;color:#26324a;box-shadow:0 4px 14px rgba(0,0,0,.15);pointer-events:none'; document.body.appendChild(el); }
@@ -435,7 +455,7 @@ function updateWorldHud(dt) {
   const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
   const me = v.root.position, seat = mySeat(L);
   if (w.npcs) updateNpcs(w, dt, me, view => say(view, pick('npc', 6), 2.4));
-  hudT -= dt; if (hudT <= 0) { hudT = 0.25; $('#starc').textContent = '⭐ ' + w.stars.filter(q => q.got).length + ' / ' + w.stars.length; }
+  hudT -= dt; if (hudT <= 0) { hudT = 0.25; $('#starc').textContent = '⭐ ' + w.stars.filter(q => q.got).length + ' / ' + w.stars.length + (w.gifts ? '  🎁 ' + w.gifts.filter(q => q.got).length + ' / ' + w.gifts.length : ''); }
   const k = devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🚗' : 'R';
   let pr = '';
   if (seat) pr = t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k });
@@ -469,11 +489,14 @@ function miniBaseImg() {
 function mapMarks(w, g, tp, me, sc, big) {
   const dot = (x, z, r, col, line) => { const [X, Y] = tp(x, z); g.beginPath(); g.arc(X, Y, r, 0, 6.29); g.fillStyle = col; g.fill(); if (line) { g.lineWidth = line; g.strokeStyle = '#fff'; g.stroke(); } return [X, Y]; };
   for (const o of w.stars) if (!o.got) dot(o.x, o.z, big ? 4.5 : 3.5, '#ffd84a', 1.2);
+  if (w.gifts) for (const o of w.gifts) if (!o.got) dot(o.x, o.z, big ? 5 : 3.6, '#ff5a4d', 1.4);
   if (w.ferryObj) { const p = w.ferryObj.tr.cur.p; dot(p.x, p.z, big ? 6 : 5, '#ffffff', 0); }
   for (const v of w.vehicles) { const p = v.tr.cur.p; dot(p.x, p.z, big ? 3.5 : 3, v.kind === 'boat' ? '#e8f6ff' : '#3a3f4a', 0); }
   g.font = `${big ? 22 : 18}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (w.T && w.T.poi) { const P = w.T.poi; for (const W of P.wrecks) { const [X, Y] = tp(W.x, W.z); g.fillText('⚓', X, Y + 1); } if (big) for (const R0 of P.ruins) { const [X, Y] = tp(R0.x, R0.z); g.fillText('🏛️', X, Y + 1); } }
-  if (w.surv) { const S = w.surv; for (const c of S.crates) if (!c.open && c.kind === 3) { const [X, Y] = tp(c.x, c.z); if (big) { g.fillText('🧰', X, Y + 1); } else { g.beginPath(); g.arc(X, Y, 3.2, 0, 6.29); g.fillStyle = '#c9a26a'; g.fill(); } }
+  if (w.surv) { const S = w.surv; for (const wl of S.wells) { const [X, Y] = tp(wl.x, wl.z); if (big) g.fillText('💧', X, Y + 1); else { g.beginPath(); g.arc(X, Y, 3.4, 0, 6.29); g.fillStyle = '#4fb3ff'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = '#fff'; g.stroke(); } }
+    for (const a of S.animals) if (a.type === 3 && !a.dead) { if (big && a.pet == null) { const [X, Y] = tp(a.x, a.z); g.fillText('🐕', X, Y + 1); } else dot(a.x, a.z, big ? 4.5 : 3.4, a.pet == null ? '#b9773a' : '#ff9f43', 1.2); }
+    for (const c of S.crates) if (!c.open && c.kind === 3) { const [X, Y] = tp(c.x, c.z); if (big) { g.fillText('🧰', X, Y + 1); } else { g.beginPath(); g.arc(X, Y, 3.2, 0, 6.29); g.fillStyle = '#c9a26a'; g.fill(); } }
     for (const c of S.crates) if (!c.open && c.kind !== 3) { const [X, Y] = dot(c.x, c.z, big ? 11 : 9, c.kind === 1 ? 'rgba(255,211,90,.95)' : c.kind === 2 ? 'rgba(198,155,255,.95)' : 'rgba(255,255,255,.85)', 0); g.fillText(c.kind === 1 ? '📻' : '📦', X, Y + 1); } const [RX, RY] = dot(S.radio.x, S.radio.z, big ? 13 : 11, S.radioFixed ? 'rgba(125,255,154,.95)' : 'rgba(255,120,100,.9)', 0); g.fillText('📡', RX, RY + 1); }
   for (const st of w.stations) { const [X, Y] = dot(st.x, st.z, big ? 13 : 11, 'rgba(255,255,255,.85)', 0); g.fillText(LV_ICON[LEVELS[st.lv].id] || '🎈', X, Y + 1); if (big) { g.font = '800 15px system-ui,sans-serif'; g.fillStyle = '#16243a'; g.fillText(t('lv_' + LEVELS[st.lv].id), X, Y + 24); g.font = '22px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; } }
   for (const [id, vv] of w.views) { if (vv === w.views.get(App.locals[0].id)) continue; const r = App.roster.find(q => q.id === id); dot(vv.root.position.x, vv.root.position.z, big ? 6 : 5, r ? r.color : '#ff8a5b', 2); }
@@ -509,8 +532,8 @@ function playEvent(e) {
   const w = App.world; if (!w) return;
   const p = { x: e.x, y: e.y, z: e.z };
   const quiet = App.mode === 'menu';
-  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch' }[e.type] || e.type;
-  if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), typeof e.k === 'number' ? e.k : 1);
+  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint' }[e.type] || e.type;
+  if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), e.type === 'tame' ? 1 : e.type === 'pet' ? 2 : typeof e.k === 'number' ? e.k : 1);
   const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
     case 'jump': fx.puff(v3.clone().setY(e.y - 0.65), 4, '#ffffff', 1.0, 0.09); fx.dust(v3.clone().setY(e.y - 0.66), 3, dustCol(), 0.8, 0.09); break;
@@ -533,11 +556,21 @@ function playEvent(e) {
     case 'rumble': shakeAll(0.7); break;
     case 'roadopen': if (!quiet) { const nk = App.world && App.world.road ? App.world.road.next : ''; bigText('🌈 ' + t('roadOpen')); toast('➡️ ' + t('roadNext', { lv: nk ? t(nk) : '' }), 4200); } fx.confetti(v3.clone().setY(e.y + 2), 50); break;
     case 'wx': if (App.screen === 'game' && WX[e.k]) toast(WX_ICON[WX[e.k]] + ' ' + t('wx_' + WX[e.k]), 2600); break;
-    case 'night': bigText('🌙 ' + t('svNightN', { n: e.k, m: 5 })); toast(t('svNightTip'), 3500); break;
-    case 'dawn': bigText('☀️ ' + t('svDawn')); if (App.mode !== 'client') setTimeout(svSave, 300); break;
-    case 'chop': fx.bits(v3, 8, ['#a9773f', '#7a5230', '#c99a5e']); break;
-    case 'mine': fx.bits(v3, 8, ['#9a958c', '#cfc8bd', '#6e6a64']); break;
-    case 'blk': if (App.mode === 'client' && w.surv) w.surv.addBlock(e.k[0], e.k[1], e.x, e.y, e.z, e.k[2], e.k[3], e.k[4]); fx.dust(v3.clone().setY(e.y - 0.5), 8, dustCol(), 1.4, 0.12); break;
+    case 'night': bigText('🌙 ' + (w.surv && w.surv.endless ? t('svNightE', { n: e.k }) : t('svNightN', { n: e.k, m: 5 }))); toast(t('svNightTip'), 3500); break;
+    case 'dawn': bigText('☀️ ' + t('svDawn')); if (App.mode !== 'client') setTimeout(svSave, 300); if (w.surv && (e.k | 0) >= 1) { achGrant('night1'); if (w.surv.diff === 2) achGrant('hard'); if (w.surv.endless && (e.k | 0) >= 10) achGrant('endless'); } break;
+    case 'chop': fx.bits(v3, 8, ['#a9773f', '#7a5230', '#c99a5e']); if (w.surv && e.k > 0) fellHit(e.k, performance.now() / 1000); if (w.surv && Math.random() < 0.6) fx.puff(v3.clone().setY(e.y + 2.6), 5, '#6f8f3a', 1.6, 0.12); break;
+    case 'mine': fx.bits(v3, 8, ['#9a958c', '#cfc8bd', '#6e6a64']); if (w.surv && e.k > 0) fellHit(e.k, performance.now() / 1000); break;
+    case 'fell': if (w.surv) { w.surv.fellFx(e.k); const rock = (e.k >> 4) > 4000; if (rock) { fx.dust(v3, 26, '#9a958c', 2.4, 0.22); fx.bits(v3, 16, ['#9a958c', '#cfc8bd', '#6e6a64']); } else { setTimeout(() => { if (App.world === w) { const a = (e.k & 15) * Math.PI / 8, p2 = v3.clone().add(new THREE.Vector3(Math.cos(a) * 5, -0.6, Math.sin(a) * 5)); fx.dust(p2, 30, dustCol(), 3.2, 0.3); fx.puff(p2.clone().setY(p2.y + 1), 14, '#6f8f3a', 2.6, 0.18); shakeAll(0.18); } }, 1150); if (isLocalSlot(e.s)) achStat('trees', 1, 25, 'trees'); } } break;
+    case 'regrow': if (w.surv) w.surv.regrowFx(e.k); break;
+    case 'kill': if (isLocalSlot(e.s) && e.k === 1) achGrant('wolf'); break;
+    case 'lifeup': toast('💖 ' + t('svLifeUp'), 3600); break;
+    case 'dognear': if (isLocalSlot(e.s)) toast('🐕 ' + t('svDogNear'), 4600); break;
+    case 'tame': fx.sparkle(v3, 26, '#ff8fb1'); fx.confetti(v3.clone().setY(e.y + 0.6), 24); if (isLocalSlot(e.s)) { bigText('🐕 ' + t('svTamedBig')); toast(t('svTamed'), 5200); achGrant('dog'); } break;
+    case 'pet': fx.sparkle(v3, 10, '#ff8fb1'); if (isLocalSlot(e.s) && !(App.petT > performance.now())) { App.petT = performance.now() + 4000; toast('💕 ' + t('svPetted'), 1400); } break;
+    case 'dogbite': fx.puff(v3, 6, '#7d8a6a', 1.1, 0.1); break;
+    case 'dogko': fx.stars(v3, 4); if (isLocalSlot(e.s)) toast('🐕 ' + t('svDogKO', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🪓' : 'R' }), 3400); break;
+    case 'dogup': fx.sparkle(v3, 12, '#ffd35a'); if (isLocalSlot(e.s)) toast('🐕 ' + t('svDogUp'), 2000); break;
+    case 'blk': if (App.mode === 'client' && w.surv) w.surv.addBlock(e.k[0], e.k[1], e.x, e.y, e.z, e.k[2], e.k[3], e.k[4]); if (w.surv && isLocalSlot(e.s)) achStat('built', 1, 50, 'build'); fx.dust(v3.clone().setY(e.y - 0.5), 8, dustCol(), 1.4, 0.12); break;
     case 'blkx': if (App.mode === 'client' && w.surv) w.surv.removeBlock(e.k); fx.bits(v3, 18, ['#a9773f', '#7a5230', '#9a958c']); fx.dust(v3, 14, dustCol(), 2.2, 0.2); break;
     case 'blkhit': fx.bits(v3, 4, ['#a9773f', '#9a958c']); break;
     case 'zhit': if (isLocalSlot(e.s)) { shake(e.s, 0.8); gfx.flash = 0.5; } fx.puff(v3, 8, '#ff6b6b', 1.4, 0.12); break;
@@ -554,9 +587,9 @@ function playEvent(e) {
     case 'meat': fx.puff(v3, 10, '#8a2a2a', 1.2, 0.12); if (isLocalSlot(e.s)) toast('🥩 ' + t('svMeat7'), 2600); break;
     case 'deerhit': fx.puff(v3, 6, '#a04040', 1.1, 0.1); break;
     case 'craft': fx.sparkle(v3.clone().setY(e.y + 1), 16, '#ffd35a'); if (isLocalSlot(e.s) && RECIPES[e.k]) { toast(RECIPES[e.k].icon + ' ' + t(RECIPES[e.k].key) + ' · ' + t(RECIPES[e.k].key + 'D'), 2600); renderCraft(); } break;
-    case 'cook': fx.puff(v3, 8, '#cfc8bd', 1.4, 0.14); if (isLocalSlot(e.s)) toast('🍖 ' + t('svCooked1'), 1400); break;
+    case 'cook': fx.puff(v3, 8, '#cfc8bd', 1.4, 0.14); if (isLocalSlot(e.s)) { toast('🍖 ' + t('svCooked1'), 1400); achStat('cook', 1, 10, 'cook'); } break;
     case 'drink': if (isLocalSlot(e.s)) { if (e.k === 9) { App.svDrank = true; toast('💧 ' + t('svDrank'), 1600); } else toast('🧴 ' + t('svSip'), 1200); } break;
-    case 'fish': fx.puff(v3, 14, '#bfe6ff', 2, 0.14); if (isLocalSlot(e.s)) toast('🐟 ' + t('svFishGot'), 2000); break;
+    case 'fish': fx.puff(v3, 14, '#bfe6ff', 2, 0.14); if (isLocalSlot(e.s)) { toast('🐟 ' + t('svFishGot'), 2000); achGrant('fish'); } break;
     case 'arrow': if (e.k) fx.puff(v3, 6, '#a04040', 1.1, 0.1); else fx.dust(v3, 5, dustCol(), 0.8, 0.08); break;
     case 'swing': if (w.surv && view) w.surv.swingView(view, e.k & 3); break;
     case 'wbite': if (isLocalSlot(e.s)) { shake(e.s, 0.6); gfx.flash = 0.4; } fx.puff(v3, 8, '#ff6b6b', 1.3, 0.12); break;
@@ -567,13 +600,13 @@ function playEvent(e) {
     case 'zspawn': if (w.surv && !App.shot) fx.dust(v3.clone().setY(e.y - 0.25), 6, '#5a4632', 1.2, 0.09); break;
     case 'downed': { const r = App.roster.find(q => q.slot === e.s); toast('💀 ' + (isLocalSlot(e.s) ? t('svDownedMe') : t('svDownedFriend', { name: r ? r.name : t('player', { n: e.s + 1 }) })), 3600); break; }
     case 'revive': fx.sparkle(v3.clone().setY(e.y + 1), 22, '#7dff9a'); toast('💚 ' + t('svRevived'), 2200); break;
-    case 'radio': fx.confetti(v3, 60); bigText('📻 ' + t('svRadioOk')); break;
+    case 'radio': fx.confetti(v3, 60); bigText('📻 ' + t('svRadioOk')); if (w.surv) achGrant('radio'); break;
     case 'crates': if (App.screen === 'game') toast('🪂 ' + t('svCratesDrop'), 3400); break;
     case 'crate': fx.sparkle(v3, 24, e.k >= 10 ? '#ffd35a' : e.k === 2 ? '#c69bff' : '#bfe6ff'); if (isLocalSlot(e.s)) toast(e.k >= 10 ? '📻 ' + t('svPart', { n: e.k - 10, m: 3 }) : '📦 ' + t('svLoot'), 2600); else if (e.k >= 10) toast('📻 ' + t('svPart', { n: e.k - 10, m: 3 }), 2600); break;
     case 'boss': bigText('👑 ' + t('svBoss')); shakeAll(0.5); break;
-    case 'bossdie': fx.confetti(v3, 80); toast('👑 ' + t('svBossDown'), 3200); break;
+    case 'bossdie': fx.confetti(v3, 80); toast('👑 ' + t('svBossDown'), 3200); achGrant('king'); break;
     case 'spike': fx.puff(v3, 4, '#9a2a2a', 0.8, 0.08); break;
-    case 'svwin': survEnd(true, e.k); fx.confetti(v3.clone().setY(e.y + 3), 120); break;
+    case 'svwin': achGrant('win'); survEnd(true, e.k); fx.confetti(v3.clone().setY(e.y + 3), 120); break;
     case 'svover': survEnd(false, Math.max(0, (e.k | 0) - 1)); break;
     case 'hook': fx.sparkle(v3, 12, '#ffe27a'); if (isLocalSlot(e.s) && !App.hookTip) { App.hookTip = 1; } break;
     case 'unhook': fx.puff(v3, 6, '#ffffff', 1.2, 0.1); break;
@@ -592,6 +625,9 @@ function playEvent(e) {
     case 'wind': fx.puff(v3, 40, '#e8f4ff', 7, 0.4); break;
     case 'splash': { const k = typeof e.k === 'number' ? e.k : 0.4; fx.puff(v3, 8 + k * 16, '#ffffff', 1.6 + k * 2.5, 0.15); for (let i = 0; i < 10 + k * 20; i++) { const a = Math.random() * 6.28, sp = 1 + Math.random() * 3 * (0.4 + k); fx.emit({ p: v3.clone(), v: new THREE.Vector3(Math.cos(a) * sp, 3 + Math.random() * 4 * (0.4 + k), Math.sin(a) * sp), life: 0.9, size: 0.07, col: '#d8f4ff', g: -14, drag: 0.4 }); } break; }
     case 'enter': if (view && Math.random() < 0.6) say(view, pick('vroom', 4), 1.6); break;
+    case 'gift': { const o = w.gifts && w.gifts.find(q => q.idx === e.k); if (o) { o.got = true; o.m.visible = false; } fx.sparkle(v3, 30, '#ff8a7a'); fx.confetti(v3, 26);
+      if (progress.giftSeason !== festSeason()) { progress.giftSeason = festSeason(); progress.gifts = []; } if (!progress.gifts.includes(e.k)) { progress.gifts.push(e.k); saveProgress(); }
+      const n = w.gifts ? w.gifts.filter(q => q.got).length : 0; if (n >= GIFTS) { bigText('🎄 ' + t('giftAll')); fx.confetti(v3.clone().setY(e.y + 2), 90); achGrant('gifts'); } else toast('🎁 ' + t('giftGot', { n, m: GIFTS }), 2400); if (isLocalSlot(e.s)) say(view, '🎁', 1.2); break; }
     case 'star': { const o = w.stars && w.stars.find(q => q.idx === e.k); if (o) { o.got = true; o.m.visible = false; } fx.sparkle(v3, 34, '#ffe066'); fx.stars(v3, 8); if (!progress.stars.includes(e.k)) { progress.stars.push(e.k); saveProgress(); } const n = w.stars ? w.stars.filter(q => q.got).length : 0; toast(t('starGot', { n, m: STARS.length }), 2200); if (isLocalSlot(e.s)) say(view, '⭐', 1.2); break; }
     case 'race': if (isLocalSlot(e.s)) { App.race = { r: e.k.r, next: 1, t0: performance.now(), n: e.k.n }; bigText(t('raceGo')); } break;
     case 'gate': if (isLocalSlot(e.s) && App.race) App.race.next = e.k.i + 1; break;
@@ -631,8 +667,15 @@ function say(view, text, dur) { if (view && text && !App.shot) view.say(text, du
 function pick(key, n) { return t(key + Math.floor(Math.random() * n)); }
 function dustCol() { const th = gfx.themeName; return th === 'dusk' ? '#b7a9c9' : th === 'sunset' ? '#e2b99a' : '#d9c8a8'; }
 function grassCols() { const T = gfx.theme; return [T.grass, T.grass2, '#9bd46e']; }
-function shake(slot, k) { const r = App.roster.find(x => x.slot === slot); const L = r && App.locals.find(l => l.id === r.id); if (L) L.shake = Math.max(L.shake || 0, k); }
-function shakeAll(k) { for (const L of App.locals) L.shake = Math.max(L.shake || 0, k); }
+function shake(slot, k) { const r = App.roster.find(x => x.slot === slot); const L = r && App.locals.find(l => l.id === r.id); if (L) { L.shake = Math.max(L.shake || 0, k); haptic(L, k); } }
+function shakeAll(k) { for (const L of App.locals) { L.shake = Math.max(L.shake || 0, k); haptic(L, k * 0.8); } }
+// hits and crashes rumble the controller of the player they happen to (or buzz the phone)
+function haptic(L, k) {
+  if (settings.rumble === false || App.shot || !(k > 0.15)) return; const now = performance.now(); if (now - (L.hapT || 0) < 140) return; L.hapT = now;
+  const ps = L.dev === 'km' ? [] : L.dev === 'any' ? (lastInputDevice() === 'gp' ? pads() : []) : pads().filter(p => 'gp' + p.index === L.dev);
+  for (const p of ps) { const a = p.vibrationActuator; if (a && a.playEffect) try { const q = a.playEffect('dual-rumble', { duration: Math.round(70 + k * 200), strongMagnitude: Math.min(1, k * 0.75), weakMagnitude: Math.min(1, 0.25 + k * 0.6) }); if (q && q.catch) q.catch(() => {}); } catch (e) {} }
+  if (touch.on && L.idx === 0 && lastInputDevice() === 'touch' && navigator.vibrate) try { navigator.vibrate(Math.round(25 + k * 70)); } catch (e) {}
+}
 
 /* ---------------- main loop ---------------- */
 function frame(now) {
@@ -1079,8 +1122,8 @@ function menuScreen() {
   App.screen = 'menu'; App.mode = 'menu'; App.camFace = false;
   const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
   const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
-  panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>
-    <div class="row">${btn('bWorld', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
+  panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>${festive() ? `<div class="small" style="margin:-6px 0 4px;font-size:12px;font-weight:800;color:#d8432f">🎄 ${esc(t('festMenu', { n: GIFTS }))}</div>` : ''}
+    <div class="row">${btn('bWorld', (festive() ? '🎄 ' : '🌍 ') + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
     <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
     ${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}
@@ -1218,6 +1261,7 @@ function settingsScreen(back) {
     <div class="field">${esc(t('sound'))}<input type="range" id="sSfx" min="0" max="1" step="0.05" value="${settings.sfx}"></div>
     <div class="field">${esc(t('music'))}<input type="range" id="sMus" min="0" max="1" step="0.05" value="${settings.music}"></div>
     <div class="field">${esc(t('fps'))}${tg('sFps', settings.fps)}</div>
+    <div class="field">${esc(t('rumble'))}${tg('sRum', settings.rumble !== false)}</div>
     <div class="field">${esc(t('fullscreen'))}${tg('sFull', !!document.fullscreenElement)}</div>
     <h3 style="margin:14px 0 6px">🎮 ${esc(t('controls'))}</h3>${controlsHtml()}
     ${btn('bBack', esc(t('back')), 'primary')}`);
@@ -1230,6 +1274,7 @@ function settingsScreen(back) {
   $('#sMus').addEventListener('input', e => { settings.music = +e.target.value; saveSettings(); setVolumes(settings.sfx, settings.music); });
   on('#sInv', (e, el) => { settings.invertY = !settings.invertY; saveSettings(); el.classList.toggle('on', settings.invertY); });
   on('#sFps', (e, el) => { settings.fps = !settings.fps; saveSettings(); el.classList.toggle('on', settings.fps); });
+  on('#sRum', (e, el) => { settings.rumble = settings.rumble === false; saveSettings(); el.classList.toggle('on', settings.rumble); if (settings.rumble) for (const L of App.locals) haptic(L, 0.6); });
   on('#sFull', (e, el) => { if (window.pkDesktop) { window.pkDesktop.toggleFullscreen(); el.classList.toggle('on'); return; } if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); setTimeout(() => el.classList.toggle('on', !!document.fullscreenElement), 300); });
   on('#bBack', () => back());
 }

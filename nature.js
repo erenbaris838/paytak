@@ -245,6 +245,48 @@ function barkTex(kind) {
   }, { repeat: true }));
 }
 
+/* ---------------- felled trees and mined-out rocks ----------------
+   Trees and rocks are merged into big static meshes, so they can't be removed one by one. Instead every vertex
+   carries its tree's id and base point, and a small float texture holds each tree's state: when it was felled
+   (it tips over, sinks and vanishes), when it started to regrow (it grows back), and a hit time (it shakes). */
+const FW = 128, FH = 64;
+export const FELL = { tex: new THREE.DataTexture(new Float32Array(FW * FH * 4), FW, FH, THREE.RGBAFormat, THREE.FloatType), t: { value: 0 }, hit: { value: new THREE.Vector4(0, 0, -99, 0) } };
+FELL.tex.magFilter = FELL.tex.minFilter = THREE.NearestFilter; FELL.tex.needsUpdate = true; FELL.u = { value: FELL.tex };
+const fd = FELL.tex.image.data;
+export function fellReset() { fd.fill(0); FELL.tex.needsUpdate = true; FELL.hit.value.set(0, 0, -99, 0); }
+// id: 1-based tree/rock id; angle: fall direction; rock: crumble instead of tipping over
+export function fellSet(id, now, angle, rock, instant) { const k = (id - 1) * 4; fd[k] = instant ? now - 60 : now; fd[k + 1] = angle; fd[k + 2] = 0; fd[k + 3] = rock ? 1 : 0; FELL.tex.needsUpdate = true; }
+export function fellGrow(id, now) { const k = (id - 1) * 4; fd[k] = 0; fd[k + 2] = now; FELL.tex.needsUpdate = true; }
+export function fellHit(id, now) { FELL.hit.value.set(0, 0, now, id); }
+const FELL_DECL = 'uniform sampler2D uFellTex; uniform float uFT; uniform vec4 uHit; attribute float tid; attribute vec3 tbase;\n';
+const FELL_CODE = `
+  if (tid > 0.5) {
+    int fid = int(tid + 0.5) - 1; vec4 f = texelFetch(uFellTex, ivec2(fid % ${FW}, fid / ${FW}), 0); vec3 fp = transformed - tbase;
+    if (abs(uHit.w - tid) < 0.5) { float ht = uFT - uHit.z; if (ht < 0.9) { float hk = sin(ht * 36.0) * exp(-ht * 5.0) * 0.045 * max(0.0, fp.y); fp.x += hk * cos(tid * 1.7); fp.z += hk * sin(tid * 1.7); } }
+    if (f.r > 0.0) {
+      float ft = uFT - f.r;
+      if (f.a > 0.5) { float fs = clamp(1.0 - ft * 1.3, 0.0, 1.0); fp *= fs; fp.y -= (1.0 - fs) * 0.4; }
+      else {
+        float fa = clamp(ft * ft * 1.15, 0.0, 1.5); vec2 fdir = vec2(cos(f.g), sin(f.g));
+        float fv = dot(fp.xz, fdir), fu = fp.y; vec2 fw = fp.xz - fdir * fv; float ca = cos(fa), sa = sin(fa);
+        float fv2 = fv * ca + fu * sa, fu2 = fu * ca - fv * sa; fp = vec3(fw.x + fdir.x * fv2, fu2, fw.y + fdir.y * fv2);
+        float sk = clamp((ft - 2.4) * 0.7, 0.0, 1.0); fp.y -= sk * 1.4; fp *= 1.0 - sk;
+      }
+    }
+    if (f.b > 0.0) { float fg = clamp((uFT - f.b) / 2.5, 0.0, 1.0); fp *= fg * fg * (3.0 - 2.0 * fg); }
+    transformed = tbase + fp;
+  }`;
+function fellShader(sh) { sh.uniforms.uFellTex = FELL.u; sh.uniforms.uFT = FELL.t; sh.uniforms.uHit = FELL.hit; sh.vertexShader = FELL_DECL + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + FELL_CODE); }
+// shadows have to fall with the trees too
+function fellDepth(mat) {
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.alphaTest ? mat.map : null, alphaTest: mat.alphaTest, side: mat.side });
+  d.onBeforeCompile = fellShader; d.customProgramCacheKey = () => 'fellDepth' + (mat.alphaTest ? 'a' : ''); mat.userData.fellDepth = d; return mat;
+}
+// give one placed tree/rock its id and base point (called before the static batching merges it)
+export function tagFell(obj, id, x, y, z) {
+  obj.traverse(o => { if (!o.isMesh || o.userData.noBatch) return; const g = o.geometry.clone(), n = g.attributes.position.count, t = new Float32Array(n).fill(id), b = new Float32Array(n * 3); for (let i = 0; i < n; i++) { b[i * 3] = x; b[i * 3 + 1] = y; b[i * 3 + 2] = z; } g.setAttribute('tid', new THREE.BufferAttribute(t, 1)); g.setAttribute('tbase', new THREE.BufferAttribute(b, 3)); o.geometry = g; if (o.material.userData.fellDepth) o.customDepthMaterial = o.material.userData.fellDepth; });
+}
+
 /* ---------------- materials (shared) ---------------- */
 const MAT = {};
 function foliageMat(kind) {
@@ -252,19 +294,20 @@ function foliageMat(kind) {
   const m = new THREE.MeshStandardMaterial({ map: kind === 'pine' ? needleTex() : leafCardTex(kind === 'birch' ? 1 : 0), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, vertexColors: true });
   m.onBeforeCompile = sh => {
     sh.uniforms.uWind = WIND;
-    sh.vertexShader = 'uniform float uWind; attribute float sway;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = 'uniform float uWind; attribute float sway;\n' + FELL_DECL + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       { vec4 wq = modelMatrix * vec4(transformed, 1.0); float k = sway;
         transformed.x += (sin(uWind * 1.3 + wq.x * 0.3 + wq.z * 0.2) * 0.7 + sin(uWind * 4.1 + wq.y * 1.7 + wq.x) * 0.3) * 0.09 * k;
-        transformed.z += (cos(uWind * 1.1 + wq.x * 0.2 - wq.z * 0.3) * 0.7 + cos(uWind * 3.7 + wq.y * 1.3 + wq.z) * 0.3) * 0.07 * k; }`);
+        transformed.z += (cos(uWind * 1.1 + wq.x * 0.2 - wq.z * 0.3) * 0.7 + cos(uWind * 3.7 + wq.y * 1.3 + wq.z) * 0.3) * 0.07 * k; }` + FELL_CODE);
+    sh.uniforms.uFellTex = FELL.u; sh.uniforms.uFT = FELL.t; sh.uniforms.uHit = FELL.hit;
     // light that passes through leaves: back-lit cards glow a little
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.08;');
   };
   m.customProgramCacheKey = () => 'foliage' + kind;
   m.shadowSide = THREE.DoubleSide;
-  return (MAT[key] = weatherize(m));
+  return (MAT[key] = fellDepth(weatherize(m)));
 }
-function barkMat(kind) { const key = 'barkm' + kind; if (MAT[key]) return MAT[key]; return (MAT[key] = weatherize(new THREE.MeshStandardMaterial({ map: barkTex(kind), roughness: 0.95, metalness: 0 }))); }
-export function rockMat() { if (MAT.rock) return MAT.rock; return (MAT.rock = weatherize(new THREE.MeshStandardMaterial({ map: layerTex(2), normalMap: layerTex(2, true), normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.88, metalness: 0, vertexColors: true }))); }
+function barkMat(kind) { const key = 'barkm' + kind; if (MAT[key]) return MAT[key]; const m = new THREE.MeshStandardMaterial({ map: barkTex(kind), roughness: 0.95, metalness: 0 }); m.onBeforeCompile = fellShader; m.customProgramCacheKey = () => 'barkFell'; return (MAT[key] = fellDepth(weatherize(m))); }
+export function rockMat() { if (MAT.rock) return MAT.rock; const m = new THREE.MeshStandardMaterial({ map: layerTex(2), normalMap: layerTex(2, true), normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.88, metalness: 0, vertexColors: true }); m.onBeforeCompile = fellShader; m.customProgramCacheKey = () => 'rockFell'; return (MAT.rock = fellDepth(weatherize(m))); }
 
 /* ---------------- geometry builders ---------------- */
 // tapered, slightly bent tube from a to b
@@ -426,4 +469,39 @@ export function deerMesh(buck) {
   for (const s of [-1, 1]) { const e = M(new THREE.ConeGeometry(0.05, 0.18, 6), fur, s * 0.1, 0.12, -0.06, head); e.rotation.z = -s * 0.9; e.scale.z = 0.4; M(new THREE.SphereGeometry(0.022, 6, 4), dark, s * 0.075, 0.04, 0.1, head); }
   if (buck) for (const s of [-1, 1]) { const a = M(new THREE.CylinderGeometry(0.015, 0.025, 0.42, 5), horn, s * 0.07, 0.3, -0.04, head); a.rotation.set(-0.35, 0, -s * 0.45); for (let k = 0; k < 2; k++) { const t = M(new THREE.CylinderGeometry(0.01, 0.015, 0.18, 4), horn, s * (0.13 + k * 0.05), 0.36 + k * 0.1, 0.02, head); t.rotation.set(0.5, 0, -s * 0.2); } }
   g.userData = { legs, neck, head, noBatch: true }; return g;
+}
+
+/* ---------------- far forest ----------------
+   Real trees are only drawn within a few hundred metres. Beyond that, one instanced low-poly stand-in per tree keeps
+   the hills wooded; they fade in exactly where the real ones stop and hide felled trees too. */
+export function farForest(trees, near = 300) {
+  const g = new THREE.Group(), U = { uNear: { value: near } };
+  const kinds = { oak: [], birch: [], pine: [] }; trees.forEach((t, i) => { if (kinds[t.kind]) kinds[t.kind].push([t, i + 1]); });
+  const geos = {
+    oak: (() => { const c = new THREE.IcosahedronGeometry(1, 1); c.scale(3.0, 2.3, 3.0); c.translate(0, 5.0, 0); const t = new THREE.CylinderGeometry(0.22, 0.32, 4.6, 5); t.translate(0, 2.3, 0); return [c, t]; })(),
+    birch: (() => { const c = new THREE.IcosahedronGeometry(1, 1); c.scale(2.0, 3.3, 2.0); c.translate(0, 7.0, 0); const t = new THREE.CylinderGeometry(0.14, 0.2, 7, 5); t.translate(0, 3.5, 0); return [c, t]; })(),
+    pine: (() => { const c = new THREE.ConeGeometry(2.7, 10.5, 7); c.translate(0, 6.6, 0); const t = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 5); t.translate(0, 1.1, 0); return [c, t]; })()
+  };
+  const col = { oak: ['#3f5a24', '#4e6a2c', '#5a7232'], birch: ['#6f8a38', '#7f9a44', '#5f7a30'], pine: ['#2c4524', '#34502a', '#28401f'] }, trunk = { oak: '#4a3826', birch: '#cfc8b8', pine: '#4a3826' };
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: false });
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U); sh.uniforms.uFellTex = FELL.u; sh.uniforms.uFT = FELL.t;
+    sh.vertexShader = 'uniform sampler2D uFellTex; uniform float uFT; attribute float itid; varying float vFar;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      { int fid = int(itid + 0.5) - 1; vec4 f = texelFetch(uFellTex, ivec2(fid % ${FW}, fid / ${FW}), 0); if (f.r > 0.0) transformed *= 0.0; }`).replace('#include <project_vertex>', '#include <project_vertex>\n vec4 fwp = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); vFar = distance(fwp.xz, cameraPosition.xz);');
+    sh.fragmentShader = 'uniform float uNear; varying float vFar;\n' + sh.fragmentShader.replace('void main() {', `void main() {
+      float fk = smoothstep(uNear - 25.0, uNear + 15.0, vFar); if (fk < fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453)) discard;`);
+  };
+  mat.customProgramCacheKey = () => 'farForest';
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new V3(), pos = new V3(), up = new V3(0, 1, 0), c = new THREE.Color(), r = mulberry(5);
+  for (const k in kinds) {
+    const list = kinds[k]; if (!list.length) continue;
+    geos[k].forEach((geo, part) => {
+      const ig = new THREE.InstancedBufferGeometry().copy(geo); const ids = new Float32Array(list.length);
+      const im = new THREE.InstancedMesh(ig, mat, list.length);
+      list.forEach(([t, id], i) => { pos.set(t.x, t.y - 0.15, t.z); q.setFromAxisAngle(up, r() * 6.28); sc.setScalar(t.s || 1); m4.compose(pos, q, sc); im.setMatrixAt(i, m4); ids[i] = id; c.set(part ? trunk[k] : col[k][Math.floor(r() * 3)]); im.setColorAt(i, c); });
+      ig.setAttribute('itid', new THREE.InstancedBufferAttribute(ids, 1));
+      im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false; im.userData.noBatch = true; g.add(im);
+    });
+  }
+  g.userData.noBatch = true; g.userData.near = U.uNear; return g;
 }

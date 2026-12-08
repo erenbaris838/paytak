@@ -174,6 +174,22 @@ export function wolfRig() {
   })());
   return quad({ geo: G.b }, { list: [[-0.14, 0.66, 0.4], [0.14, 0.66, 0.4], [-0.14, 0.66, -0.42], [0.14, 0.66, -0.42]], up: G.up, lo: G.lo, knee: 0.4 }, { at: [0, 0.86, 0.5], geo: G.n, eyes: G.e, eyeM: wolfEye() }, { at: [0, 0.82, -0.6], geo: G.tl }, { type: 1 });
 }
+// the lost dog of the island: three coats, floppy ears, a red collar with a golden tag, friendly eyes
+export function dogRig(v = 0) {
+  const key = 'dog' + (v % 3), G = QGEO[key] || (QGEO[key] = (() => {
+    const [fur, light, dark] = [['#c98a3e', '#f3dcae', '#7a4a24'], ['#3b3330', '#ece4d8', '#1f1b19'], ['#ece6dc', '#ffffff', '#9a8466']][v % 3], collar = '#d8432f';
+    const b = new Bld().add(S(0.38, 16, 12), fur, 0, 0.62, 0, 0, 0, 0, 0.6, 0.58, 1.3).add(S(0.32, 12, 10), light, 0, 0.55, 0.1, 0, 0, 0, 0.5, 0.42, 1.0).add(S(0.3, 12, 10), fur, 0, 0.7, 0.28, 0, 0, 0, 0.72, 0.8, 0.72, 0.25);
+    if (v % 3 === 2) for (let i = 0; i < 4; i++) b.add(S(0.12, 10, 8), dark, (i % 2 ? 0.12 : -0.14), 0.74 - (i > 1 ? 0.06 : 0), 0.18 - i * 0.16, 0, 0, 0, 0.9, 0.5, 1.1, 0.1);
+    const up = new Bld().add(C(0.065, 0.05, 0.36, 7), fur, 0, -0.17, 0).geo(), lo = new Bld().add(C(0.045, 0.04, 0.22, 6), fur, 0, -0.1, 0).add(S(0.056, 8, 6), light, 0, -0.22, 0.03, 0, 0, 0, 1, 0.6, 1.3).geo();
+    const n = new Bld().add(C(0.1, 0.13, 0.26, 9), fur, 0, 0.06, 0.04, 0.7, 0, 0).add(new THREE.TorusGeometry(0.115, 0.028, 6, 16), collar, 0, 0.0, 0.0, Math.PI / 2 + 0.7, 0, 0, 1, 1, 1, 0.05).add(S(0.035, 8, 6), '#ffd35a', 0, -0.07, 0.1, 0, 0, 0, 1, 1, 0.5, 0.05)
+      .add(S(0.16, 12, 10), fur, 0, 0.18, 0.17, 0, 0, 0, 1, 0.92, 1.05).add(S(0.09, 10, 8), light, 0, 0.12, 0.32, 0, 0, 0, 1, 0.8, 1.25).add(S(0.036, 8, 6), '#141210', 0, 0.155, 0.43, 0, 0, 0, 1.2, 0.9, 1, 0).add(B(0.06, 0.012, 0.07), '#e07282', 0, 0.065, 0.37, 0.35, 0, 0, 1, 1, 1, 0.05);
+    for (const s of [-1, 1]) { n.add(S(0.075, 8, 6), dark, s * 0.15, 0.15, 0.13, 0, 0, s * 0.3, 0.42, 1.35, 0.85); n.add(S(0.027, 8, 6), '#141210', s * 0.068, 0.225, 0.305, 0, 0, 0, 1, 1, 1, 0); n.add(S(0.009, 5, 4), '#ffffff', s * 0.062, 0.235, 0.33, 0, 0, 0, 1, 1, 1, 0); }
+    const tl = new Bld().add(K(0.05, 0.3, 7), fur, 0, -0.17, 0).add(S(0.05, 8, 6), light, 0, -0.34, 0).geo();
+    return { b: b.geo(), up, lo, n: n.geo(), tl };
+  })());
+  const g = quad({ geo: G.b }, { list: [[-0.13, 0.58, 0.32], [0.13, 0.58, 0.32], [-0.13, 0.58, -0.34], [0.13, 0.58, -0.34]], up: G.up, lo: G.lo, knee: 0.34 }, { at: [0, 0.76, 0.42], geo: G.n }, { at: [0, 0.74, -0.5], geo: G.tl }, { type: 3 });
+  g.rotation.order = 'YXZ'; return g; // sitting tilts about its own side axis, whichever way it faces
+}
 export function boarRig() {
   const G = QGEO.boar || (QGEO.boar = (() => {
     const brown = '#4a3426', dark = '#2a1d15', snout = '#b07a6a';
@@ -189,16 +205,19 @@ export function boarRig() {
 }
 // o: { sp, st (0 graze, 1 walk, 2 run, 4 attack/charge), dead, deadT, t, dt }
 export function animQuad(m, o) {
-  const u = m.userData, run = o.sp > (u.type === 2 ? 3.5 : 4), k2 = Math.min(1, o.sp / 1.5), dt = o.dt;
-  if (o.dead) { m.rotation.z = Math.min(1.45, m.rotation.z + dt * 5); u.legs.forEach((L, i) => { L.piv.rotation.x = lerp(L.piv.rotation.x, i < 2 ? -0.5 : 0.5, dt * 6); }); m.position.y -= Math.max(0, o.deadT - 3.5) * 0.4; return; }
+  const u = m.userData, dog = u.type === 3, run = o.sp > (u.type === 2 ? 3.5 : 4), k2 = Math.min(1, o.sp / 1.5), dt = o.dt;
+  if (o.dead) { m.rotation.x = 0; m.rotation.z = Math.min(1.45, m.rotation.z + dt * 5); u.legs.forEach((L, i) => { L.piv.rotation.x = lerp(L.piv.rotation.x, i < 2 ? -0.5 : 0.5, dt * 6); L.lo.rotation.x = lerp(L.lo.rotation.x, 0, dt * 6); }); m.position.y -= Math.max(0, o.deadT - 3.5) * 0.4; return; }
   m.rotation.z = 0;
-  u.ph += dt * (run ? (u.type === 0 ? 11 : u.type === 1 ? 13 : 15) : 2.2 + o.sp * (u.type === 2 ? 4.5 : 3));
-  u.legs.forEach((L, i) => { const ph = u.ph + (run ? (i < 2 ? 0 : Math.PI * 0.85) + (i % 2) * 0.35 : (i === 0 || i === 3 ? 0 : Math.PI)); L.piv.rotation.x = Math.sin(ph) * (run ? 0.8 : 0.42) * k2; L.lo.rotation.x = Math.max(0, -Math.cos(ph)) * (run ? 0.9 : 0.5) * k2; });
-  const graze = o.st === 0 && u.type !== 1, atk = o.st === 4;
-  const want = u.type === 1 ? (atk ? 0.45 : run ? 0.15 : graze ? 0.6 : 0.05) : u.type === 2 ? (graze ? 0.55 : atk ? 0.3 : 0) : (graze ? 1.05 + Math.sin(o.t * 0.7) * 0.08 : run ? 0.25 : -0.1);
-  u.neck.rotation.x += (want - u.neck.rotation.x) * Math.min(1, dt * 3);
-  if (u.tail) u.tail.rotation.x = u.type === 1 ? (atk || run ? -1.0 : 0.25) + Math.sin(o.t * 6) * 0.08 : 0.3; if (u.tail) u.tail.rotation.z = Math.sin(o.t * (u.type === 2 ? 14 : 4)) * (u.type === 2 ? 0.5 : 0.2);
-  m.position.y += run ? Math.abs(Math.sin(u.ph)) * (u.type === 1 ? 0.1 : 0.12) : 0;
+  u.ph += dt * (run ? (u.type === 0 ? 11 : u.type === 2 ? 15 : 13) : 2.2 + o.sp * (u.type === 2 ? 4.5 : 3));
+  // a dog sits down when it stops next to you (hind legs folded, front legs straight, nose up)
+  const sit = dog ? (u.sit = lerp(u.sit || 0, o.st === 0 && o.sp < 0.6 ? 1 : 0, dt * 6)) : 0;
+  u.legs.forEach((L, i) => { const ph = u.ph + (run ? (i < 2 ? 0 : Math.PI * 0.85) + (i % 2) * 0.35 : (i === 0 || i === 3 ? 0 : Math.PI)); const gx = Math.sin(ph) * (run ? 0.8 : 0.42) * k2, gl = Math.max(0, -Math.cos(ph)) * (run ? 0.9 : 0.5) * k2; L.piv.rotation.x = sit ? lerp(gx, i < 2 ? 0.42 : -0.75, sit) : gx; L.lo.rotation.x = sit ? lerp(gl, i < 2 ? 0 : 1.9, sit) : gl; });
+  if (dog) { m.rotation.x = -0.42 * sit; m.position.y -= 0.1 * sit; }
+  const graze = o.st === 0 && u.type !== 1 && !dog, atk = o.st === 4;
+  const want = dog ? (atk ? 0.5 : run ? 0.12 : sit ? -0.3 + Math.sin(o.t * 0.9) * 0.08 : 0.05) : u.type === 1 ? (atk ? 0.45 : run ? 0.15 : graze ? 0.6 : 0.05) : u.type === 2 ? (graze ? 0.55 : atk ? 0.3 : 0) : (graze ? 1.05 + Math.sin(o.t * 0.7) * 0.08 : run ? 0.25 : -0.1);
+  u.neck.rotation.x += (want - u.neck.rotation.x) * Math.min(1, dt * (atk ? 9 : 3));
+  if (u.tail) { if (dog) { u.tail.rotation.x = run ? -1.2 : -0.85 + sit * 0.5; u.tail.rotation.z = Math.sin(o.t * (atk ? 8 : 15)) * (sit ? 0.7 : 0.45); } else { u.tail.rotation.x = u.type === 1 ? (atk || run ? -1.0 : 0.25) + Math.sin(o.t * 6) * 0.08 : 0.3; u.tail.rotation.z = Math.sin(o.t * (u.type === 2 ? 14 : 4)) * (u.type === 2 ? 0.5 : 0.2); } }
+  m.position.y += run ? Math.abs(Math.sin(u.ph)) * (u.type === 2 ? 0.12 : 0.1) : 0;
 }
 
 /* ---------------- tools, weapons and camp props ---------------- */
@@ -241,4 +260,19 @@ export function armorMesh() {
     return b.geo();
   })());
   const m = new THREE.Mesh(G, propMat()); m.castShadow = true; return m;
+}
+// a small oil lantern carried in the left hand at night
+export function lanternMesh() {
+  const G = TGEO.lantern || (TGEO.lantern = (() => {
+    const b = new Bld(), m = '#3a3632';
+    b.add(C(0.09, 0.11, 0.035, 8), m, 0, 0, 0).add(C(0.06, 0.1, 0.06, 8), m, 0, 0.24, 0).add(new THREE.TorusGeometry(0.05, 0.01, 4, 10), m, 0, 0.31, 0);
+    for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.78; b.add(C(0.008, 0.008, 0.2, 4), m, Math.cos(a) * 0.085, 0.11, Math.sin(a) * 0.085); }
+    return b.geo();
+  })());
+  const g = new THREE.Group(), frame = new THREE.Mesh(G, propMat()); frame.castShadow = true; g.add(frame);
+  const glass = new THREE.Mesh(TGEO.lanternGlass || (TGEO.lanternGlass = new THREE.CylinderGeometry(0.075, 0.075, 0.19, 10)), MATS.lgl || (MATS.lgl = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.55, toneMapped: false, depthWrite: false })));
+  glass.position.y = 0.11; g.add(glass);
+  const flame = new THREE.Mesh(TGEO.lanternFlame || (TGEO.lanternFlame = new THREE.SphereGeometry(0.035, 8, 6)), MATS.lfl || (MATS.lfl = new THREE.MeshBasicMaterial({ color: '#fff0b0', toneMapped: false })));
+  flame.position.y = 0.1; flame.scale.y = 1.6; g.add(flame);
+  g.userData.noBatch = true; return g;
 }

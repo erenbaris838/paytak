@@ -67,6 +67,8 @@ export class Weather {
   set(type, instant) {
     if (!P[type]) type = 'clear';
     if (type === this.type && !instant) return;
+    // a rainbow comes out when the rain stops
+    this.rainbowT = !instant && (this.type === 'rain' || this.type === 'storm') && (type === 'clear' || type === 'cloudy') ? 75 : 0;
     this.type = type; this.tcol.set(TINT[type] || '#ffffff');
     if (instant) { Object.assign(this.cur, P[type]); WET.value = type === 'rain' || type === 'storm' ? 1 : 0; SNOWC.value = type === 'snow' ? 0.85 : 0; }
   }
@@ -104,7 +106,29 @@ export class Weather {
     // surfaces get wet over a few seconds and dry slowly; snow builds up gradually
     WET.value += ((this.type === 'rain' || this.type === 'storm' ? 1 : 0) - WET.value) * Math.min(1, dt * (WET.value < 0.5 ? 0.12 : 0.05));
     SNOWC.value += ((this.type === 'snow' ? 0.85 : 0) - SNOWC.value) * Math.min(1, dt * 0.05);
+    this.rainbow(dt, cam);
     this.apply();
+  }
+  rainbow(dt, cam) {
+    if (this.rainbowT > 0) this.rainbowT -= dt;
+    const g = this.g, T = this.rainbowT || 0, on = T > 0 && g.theme && g.theme.sea && (g.nightK || 0) < 0.3 ? Math.max(0, Math.min(1, (75 - T) / 12, T / 15)) * (1 - this.cur.rain) : 0;
+    if (on <= 0.002) { if (this.bow) this.bow.visible = false; return; }
+    if (!this.bow) {
+      const geo = new THREE.RingGeometry(92, 100, 96, 1, 0, Math.PI);
+      const mat = new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform float uA; varying vec2 vP;
+          vec3 hue(float h){ return clamp(vec3(abs(h * 6.0 - 3.0) - 1.0, 2.0 - abs(h * 6.0 - 2.0), 2.0 - abs(h * 6.0 - 4.0)), 0.0, 1.0); }
+          void main(){ float t = (length(vP) - 92.0) / 8.0, a = atan(vP.y, vP.x) / 3.14159265;
+            float al = uA * smoothstep(0.0, 0.22, t) * smoothstep(1.0, 0.78, t) * smoothstep(0.0, 0.1, a) * smoothstep(1.0, 0.9, a);
+            gl_FragColor = vec4(hue((1.0 - t) * 0.78), al); }` });
+      this.bow = new THREE.Mesh(geo, mat); this.bow.frustumCulled = false; this.bow.renderOrder = 2; g.scene.add(this.bow);
+    }
+    // centred on the point opposite the sun (kept low enough that the bow always shows above the horizon)
+    const s = g.sun, d = this._bd || (this._bd = new V3()); d.copy(s.position).sub(s.target.position).normalize();
+    const hx = -d.x, hz = -d.z, hl = Math.hypot(hx, hz) || 1, el = Math.min(0.32, Math.asin(Math.max(0, Math.min(1, d.y)))), D = 330, c = cam.position;
+    this.bow.position.set(c.x + hx / hl * D * Math.cos(el), c.y - D * Math.sin(el), c.z + hz / hl * D * Math.cos(el));
+    this.bow.lookAt(c); this.bow.scale.setScalar(D * 0.9 / 100); this.bow.material.uniforms.uA.value = on * 0.42; this.bow.visible = true;
   }
   apply() {
     const B = this.base; if (!B) return;
