@@ -18,7 +18,7 @@ export const GIFTS = 12;
 const V3 = THREE.Vector3, PI = Math.PI;
 let TERRAIN = null;
 export const terrain = () => TERRAIN || (TERRAIN = buildTerrain());
-const LV_COL = { meadow: ['#7fd36b', '#ffffff'], windmill: ['#4f9dff', '#ffffff'], castle: ['#ff6b57', '#ffd04d'], storm: ['#a67cff', '#ffd04d'], lighthouse: ['#3fcf86', '#ffffff'], park: ['#ff6fae', '#ffd04d'] };
+const LV_COL = { meadow: ['#7fd36b', '#ffffff'], windmill: ['#4f9dff', '#ffffff'], castle: ['#ff6b57', '#ffd04d'], storm: ['#a67cff', '#ffd04d'], lighthouse: ['#3fcf86', '#ffffff'], park: ['#ff6fae', '#ffd04d'], gauntlet: ['#ffb347', '#4f9dff'], sky: ['#9ad8ff', '#ffffff'], lava: ['#ff5a1a', '#3d3538'] };
 const NOFX = { emit() {}, puff() {}, dust() {}, sparkle() {}, confetti() {}, bits() {}, stars() {} };
 
 function heightTex(T) {
@@ -38,6 +38,12 @@ function buildWorld(B, surv) {
   const roadPts = [];
   T.roads.forEach((R, k) => { B.root.add(roadMesh(R.pts.map(p => ({ x: p.x, y: p.y + 0.05 + k * 0.012, z: p.z })), R.w, R.closed)); for (const p of R.pts) roadPts.push(p); });
   const nearRoad = (x, z, d) => { for (const p of roadPts) if (Math.abs(p.x - x) < d && Math.abs(p.z - z) < d && Math.hypot(p.x - x, p.z - z) < d) return true; return false; };
+  // keep lamps, signs and benches off the asphalt: anything placed on a road is nudged to the roadside
+  const segs = []; for (const R0 of T.roads) { const P = R0.pts, L = P.length; for (let i = 0; i < (R0.closed ? L : L - 1); i++) segs.push([P[i], P[(i + 1) % L], R0.w]); }
+  B.roadGap = (x, z) => { let best = 1e9, bp = null; for (const [a, b, w] of segs) { if (Math.abs(a.x - x) > 60 && Math.abs(b.x - x) > 60) continue; const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)), px = a.x + dx * t, pz = a.z + dz * t, d = Math.hypot(x - px, z - pz) - w / 2; if (d < best) { best = d; bp = [px, pz, -dz / Math.sqrt(l2), dx / Math.sqrt(l2)]; } } return { d: best, p: bp }; };
+  const onBridge = (x, z) => x > BRIDGE.x1 - 1 && x < BRIDGE.x3 + 1 && Math.abs(z - BRIDGE.z) < BRIDGE.w;
+  B.offRoad = (x, z, r = 0.5) => { if (onBridge(x, z)) return [x, z]; for (let it = 0; it < 3; it++) { const g = B.roadGap(x, z); if (g.d >= r + 0.3) break; let nx = x - g.p[0], nz = z - g.p[1], L = Math.hypot(nx, nz); if (L < 0.05) { nx = g.p[2]; nz = g.p[3]; L = 1; } const push = r + 0.35 - g.d; x += nx / L * push; z += nz / L * push; } return [x, z]; };
+  { const lamp0 = B.lamp.bind(B), sign0 = B.sign.bind(B); B.lamp = (x, y, z, ...a) => { const [nx, nz] = B.offRoad(x, z, 0.45); return lamp0(nx, y + (onBridge(x, z) ? 0 : T.at(nx, nz) - T.at(x, z)), nz, ...a); }; B.sign = (x, y, z, ...a) => { const [nx, nz] = B.offRoad(x, z, 1.3); return sign0(nx, y + (onBridge(x, z) ? 0 : T.at(nx, nz) - T.at(x, z)), nz, ...a); }; }
   bridge(B, T);
   town(B, T, r);
   harbour(B, T, r);
@@ -103,8 +109,8 @@ function snowman(B, x, y, z, yaw) {
 }
 function winter(B, T) {
   B.festive = true; B.gifts = [];
-  const cx = TOWN.x, cz = 18, a = 0.52, py = T.at(cx, cz) + 0.12; xmasTree(B, cx + Math.cos(a) * 12.5, py, cz + Math.sin(a) * 12.5);
-  { const b = PI - 0.52; snowman(B, cx + Math.cos(b) * 12.5, py, cz + Math.sin(b) * 12.5, 0.6); }
+  const cx = TOWN.x, cz = 18, a = PI / 4, py = T.at(cx, cz) + 0.12; xmasTree(B, cx + Math.cos(a) * 13.4, py, cz + Math.sin(a) * 13.4);
+  { const b = PI * 0.75; snowman(B, cx + Math.cos(b) * 13.4, py, cz + Math.sin(b) * 13.4, 0.6); }
   // gifts: spread along the road shoulders, as far from each other as possible (the same on every machine)
   const pts = []; for (const Rd of T.roads) { const P = Rd.pts; for (let i = 2; i < P.length - 2; i += 3) { const p = P[i], q = P[i + 1], d = Math.hypot(q.x - p.x, q.z - p.z) || 1, side = i % 2 ? 1 : -1, off = Rd.w / 2 + 1.6, x = p.x - (q.z - p.z) / d * off * side, z = p.z + (q.x - p.x) / d * off * side, y = T.at(x, z); if (y > 0.9 && Math.abs(y - p.y) < 1.2 && Math.hypot(x - cx, z - cz) > 20) pts.push({ x, y, z }); } }
   const pick = [{ x: SPAWN.x, z: SPAWN.z }];
@@ -122,10 +128,10 @@ function bridge(B, T) {
   const { x1, x2, x3, z, y, w } = BRIDGE, L = x2 - x1;
   B.block((x1 + x2) / 2, y - 0.3, z, L, 0.6, w, { mat: 'stoneplain' });
   B.ramp((x2 + x3) / 2, 1.5, z, w, x3 - x2 + 0.4, y - 1.5, -PI / 2, { mat: 'stoneplain' });
-  B.root.add(roadMesh([{ x: x1, y: y + 0.02, z }, { x: x2, y: y + 0.02, z }], w - 0.6, false));
-  for (let x = x1 + 6; x < x2 - 2; x += 10) for (const s of [-1, 1]) B.cyl(x, -4.5 + (y - 0.6) / 2 + 2, z + s * 3.2, 0.55, y + 8.4, { mat: 'stoneplain' });
+  B.root.add(roadMesh([{ x: x1, y: y + 0.02, z }, { x: x2, y: y + 0.02, z }], w - 1.2, false));
+  for (let x = x1 + 6; x < x2 - 2; x += 10) for (const s of [-1, 1]) B.cyl(x, -4.5 + (y + 3.9) / 2, z + s * 3.2, 0.55, y + 3.9, { mat: 'stoneplain' });
   for (const s of [-1, 1]) { B.fence(x1 + 2, z + s * (w / 2 - 0.15), x2, z + s * (w / 2 - 0.15), y, { mat: 'white' }); }
-  for (let x = x1 + 4; x < x2; x += 16) for (const s of [-1, 1]) B.lamp(x, y, z + s * (w / 2 - 0.5), 3.2);
+  for (let x = x1 + 4; x < x2; x += 16) for (const s of [-1, 1]) B.lamp(x, y, z + s * (w / 2 - 0.12), 3.2);
 }
 const PASTEL = ['#f7d9a8', '#f4b9a8', '#bfe0f5', '#d6efc4', '#f3e3f7', '#ffe9a8', '#e8d4c0', '#c9e6e2'];
 function town(B, T, r) {
@@ -137,7 +143,12 @@ function town(B, T, r) {
   const wmat = new THREE.MeshStandardMaterial({ color: '#6fd3ea', emissive: '#2a8fb8', emissiveIntensity: 0.25, roughness: 0.1, transparent: true, opacity: 0.85 });
   const pool = new THREE.Mesh(new THREE.CircleGeometry(3.1, 32), wmat); pool.rotation.x = -PI / 2; pool.position.set(cx, y + 0.72, cz); B.root.add(pool);
   B.anim.push(() => { if (Math.random() < 0.6) { const a = Math.random() * 6.28; B.gfx.fx.emit({ p: new V3(cx, y + 2.85, cz), v: new V3(Math.cos(a) * 1.4, 2.6 + Math.random(), Math.sin(a) * 1.4), life: 1.1, size: 0.06, col: '#bfefff', g: -9, drag: 0.2 }); } });
-  for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2 + 0.26; bench(B, cx + Math.cos(a) * 9.5, y, cz + Math.sin(a) * 9.5, -a + PI / 2); }
+  // the two streets cross here: a roundabout lane runs round the fountain and the benches sit between the street mouths
+  { const ring = []; for (let i = 0; i < 32; i++) { const a = i / 32 * PI * 2; ring.push({ x: cx + Math.cos(a) * 8, y: y + 0.23, z: cz + Math.sin(a) * 8 }); } const lift = m => { m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.polygonOffset = true; o.material.polygonOffsetFactor = -8; o.material.polygonOffsetUnits = -8; } }); B.root.add(m); };
+    lift(roadMesh(ring, 5.6, true));
+    // the streets carry on across the paving up to the roundabout
+    for (const Rd of T.roads) { let run = []; const flush = () => { if (run.length > 1) lift(roadMesh(run, Rd.w, false)); run = []; }; for (const q of Rd.pts) { const d = Math.hypot(q.x - cx, q.z - cz); if (d > 10.2 && d < 17.6) run.push({ x: q.x, y: y + 0.23, z: q.z }); else flush(); } flush(); } }
+  for (let i = 0; i < 8; i++) { const a = (i * 2 + 1) / 16 * PI * 2 + (i % 2 ? 0.12 : -0.12); if (i === 0 || i === 3) continue; bench(B, cx + Math.cos(a) * 14, y, cz + Math.sin(a) * 14, -a + PI / 2); }
   for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; B.lamp(cx + Math.cos(a) * 15.5, y, cz + Math.sin(a) * 15.5, 3); }
   // houses along the two streets
   const houses = [];
@@ -163,6 +174,7 @@ function town(B, T, r) {
   const bx = -50, bz = 46, by = T.at(bx, bz); B.block(bx, by + 0.1, bz + 6, 3.2, 0.2, 16, { mat: 'wood' }); B.pins(bx, by + 0.2, bz + 11, 0); B.ball(bx, by + 0.2, bz, 0.5, { color: '#2b3140', density: 30, bounce: 0.1 });
 }
 function bench(B, x, y, z, yaw) {
+  if (B.offRoad) [x, z] = B.offRoad(x, z, 1.0);
   const g = new THREE.Group(), w = B.M.get('wood'), m = B.M.get('rubber');
   const seat = new THREE.Mesh(boxUV(1.8, 0.1, 0.5, 1), w); seat.position.y = 0.48; g.add(seat); const back = new THREE.Mesh(boxUV(1.8, 0.45, 0.08, 1), w); back.position.set(0, 0.8, -0.22); g.add(back);
   for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.45), m); l.position.set(s * 0.8, 0.24, 0); g.add(l); }
@@ -185,8 +197,7 @@ function harbour(B, T, r) {
   }
   B.sign(-2, y, 123.6, 0, 'wHarbour');
   // warehouses, containers, a crane
-  const wy = T.at(46, 108);
-  B.house(46, wy - 0.2, 104, 12, 9, 5.5, 0.1, { wall: '#c9d6e3' }); B.house(62, T.at(62, 98) - 0.2, 96, 9, 8, 4.5, 0.3, { wall: '#e3c9b4' });
+  B.house(41.3, T.at(41.3, 93.5) - 0.2, 93.5, 12, 9, 5.5, 0.1, { wall: '#c9d6e3' }); B.house(58.9, T.at(58.9, 90.9) - 0.2, 90.9, 9, 8, 4.5, 0.3, { wall: '#e3c9b4' });
   const cc = ['#d9433a', '#2d6fb6', '#3fae6e', '#f0a830'];
   for (let i = 0; i < 6; i++) { const x = 28 + (i % 3) * 3.2, z = 112 + Math.floor(i / 3) * 7, gy = T.at(x, z); B.block(x, gy + 1.3, z, 2.8, 2.6, 6, { mat: cc[i % 4] }); if (i < 2) B.block(x, gy + 3.9, z, 2.8, 2.6, 6, { mat: cc[(i + 2) % 4] }); }
   const crane = new THREE.Group(), cm = B.M.get('#f0a830'); const mast = new THREE.Mesh(new THREE.BoxGeometry(0.8, 12, 0.8), cm); mast.position.y = 6; crane.add(mast); const jib = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 14), cm); jib.position.set(0, 12, 4); crane.add(jib); B.shadow(crane); B.add(crane, 22, T.at(22, 118), 118); B.staticCol(B.cylDesc(6, 0.5), 22, T.at(22, 118) + 6, 118);
@@ -194,9 +205,9 @@ function harbour(B, T, r) {
 }
 function beachIsland(B, T, r) {
   const cx = 285, cz = 30;
-  for (let i = 0; i < 46; i++) { const a = r() * PI * 2, d = 0.55 + r() * 0.42, x = cx + Math.cos(a) * 84 * d, z = cz + Math.sin(a) * 62 * d, y = T.at(x, z); if (y < 0.6) continue; palm(B, x, y, z, 0.8 + r() * 0.5, i); }
+  for (let i = 0; i < 46; i++) { const a = r() * PI * 2, d = 0.55 + r() * 0.42, x = cx + Math.cos(a) * 84 * d, z = cz + Math.sin(a) * 62 * d, y = T.at(x, z); if (y < 0.6 || B.roadGap(x, z).d < 1.6) continue; palm(B, x, y, z, 0.8 + r() * 0.5, i); }
   const cols = ['#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#ff8ac2'];
-  for (let i = 0; i < 9; i++) { const a = -0.4 + i * 0.32, x = cx + Math.cos(a + PI / 2) * 70, z = cz + Math.sin(a + PI / 2) * 52, y = T.at(x, z); if (y < 0.4) continue; umbrella(B, x, y, z, cols[i % 5]); }
+  for (let i = 0; i < 9; i++) { const a = -0.4 + i * 0.32, x = cx + Math.cos(a + PI / 2) * 70, z = cz + Math.sin(a + PI / 2) * 52, y = T.at(x, z); if (y < 0.4 || B.roadGap(x, z).d < 2) continue; umbrella(B, x, y, z, cols[i % 5]); }
   // lifeguard tower with a star on top
   const tx = 300, tz = 30 + 50, ty = T.at(tx, tz);
   for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.cyl(tx + ox, ty + 1.6, tz + oz, 0.12, 3.2, { mat: 'white' });
@@ -210,7 +221,7 @@ function beachIsland(B, T, r) {
   const rx = 250, rz = 30, ry = T.at(rx, rz - 8); B.ramp(rx, ry - 0.1, rz - 8, 6, 12, 3.4, 0, { mat: 'wood' }); B.sign(rx + 5, ry, rz - 14, 0, 'wJump');
   B.sign(cx - 12, T.at(cx - 12, cz - 26), cz - 26, PI, 'wBeach');
   // beach hut
-  B.house(318, T.at(318, 4) - 0.1, 4, 6, 5, 3, -0.3, { wall: '#ffe2a6' });
+  B.house(316.5, T.at(316.5, 7.7) - 0.1, 7.7, 6, 5, 3, -0.3, { wall: '#ffe2a6' });
 }
 function palm(B, x, y, z, s, seed) { (B.trees || (B.trees = [])).push({ x, y, z, wood: 6 }); const p = palmMesh(B.M, s, seed); B.add(p, x, y, z); B.staticCol(B.cylDesc(1.6 * s, 0.22 * s), x, y + 1.6 * s, z); }
 function umbrella(B, x, y, z, col) {
@@ -260,6 +271,7 @@ function station(B, T, S, idx) {
     st.cd -= dt; const on = B.players.filter(p => !p.seat && Math.hypot(p.cur.p.x - S.x, p.cur.p.z - S.z) < 1.6 && p.cur.p.y > top - 0.5 && p.cur.p.y < top + 3);
     if (on.length && st.cd <= 0) { const b4 = st.t; st.t += dt; if (Math.floor(st.t * 2) > Math.floor(b4 * 2)) B.ev('ptick', { x: S.x, y: top, z: S.z }, on[0].slot, st.t); if (st.t >= 1.6) { st.t = 0; st.cd = 6; B.ev('portal', { x: S.x, y: top, z: S.z }, on[0].slot, idx); } } else st.t = Math.max(0, st.t - dt * 2);
   } });
+  if (S.compact) return;
   if (B.gfx.quality !== 'low' && def) replica(B, def, S.x, S.z + 0, y + S.h, S.yaw);
   skyStairs(B, S, idx, lvIdx, y, y + S.h);
 }
@@ -269,7 +281,8 @@ function skyStairs(B, S, idx, lvIdx, y0, topY) {
   const R0 = 7.2, dA = 0.46, rise = 1.05, endY = topY - 10, n = Math.max(0, Math.floor((endY - (y0 + rise)) / rise));
   for (let i = 0; i <= n; i++) {
     const th = -Math.PI / 2 - (n - i) * dA, hy = endY - (n - i) * rise, big = i % 10 === 5;
-    const [x, z] = W(R0 * Math.sin(th), R0 * Math.cos(th));
+    // the lowest steps tuck in toward the station where they would hang over a road
+    let rr = R0, [x, z] = W(rr * Math.sin(th), rr * Math.cos(th)); if (B.roadGap && hy - y0 < 3.4) while (rr > 5.7 && B.roadGap(x, z).d < 1.7) { rr -= 0.3; [x, z] = W(rr * Math.sin(th), rr * Math.cos(th)); }
     B.block(x, hy - 0.25, z, big ? 3.4 : 2.3, 0.5, big ? 3.4 : 2.3, { mat: i % 2 ? 'wood' : 'stoneplain', rot: S.yaw - th });
   }
   for (let k = 1; k <= 9; k++) { const [x, z] = W(-R0 - 2.25 * k, 0); B.block(x, endY + k * rise - 0.25, z, 2.3, 0.5, 2.3, { mat: k % 2 ? 'wood' : 'stoneplain', rot: S.yaw }); }
@@ -388,7 +401,7 @@ function football(B, T) {
 
 /* ---------------- trees, rocks, grass ---------------- */
 function scatter(B, T, r, nearRoad) {
-  const avoid = [[TOWN.x, 18, 30], [40, -34, 26], [-8, 126, 30], [MOUNTAIN.x, MOUNTAIN.z, 6], [40, 108, 22], [18, -16, 14], [-50, 52, 10]].concat(STATIONS.map(s => [s.x, s.z, 9]));
+  const avoid = [[TOWN.x, 18, 30], [40, -34, 26], [-8, 126, 30], [MOUNTAIN.x, MOUNTAIN.z, 6], [40, 108, 22], [50, 92, 17], [18, -16, 14], [-50, 52, 10]].concat(STATIONS.map(s => [s.x, s.z, 9]));
   const ok = (x, z) => !avoid.some(([ax, az, ar]) => Math.hypot(x - ax, z - az) < ar);
   let n = 0;
   for (let i = 0; i < 900 && n < 210; i++) {

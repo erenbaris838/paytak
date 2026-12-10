@@ -50,14 +50,18 @@ const ZGEO = {};
 function zombieGeo(kind, v) {
   const key = kind + ':' + v; if (ZGEO[key]) return ZGEO[key];
   const r = mulberry(kind * 97 + v * 13 + 5), pick = a => a[Math.floor(r() * a.length)];
-  const skin = kind === 3 ? '#6f8a5c' : kind === 1 ? '#a4ad94' : pick(SKIN), cloth = kind === 2 ? '#5a4632' : kind === 3 ? '#5b1f2a' : kind === 1 ? pick(['#3a3f4a', '#4a3a3a', '#2f3b33']) : pick(CLOTH), pants = kind === 2 ? '#4a3f38' : pick(PANTS), blood = '#4a1414', shoe = '#2b2622';
-  const W = kind === 2 ? 0.82 : kind === 1 ? 0.52 : 0.62, D = kind === 2 ? 0.46 : 0.34, ARM = kind === 2 ? 0.12 : kind === 1 ? 0.075 : 0.085, SH = kind === 2 ? 0.5 : 0.38;
+  const skin = kind === 6 ? '#8b8680' : kind === 5 ? '#b7bca4' : kind === 4 ? '#88b04f' : kind === 3 ? '#6f8a5c' : kind === 1 ? '#a4ad94' : pick(SKIN);
+  const cloth = kind === 6 ? '#77726c' : kind === 5 ? '#8f9480' : kind === 4 ? '#3f5230' : kind === 2 ? '#5a4632' : kind === 3 ? '#5b1f2a' : kind === 1 ? pick(['#3a3f4a', '#4a3a3a', '#2f3b33']) : pick(CLOTH);
+  const pants = kind === 6 ? '#625e59' : kind === 5 ? '#5b5f4e' : kind === 4 ? '#3a4430' : kind === 2 ? '#4a3f38' : pick(PANTS), blood = kind === 4 ? '#8ad13a' : kind === 6 ? '#ff8a2a' : '#4a1414', shoe = kind === 6 ? '#55514c' : '#2b2622';
+  const W = kind === 6 ? 0.98 : kind === 4 ? 0.78 : kind === 2 ? 0.82 : kind === 1 || kind === 5 ? 0.52 : 0.62, D = kind === 6 ? 0.6 : kind === 4 ? 0.56 : kind === 2 ? 0.46 : 0.34, ARM = kind === 6 ? 0.15 : kind === 2 ? 0.12 : kind === 5 ? 0.065 : kind === 1 ? 0.075 : 0.085, SH = kind === 6 ? 0.58 : kind === 2 ? 0.5 : 0.38;
   // torso (spine pivot at the waist, y = 0)
   const t = new Bld();
   t.add(new THREE.CapsuleGeometry(0.5, 0.5, 6, 14), cloth, 0, 0.36, 0, 0, 0, 0, W, 0.62, D * 1.45);
   t.add(B(W * 0.92, 0.22, D * 0.95), pants, 0, -0.04, 0); // belt line / hips
   if (kind === 2) { t.add(S(0.34), cloth, 0, 0.2, 0.12, 0, 0, 0, 1.15, 0.9, 0.85); t.add(B(0.1, 0.5, 0.04), '#3a2d22', -0.2, 0.42, D / 2 + 0.06); t.add(B(0.1, 0.5, 0.04), '#3a2d22', 0.2, 0.42, D / 2 + 0.06); }
   if (kind === 1) t.add(S(0.22, 14, 8), cloth, 0, 0.82, -0.14, 0, 0, 0, 1.1, 0.9, 0.8); // hood down the back
+  if (kind === 4) { t.add(S(0.34, 14, 10), skin, 0, 0.3, 0.16, 0, 0, 0, 1.1, 1, 0.9); for (let i = 0; i < 5; i++) t.add(S(0.07 + r() * 0.05, 8, 6), '#b6e05a', (r() - 0.5) * 0.6, 0.15 + r() * 0.5, 0.3 + r() * 0.1, 0, 0, 0, 1, 1, 0.7, 0.3); } // bloated, glowing boils
+  if (kind === 6) { for (let i = 0; i < 9; i++) t.add(new THREE.DodecahedronGeometry(0.16 + r() * 0.1, 0), r() < 0.5 ? '#6e6a65' : '#9a958e', (r() - 0.5) * W, 0.1 + r() * 0.7, (r() < 0.5 ? -1 : 1) * D * 0.55, r() * 3, r() * 3, 0, 1, 1, 1, 0.3); t.add(S(0.08, 8, 6), '#ff8a2a', 0, 0.42, D * 0.62, 0, 0, 0, 1.4, 1, 0.4, 0); } // a stone body with a glowing core
   if (kind === 3) { t.add(new THREE.CylinderGeometry(0.34, 0.5, 0.95, 12, 1, true), cloth, 0, 0.32, -0.02); t.add(new THREE.TorusGeometry(0.26, 0.05, 6, 16), '#c9a227', 0, 0.74, 0, Math.PI / 2, 0, 0); }
   for (let i = 0; i < 6; i++) t.add(B(0.09 + r() * 0.06, 0.12 + r() * 0.16, 0.03), cloth, -W / 2 + 0.06 + i * (W - 0.12) / 5, 0.03 - r() * 0.05, (i % 2 ? 1 : -1) * (D / 2 + 0.01), 0, 0, (r() - 0.5) * 0.5, 1, 1, 1, 0.3);
   for (let i = 0; i < 3; i++) t.add(S(0.06 + r() * 0.06, 8, 6), blood, (r() - 0.5) * W * 0.7, 0.2 + r() * 0.4, D / 2 + 0.005, 0, 0, 0, 1, 1, 0.15, 0.4);
@@ -65,30 +69,34 @@ function zombieGeo(kind, v) {
   t.add(S(0.11, 10, 8), skin, 0, 0.66, D / 2 - 0.02, 0, 0, 0, 1.4, 0.6, 0.4); // collar skin
   // head (pivot at the neck top)
   const h = new Bld();
+  if (kind === 6) h.add(new THREE.DodecahedronGeometry(0.27, 0), skin, 0, 0.17, 0, 0.3, 0.6, 0, 1.1, 0.9, 1); else
   h.add(S(0.24, 20, 16), skin, 0, 0.18, 0, 0, 0, 0, 1, 1.12, 1);
+  if (kind === 4) h.add(S(0.1, 10, 8), '#9be04a', 0, 0.0, 0.2, 0, 0, 0, 1.3, 0.8, 0.5, 0.1); // a swollen, dripping mouth
   h.add(B(0.28, 0.11, 0.23), skin, 0, -0.02, 0.05, 0.12, 0, 0); // jaw
   h.add(B(0.14, 0.03, 0.03), '#2a0f0f', 0, 0.06, 0.225); // mouth
   for (let i = 0; i < 4; i++) h.add(B(0.022, 0.03, 0.02), '#d8cfb0', -0.045 + i * 0.03, 0.075, 0.232, 0, 0, (r() - 0.5) * 0.4); // teeth
   h.add(CO(0.035, 0.08, 6), skin, 0, 0.15, 0.25, Math.PI / 2, 0, 0); // nose
   for (const s of [-1, 1]) { h.add(S(0.06, 10, 8), '#1a1410', s * 0.09, 0.2, 0.19, 0, 0, 0, 1, 0.8, 0.5, 0.1); h.add(S(0.055, 8, 6), skin, s * 0.235, 0.17, 0, 0, 0, 0, 0.45, 1, 0.7); }
-  if (kind !== 1 && kind !== 2) for (let i = 0; i < 7; i++) { const a = r() * Math.PI * 2, b = 0.2 + r() * 0.9; h.add(S(0.07 + r() * 0.05, 8, 6), pick(['#2a221c', '#3a2e24', '#4a3b2b']), Math.cos(a) * Math.sin(b) * 0.22, 0.18 + Math.cos(b) * 0.25, Math.sin(a) * Math.sin(b) * 0.22 - 0.03, 0, 0, 0, 1, 0.55, 1, 0.3); }
+  if (kind === 0 || kind === 3) for (let i = 0; i < 7; i++) { const a = r() * Math.PI * 2, b = 0.2 + r() * 0.9; h.add(S(0.07 + r() * 0.05, 8, 6), pick(['#2a221c', '#3a2e24', '#4a3b2b']), Math.cos(a) * Math.sin(b) * 0.22, 0.18 + Math.cos(b) * 0.25, Math.sin(a) * Math.sin(b) * 0.22 - 0.03, 0, 0, 0, 1, 0.55, 1, 0.3); }
   if (kind === 2) for (let i = 0; i < 5; i++) h.add(B(0.012, 0.012, 0.07), '#2a1a14', -0.06 + i * 0.03, 0.4, 0.05, 0, 0.3, 0); // stitches on the bald head
   if (kind === 3) { h.add(new THREE.CylinderGeometry(0.2, 0.24, 0.16, 10, 1, true), '#ffcf4d', 0, 0.48, 0); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; h.add(CO(0.04, 0.12, 5), '#ffcf4d', Math.cos(a) * 0.21, 0.6, Math.sin(a) * 0.21); } h.add(S(0.11, 10, 8), '#5a5148', 0, -0.06, 0.12, 0, 0, 0, 1.3, 1.6, 0.6, 0.3); }
   const e = new Bld(); for (const s of [-1, 1]) e.add(S(0.034, 8, 6), '#ffffff', s * 0.09, 0.2, 0.225, 0, 0, 0, 1, 1, 1, 0);
   // arms: upper arm hangs from the shoulder, forearm + hand from the elbow
   const ua = new Bld().add(K(ARM, 0.3), cloth, 0, -0.2, 0).add(S(ARM * 1.25, 10, 8), cloth, 0, -0.02, 0).geo();
-  const fa = new Bld().add(K(ARM * 0.88, 0.3), skin, 0, -0.2, 0).add(S(ARM * 1.05, 10, 8), skin, 0, -0.42, 0.01, 0, 0, 0, 1, 1.2, 0.8);
+  const fa = new Bld().add(K(ARM * 0.88, kind === 5 ? 0.46 : 0.3), skin, 0, kind === 5 ? -0.28 : -0.2, 0).add(S(ARM * 1.05, 10, 8), skin, 0, kind === 5 ? -0.58 : -0.42, 0.01, 0, 0, 0, 1, 1.2, 0.8);
   for (let i = 0; i < 3; i++) fa.add(K(0.018, 0.07, 5), skin, -0.03 + i * 0.03, -0.5, 0.03, 0.3, 0, 0);
   // legs: thigh from the hip, shin + foot from the knee
-  const th = new Bld().add(K(kind === 2 ? 0.13 : 0.1, 0.3), pants, 0, -0.2, 0).geo();
-  const sn = new Bld().add(K(kind === 2 ? 0.11 : 0.088, 0.28), pants, 0, -0.19, 0).add(B(0.16, 0.1, 0.28), shoe, 0, -0.4, 0.05, 0, 0, 0, kind === 2 ? 1.2 : 1, 1, 1, 0.1);
+  const th = new Bld().add(K(kind === 2 || kind === 6 ? 0.14 : kind === 5 ? 0.08 : 0.1, 0.3), pants, 0, -0.2, 0).geo();
+  const sn = new Bld().add(K(kind === 2 || kind === 6 ? 0.12 : kind === 5 ? 0.07 : 0.088, 0.28), pants, 0, -0.19, 0).add(B(0.16, 0.1, 0.28), shoe, 0, -0.4, 0.05, 0, 0, 0, kind === 2 || kind === 6 ? 1.25 : 1, 1, 1, 0.1);
   return (ZGEO[key] = { torso: t.geo(), head: h.geo(), eyes: e.geo(), ua, fa: fa.geo(), th, sn: sn.geo(), W, D, SH });
 }
+const EYE = { 4: '#a6ff3a', 6: '#ff9a2a' };
 export function zombieRig(kind = 0, seed = 0) {
   const G = zombieGeo(kind, Math.abs(seed) % 4), mat = zMat(), g = new THREE.Group(), root = new THREE.Group(); g.add(root);
+  const em = EYE[kind] ? (MATS['eye' + kind] || (MATS['eye' + kind] = new THREE.MeshBasicMaterial({ color: EYE[kind], toneMapped: false }))) : eyeMat();
   const M = (geo, parent, x = 0, y = 0, z = 0, m = mat) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = m === mat; o.receiveShadow = false; parent.add(o); return o; };
   const spine = new THREE.Group(); spine.position.y = 0.9; root.add(spine); const torso = M(G.torso, spine);
-  const head = new THREE.Group(); head.position.y = 0.83; spine.add(head); const skull = M(G.head, head); M(G.eyes, head, 0, 0, 0, eyeMat());
+  const head = new THREE.Group(); head.position.y = 0.83; spine.add(head); const skull = M(G.head, head); M(G.eyes, head, 0, 0, 0, em);
   const arms = [], legs = [], parts = [torso, skull];
   for (const s of [-1, 1]) {
     const sh = new THREE.Group(); sh.position.set(s * G.SH, 0.6, 0); spine.add(sh); parts.push(M(G.ua, sh));
@@ -96,7 +104,7 @@ export function zombieRig(kind = 0, seed = 0) {
     const hip = new THREE.Group(); hip.position.set(s * 0.15, 0.84, 0); root.add(hip); parts.push(M(G.th, hip));
     const kn = new THREE.Group(); kn.position.y = -0.41; hip.add(kn); parts.push(M(G.sn, kn)); legs.push({ hip, kn, s });
   }
-  g.userData = { root, spine, head, arms, legs, parts, kind, phase: Math.random() * 6, lean: 0, look: 0, matK: 0, noBatch: true };
+  g.userData = { root, spine, head, arms, legs, parts, kind, style: kind === 4 ? 0 : kind === 5 ? 1 : kind === 6 ? 2 : kind, phase: Math.random() * 6, lean: 0, look: 0, matK: 0, noBatch: true };
   return g;
 }
 // material state: 0 normal, 1 burning, 2 hit flash
@@ -105,7 +113,7 @@ export function zombieShadows(m, on) { const u = m.userData; if (u.shadow === on
 const lerp = (a, b, k) => a + (b - a) * k;
 // o: { sp: ground speed / scale, run, atk (0..1, 1 = swing start), hurt (0..1), dead (seconds, -1 alive), rise (0 = in the ground .. 1 = up), t, dt }
 export function animZombie(m, o) {
-  const u = m.userData, k = u.kind, dt = o.dt, walk = Math.min(1, o.sp / (k === 1 ? 3 : 1.8));
+  const u = m.userData, k = u.style ?? u.kind, dt = o.dt, walk = Math.min(1, o.sp / (k === 1 ? 3 : 1.8));
   u.phase += dt * (k === 2 ? 1.2 : 1.6 + o.sp * (k === 1 ? 2.6 : 2.4)) * (o.rise < 1 ? 0.3 : 1);
   const ph = u.phase, s1 = Math.sin(ph), c1 = Math.cos(ph);
   // legs: thighs swing, knees fold on the back swing; runners lift their knees, brutes stomp
@@ -232,10 +240,14 @@ export function toolGeo(name) {
   else if (name === 'rod') { b.add(C(0.012, 0.025, 1.5, 6), wood, 0, 0.65, 0).add(new THREE.TorusGeometry(0.04, 0.012, 5, 10), '#555', 0.035, 0.12, 0, 0, Math.PI / 2, 0); }
   else if (name === 'bow') { b.add(new THREE.TorusGeometry(0.5, 0.022, 5, 18, Math.PI * 0.75), wood, -0.32, 0, 0, 0, 0, -Math.PI * 0.375).add(C(0.004, 0.004, 0.92, 3), '#e8e2d0', 0.04, 0, 0).add(C(0.028, 0.028, 0.14, 7), dark, 0.18, 0, 0); }
   else if (name === 'arrow') { b.add(C(0.01, 0.01, 0.7, 5), '#a07a4a', 0, 0.35, 0).add(CO(0.022, 0.07, 4), steel, 0, 0.73, 0).add(B(0.004, 0.09, 0.05), '#d8432f', 0, 0.04, 0.02).add(B(0.004, 0.09, 0.05), '#f2ead8', 0, 0.04, -0.02); }
+  else if (name === 'battleaxe') { b.add(C(0.03, 0.035, 1.05, 7), wood, 0, 0.42, 0); for (const sd of [-1, 1]) b.add(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 14, 1, false, 0, Math.PI), steel, 0, 0.86, sd * 0.06, 0, sd > 0 ? 0 : Math.PI, Math.PI / 2, 1, 1, 1, 0.08); b.add(C(0.05, 0.05, 0.16, 8), dark, 0, 0.86, 0).add(CO(0.035, 0.12, 6), steel, 0, 1.0, 0); }
+  else if (name === 'rifle') { b.add(B(0.07, 0.32, 0.13), wood, 0, -0.12, -0.02, 0.18, 0, 0).add(B(0.065, 0.42, 0.09), '#3a3f46', 0, 0.2, 0).add(C(0.017, 0.02, 0.72, 8), '#2c3036', 0, 0.76, 0.012).add(C(0.03, 0.03, 0.06, 8), '#2c3036', 0, 1.13, 0.012)
+      .add(C(0.032, 0.032, 0.3, 10), '#1f2328', 0, 0.3, 0.085).add(C(0.04, 0.032, 0.05, 10), '#1f2328', 0, 0.47, 0.085).add(B(0.02, 0.05, 0.05), '#1f2328', 0, 0.3, 0.05).add(B(0.03, 0.1, 0.03), '#2c3036', 0, 0.05, -0.07, 0.3, 0, 0); }
+  else if (name === 'flashlight') { b.add(C(0.036, 0.036, 0.26, 10), '#2f3a4a', 0, 0.06, 0).add(C(0.058, 0.04, 0.09, 12), '#2f3a4a', 0, 0.24, 0).add(C(0.05, 0.05, 0.012, 12), '#fff7cf', 0, 0.29, 0, 0, 0, 0, 1, 1, 1, 0).add(B(0.025, 0.05, 0.012), '#d8432f', 0, 0.1, 0.036); }
   else if (name === 'meat') { b.add(C(0.012, 0.012, 0.9, 5), wood, 0, 0.3, 0).add(S(0.1, 10, 8), '#9a3a2a', 0, 0.62, 0, 0, 0, 0, 1, 1.3, 0.9).add(S(0.05, 8, 6), '#e8d8c0', 0, 0.76, 0); }
   return (TGEO[name] = b.geo());
 }
-export function toolMesh(name, s = 1) { const m = new THREE.Mesh(toolGeo(name), propMat()); m.castShadow = true; m.scale.setScalar(s); return m; }
+export function toolMesh(name, s = 1) { const m = new THREE.Mesh(toolGeo(name), propMat()); m.castShadow = true; m.scale.setScalar(s); if (name === 'flashlight') { const lens = new THREE.Mesh(new THREE.CircleGeometry(0.048, 12), MATS.lens || (MATS.lens = new THREE.MeshBasicMaterial({ color: '#fffbe0', toneMapped: false }))); lens.rotation.x = -Math.PI / 2; lens.position.y = 0.297; m.add(lens); } return m; }
 export function wellMesh() {
   const G = TGEO.well || (TGEO.well = (() => {
     const b = new Bld(), r = mulberry(31);

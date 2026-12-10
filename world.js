@@ -1,4 +1,5 @@
 import R from './vendor/rapier.mjs';
+import { HideSeekView } from './hideseek.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, Ferry } from './vehicle.js';
 import { WX } from './weather.js';
@@ -321,7 +322,7 @@ export class Player {
    ===================================================================== */
 export class World {
   constructor(gfx, opts = {}) {
-    this.gfx = gfx; this.client = !!opts.client; this.text = opts.text || (k => k); this.onEvent = opts.onEvent || (() => {});
+    this.gfx = gfx; this.client = !!opts.client; this.text = opts.text || (k => k); this.hints = !!opts.hints; this.onEvent = opts.onEvent || (() => {});
     const pw = this.pw = new R.World({ x: 0, y: GRAV, z: 0 }); pw.timestep = DT; pw.numSolverIterations = 8;
     this.ground = pw.createRigidBody(R.RigidBodyDesc.fixed());
     this.sync = []; this.devices = []; this.zones = []; this.players = []; this.views = new Map();
@@ -330,7 +331,7 @@ export class World {
     this.signs = []; this.anim = []; this.ropesVis = []; this.ghosts = new Map();
     this.root = gfx.level; this.M = gfx.mats; this.rng = mulberry(5); this.RAY = R.Ray; this.QF = R.QueryFilterFlags;
     this.bouncy = new Map(); this.tramps = new Map(); this.grassAreas = []; this.awards = null;
-    this.vehicles = []; this.ferries = []; this.water = null;
+    this.vehicles = []; this.ferries = []; this.water = null; this.throws = []; this.thid = 1; this.thVis = new Map();
     this.wx = 'clear'; this.wxAuto = false; this.wxT = 120 + Math.random() * 80; this.wxPool = null;
   }
   // the host changes the weather every few minutes in the open world and in survival
@@ -447,6 +448,7 @@ export class World {
   decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, o); this.add(g, x, y, z); g.userData.noBatch = true; (this.decos || (this.decos = [])).push(g); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); t.position.set(x + (r() - 0.5) * w * 0.7, y, z + (r() - 0.5) * d * 0.7); this.root.add(t); } return g; }
   scenery(cx, cz, rad, n, y0 = -6) { if (this.replica) return; const r = this.rng; for (let i = 0; i < n; i++) { const a = r() * 6.28, d = rad * (0.75 + r() * 0.6); const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 1.3; if (r() > 0.45) this.decoIsland(x, y0 + (r() - 0.5) * 22, z, 5 + r() * 9, 5 + r() * 9); else this.cloud(x, y0 - 14 + (r() - 0.5) * 30, z, 3 + r() * 5); } }
   sign(x, y, z, yaw, key, o = {}) {
+    if (!this.hints && /^s[A-Z]/.test(key)) return null; // tutorial boards only when hints are on: players work it out themselves
     const g = new THREE.Group(); const w = o.w || 2.6, h = o.h || 1.3;
     const post = new THREE.Mesh(rbox(0.16, 1.2 + h / 2, 0.14, 0.04), this.M.get('darkwood')); post.position.set(0, (1.2 + h / 2) / 2, -0.13); g.add(post);
     const board = new THREE.Mesh(rbox(w, h, 0.12, 0.05), this.M.get('wood')); board.position.y = 1.2 + h / 2; g.add(board);
@@ -892,6 +894,40 @@ export class World {
     });
     return st;
   }
+  /* ---------- rising lava: creeps up behind the climbers but never past the last flag; touch it and you're back at the flag ---------- */
+  lava(o = {}) {
+    const W = o.size || 200, y0 = o.y ?? -4, X = o.x || 0, Z = o.z || 0;
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), X, y0, Z);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), r = this.rng;
+    g.fillStyle = '#b3200a'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 64; i++) { const x = r() * 128, y = r() * 128, s = 5 + r() * 15; for (const dx of [-128, 0, 128]) for (const dy of [-128, 0, 128]) { g.save(); g.translate(dx, dy); const gr = g.createRadialGradient(x, y, 0, x, y, s); gr.addColorStop(0, i % 3 ? '#ff9a2a' : '#ffe07a'); gr.addColorStop(0.55, 'rgba(255,90,20,.75)'); gr.addColorStop(1, 'rgba(179,32,10,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, s, 0, 6.29); g.fill(); g.restore(); } }
+    for (let i = 0; i < 26; i++) { g.strokeStyle = 'rgba(40,8,4,.55)'; g.lineWidth = 1 + r() * 2; g.beginPath(); let x = r() * 128, y = r() * 128; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 30; y += (r() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
+    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(W / 10, W / 10); tex.colorSpace = THREE.SRGBColorSpace; tex.userData.perLevel = true;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: '#ff6a1a', emissiveMap: tex, emissiveIntensity: 1.5, roughness: 0.55, toneMapped: false });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(W, W, 1, 1), mat); plane.rotation.x = -Math.PI / 2; plane.receiveShadow = false;
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshBasicMaterial({ color: '#ff7a2a', transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.6;
+    const grp = new THREE.Group(); grp.add(plane, glow);
+    const tr = this.track(b, grp, { respawn: false, meta: { nograb: true } });
+    const st = this.lavaObj = { y: y0, wait: o.wait ?? 4, started: false, tr, b };
+    this.devices.push({ kind: 'lava', step: (dt) => {
+      if (!st.started) { if (this.cp > 0 || this.players.some(p => p.cur.p.z > (o.startZ ?? 6) || p.cur.p.y > 2)) { st.started = true; this.ev('lavaGo', { x: X, y: st.y, z: Z }, -1); } }
+      else if (st.wait > 0) st.wait -= dt;
+      else if (!this.finished) {
+        const cp = this.checkpoints[this.cp] || this.checkpoints[0], cap = Math.min(o.top ?? 1e9, cp.y - (o.gap ?? 1.8)), lag = cap - st.y;
+        if (lag > 0) st.y = Math.min(cap, st.y + (lag > 7 ? o.fast || 1.1 : o.rate || 0.34) * dt);
+      }
+      for (const p of this.players) { const q = p.cur.p; if (!p.seat && q.y < st.y + 0.15) { this.ev('lava', { x: q.x, y: st.y, z: q.z }, p.slot); this.respawnPlayer(p); } }
+      this.killY = st.y - 0.6;
+      b.setNextKinematicTranslation({ x: X, y: st.y, z: Z });
+    } });
+    this.anim.push((t, dt) => {
+      tex.offset.set(Math.sin(t * 0.11) * 0.35, t * 0.018); mat.emissiveIntensity = 1.35 + Math.sin(t * 1.9) * 0.22; glow.material.opacity = 0.14 + Math.sin(t * 2.6) * 0.05;
+      if (!dt || this.replica && !this.views.size) return;
+      const ly = grp.position.y;
+      for (const v of this.views.values()) { const p = v.root.position; if (p.y - ly > 30) continue; if (Math.random() < dt * 7) this.gfx.fx.emit({ p: new V3(p.x + (Math.random() - 0.5) * 22, ly + 0.05, p.z + (Math.random() - 0.5) * 22), v: new V3((Math.random() - 0.5) * 0.4, 1.4 + Math.random() * 2.2, (Math.random() - 0.5) * 0.4), life: 1.1 + Math.random() * 0.6, size: 0.12 + Math.random() * 0.12, col: Math.random() < 0.5 ? '#ffb347' : '#ff5a1a', g: -0.15, drag: 0.5 }); break; }
+    });
+    return st;
+  }
   /* ---------- magnets: red (+) and blue (-) powers; opposite colours pull, the same colour pushes ---------- */
   magPad(x, y, z, pol, o = {}) {
     const n = new V3(...(o.n || [0, 1, 0])).normalize(), g = new THREE.Group(), col = pol > 0 ? '#ff4a5a' : '#3f8cff';
@@ -1089,8 +1125,53 @@ export class World {
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
   setGifts(list) { for (const o of this.gifts || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
-  extraSnap(s, full) { if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; }
-  applyExtra(s) { if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; }
+  /* ---------- car fun: whoever rides can throw water balloons, and a fast car sends anyone it hits flying ---------- */
+  carFun(dt) {
+    for (const v of this.vehicles) {
+      const t = v.body.translation(), lv = v.body.linvel(), sp = Math.hypot(lv.x, lv.z);
+      for (const p of v.seats) {
+        if (!p) continue; const g = !!(p.input.gl || p.input.gr), edge = g && !p.thrHeld; p.thrHeld = g; p.throwCD = (p.throwCD || 0) - dt;
+        if (!edge || p.throwCD > 0 || this.throws.length > 24) continue; p.throwCD = 0.45;
+        const yaw = p.input.yaw ?? v.yaw(), pitch = Math.max(-0.6, Math.min(0.5, p.input.pitch || 0)), P = p.cur.p, f = 15;
+        this.throws.push({ id: this.thid++, x: P.x + Math.sin(yaw) * 0.9, y: P.y + 0.9, z: P.z + Math.cos(yaw) * 0.9, vx: lv.x + Math.sin(yaw) * f * Math.cos(pitch), vy: Math.max(0, lv.y) + 4.5 - Math.sin(pitch) * f * 0.6, vz: lv.z + Math.cos(yaw) * f * Math.cos(pitch), t: 0, owner: p, car: v.body });
+        this.ev('toss', P, p.slot, 0);
+      }
+      if (v.kind !== 'car' || sp < 6.5) continue;
+      const yaw = v.yaw(), fx = Math.sin(yaw), fz = Math.cos(yaw);
+      for (const p of this.players) {
+        if (p.seat || (p.runCD || 0) > this.time) continue; const dx = p.cur.p.x - t.x, dz = p.cur.p.z - t.z, dy = p.cur.p.y - t.y; if (Math.abs(dy) > 1.9 || Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
+        const along = dx * fx + dz * fz, side = dx * fz - dz * fx; if (Math.abs(along) > 2.5 || Math.abs(side) > 1.35) continue;
+        p.runCD = this.time + 1.2; if (p.releaseAll) p.releaseAll(); p.body.setLinvel({ x: lv.x * 1.15 + side * 1.5 * fz, y: 6.5 + sp * 0.18, z: lv.z * 1.15 - side * 1.5 * fx }, true); p.startFlop(2.2); p.launched = 0.5;
+        this.ev('runover', p.cur.p, p.slot, v.driver ? v.driver.slot : -1);
+      }
+    }
+  }
+  stepThrows(dt) {
+    const keep = [];
+    for (const b of this.throws) {
+      b.t += dt; const ox = b.x, oy = b.y, oz = b.z; b.vy -= 9.8 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+      let hit = null;
+      for (const p of this.players) { if (p === b.owner || p.seat) continue; const q = p.cur.p; if (Math.hypot(q.x - b.x, q.z - b.z) < 0.8 && b.y > q.y - 0.8 && b.y < q.y + 1.0) { hit = p.cur.p; if (p.releaseAll) p.releaseAll(); const lv = p.body.linvel(); p.body.setLinvel({ x: lv.x + b.vx * 0.35, y: Math.max(lv.y, 3.5), z: lv.z + b.vz * 0.35 }, true); if (Math.hypot(b.vx, b.vz) > 12) p.startFlop(1.2); this.ev('splat', q, p.slot, 1); break; } }
+      if (!hit && this.surv) hit = this.surv.balloonHit(b);
+      if (!hit) { const seg = Math.hypot(b.x - ox, b.y - oy, b.z - oz) || 1e-4, rh = this.pw.castRay(new this.RAY({ x: ox, y: oy, z: oz }, { x: (b.x - ox) / seg, y: (b.y - oy) / seg, z: (b.z - oz) / seg }), seg, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, b.car, c => { const bd = c.parent(); return !(bd && this.players.some(q => q.body === bd || (q.hands && q.hands.includes(bd)))); }); if (rh) { b.x = ox + (b.x - ox) * rh.timeOfImpact / seg; b.y = oy + (b.y - oy) * rh.timeOfImpact / seg; b.z = oz + (b.z - oz) * rh.timeOfImpact / seg; hit = b; } }
+      if (!hit && this.water != null && b.y < this.water) hit = b;
+      if (hit) { if (hit === b) this.ev('splat', b, -1, 0); continue; }
+      if (b.t < 5 && b.y > this.killY) keep.push(b);
+    }
+    this.throws = keep;
+  }
+  throwVisuals(dt) {
+    const live = new Set(), C = ['#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#ff8ac2', '#a67cff'];
+    for (const b of this.throws) {
+      live.add(b.id); let m = this.thVis.get(b.id);
+      if (!m) { m = new THREE.Mesh(this.thGeo || (this.thGeo = new THREE.SphereGeometry(0.22, 14, 10)), new THREE.MeshStandardMaterial({ color: C[b.id % C.length], roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.88 })); m.scale.set(1, 1.15, 1); m.castShadow = true; this.root.add(m); this.thVis.set(b.id, m); }
+      if (this.isClient && b.tx != null) { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.vy -= 9.8 * dt; const k = Math.min(1, dt * 12); b.x += (b.tx - b.x) * k; b.y += (b.ty - b.y) * k; b.z += (b.tz - b.z) * k; }
+      m.position.set(b.x, b.y, b.z); m.rotation.y += dt * 3;
+    }
+    for (const [id, m] of this.thVis) if (!live.has(id)) { this.root.remove(m); m.material.dispose(); this.thVis.delete(id); }
+  }
+  extraSnap(s, full) { if (this.open && !this.surv) s.hs = this.hide && this.hide.snap ? this.hide.snap() : 0; if (this.throws.length) s.th = this.throws.map(b => [b.id, r3(b.x), r3(b.y), r3(b.z), r3(b.vx), r3(b.vy), r3(b.vz)]); if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; }
+  applyExtra(s) { if (s.hs !== undefined) { if (s.hs) { if (!this.hide) this.hide = new HideSeekView(); this.hide.apply(s.hs); } else this.hide = null; } { const L = s.th || [], seen = new Set(); for (const [id, x, y, z, vx, vy, vz] of L) { seen.add(id); let b = this.throws.find(o => o.id === id); if (!b) { b = { id, x, y, z, vx, vy, vz }; this.throws.push(b); } Object.assign(b, { tx: x, ty: y, tz: z, vx, vy, vz }); } this.throws = this.throws.filter(b => seen.has(b.id)); } if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
@@ -1382,12 +1463,15 @@ export class World {
     this.signals = this.sigNext;
     for (const p of this.players) { const u = !!p.input.use, e = u && !p.useHeld; p.useHeld = u; if (e) this.useAction(p); }
     for (const v of this.vehicles) v.preStep(dt);
+    if (this.vehicles.length) this.carFun(dt);
+    if (this.throws.length) this.stepThrows(dt);
     for (const f of this.ferries) f.step(dt);
     for (const p of this.players) { p.savePrev(); p.step(dt); }
     if (this.magnetic) this.magnetStep(dt);
     if (this.hooks) this.hookStep(dt);
     if (this.tetherLen) this.tetherStep();
     if (this.surv) this.surv.step(dt);
+    if (this.hide && this.hide.step) this.hide.step(dt);
     if (this.wxAuto) this.weatherStep(dt);
     this.highFives();
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
@@ -1464,6 +1548,7 @@ export class World {
     this.updateGuide(dt || 0.016);
     if (this.hooks || this.tetherLen) this.ropeVisuals();
     if (this.surv) this.surv.visual(dt || 0.016, !!this.isClient);
+    if (this.throws.length || this.thVis.size) this.throwVisuals(dt || 0.016);
     for (const f of this.ropesVis) f();
     for (const c of this.checkpoints) if (c && c.flagMat) { const on = c.idx <= this.cp; c.flagMat.color.set(on ? '#ff6b57' : '#b9c2cf'); }
   }

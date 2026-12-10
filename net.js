@@ -3,7 +3,7 @@
 // so Quick Match and the open-room list can find them without any server of our own.
 const QS = new URLSearchParams(location.search);
 const PREFIX = 'paytak-coop-';
-export const PROTO = 8;
+export const PROTO = 9;
 export const SLOTS = 8;
 const slotId = n => 'paytak-pub2-' + n;
 // STUN servers plus PeerJS' own TURN relays (used when a direct connection is impossible)

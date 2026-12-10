@@ -12,7 +12,10 @@ export const LEVELS = [
   { id: 'park', theme: 'noon', music: 0, build: park, free: true },
   { id: 'chase', theme: 'jungle', music: 5, build: chase, free: true },
   { id: 'magnet', theme: 'noon', music: 2, build: magnet, free: true },
-  { id: 'ropes', theme: 'sunset', music: 1, build: ropes, free: true }
+  { id: 'ropes', theme: 'sunset', music: 1, build: ropes, free: true },
+  { id: 'gauntlet', theme: 'noon', music: 1, build: gauntlet, free: true },
+  { id: 'sky', theme: 'morning', music: 0, build: sky, free: true, wx: ['clear', 'clear', 'cloudy'] },
+  { id: 'lava', theme: 'dusk', music: 5, build: lava, free: true, wx: ['clear', 'cloudy'] }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
 
@@ -613,4 +616,120 @@ function ropes(B) {
   B.decoIsland(-22, 3, 20, 9, 8); B.decoIsland(23, -3, 48, 10, 9); B.decoIsland(-24, 6, 78, 9, 9); B.decoIsland(22, 4, 100, 9, 9);
   B.scenery(0, 50, 100, 28, -5);
   landmark(B, 'castle', -40, 8, -120, 1.6); landmark(B, 'lighthouse', 40, 14, 260, 1.8);
+}
+
+/* ---------------- 10. Wobble Run: a TV-show obstacle course — belts, swinging logs, gliding rafts, a giant sweeper ---------------- */
+function gauntlet(B) {
+  B.killY = -20;
+  // start
+  B.island(0, 0, 0, 14, 12, { h: 2 });                    // z -6..6
+  B.checkpoint(0, 0, -1.5, 0, { w: 10, d: 6, hidden: true });
+  B.balloon(-6, 0, -5, '#ff6b6b'); B.balloon(6, 0, -5, '#ffd04d'); B.balloon(-6.4, 0, 4.6, '#4f9dff'); B.balloon(6.3, 0, 4.4, '#3fcf86');
+  B.lamp(-6.2, 0, 0); B.lamp(6.2, 0, 0); B.bush(-5, 0, -5.4, 0.9); B.bush(5.2, 0, -5.2, 0.8);
+  for (const [x, z, c] of [[-2.2, -4.4, '#ff6fae'], [2.4, -4.6, '#4f9dff'], [0, -5.2, '#ffd04d']]) B.ball(x, 0, z, 0.45, { color: c, stripe: true, bounce: 0.75, density: 8 });
+  // 1: the backwards belt, with a sweeper turning in the middle
+  B.conveyor(0, 0, 13, 4, 14, PI, 2.1);                    // z 6..20, pushes you back
+  B.sweeper(0, 0, 13, 2.2, 1.5, { arms: 2, h: 0.5 });
+  // 2: logs swinging across a narrow plank
+  B.island(0, 0, 26, 12, 12, { h: 2 });                    // z 20..32
+  B.checkpoint(0, 0, 24, 1, { w: 10, d: 5, flag: [-4.8, 22] });
+  B.block(0, -0.4, 40, 2.6, 0.8, 16, { mat: 'wood' });      // z 32..48
+  for (const zz of [31.6, 48.4]) { for (const sx of [-1, 1]) B.block(sx * 2.0, 2.6, zz, 0.4, 6.0, 0.4, { mat: 'darkwood' }); B.block(0, 5.75, zz, 4.4, 0.4, 0.4, { mat: 'darkwood' }); }
+  B.block(0, 5.75, 40, 0.45, 0.45, 16.8, { mat: 'darkwood' });
+  [36, 40, 44].forEach((zz, i) => B.pendulum(0, 5.5, zz, { len: 4.6, amp: 0.85, period: 2.5, phase: i * 2.1, yaw: PI / 2, logLen: 2.4 }));
+  // 3: rafts gliding over the gap
+  B.island(0, 0, 54, 12, 12, { h: 2 });                    // z 48..60
+  B.checkpoint(0, 0, 52.5, 2, { w: 10, d: 5, flag: [5, 50] });
+  [62.6, 66.8, 71.0].forEach((zz, i) => B.mover(0, 0, zz, 3, 0.5, 3, { path: [[i % 2 ? 3.2 : -3.2, 0, 0], [i % 2 ? -3.2 : 3.2, 0, 0]], speed: 2.5, wait: 0.3, offset: i * 0.25, mat: 'wood' }));
+  // 4: the big sweeper, then a trampoline up to the top deck
+  B.island(0, 0, 84, 16, 20, { h: 2.4 });                  // z 74..94
+  B.checkpoint(0, 0, 76.5, 3, { w: 12, d: 4, flag: [-6.6, 75] });
+  B.sweeper(0, 0, 85, 5, 1.45, { arms: 3, h: 0.5 });
+  for (const [x, z] of [[-6.6, 81], [6.6, 81], [-6.6, 89], [6.6, 89]]) B.crate(x, 0, z, 0.9);
+  B.trampoline(0, 0, 92.2, 1.3, 14.5, 'orange');
+  // 5: the top deck and a crumbling finish line
+  B.island(0, 4.4, 100.4, 12, 8, { h: 3 });                // z 96.4..104.4
+  B.checkpoint(0, 4.4, 99.4, 4, { w: 10, d: 4, flag: [5, 97.4] });
+  [[0.8, 105.8], [-0.8, 108.5], [0.8, 111.2], [-0.8, 113.9], [0.6, 116.6]].forEach(([x, z]) => B.crumble(x, 4.4, z, 2.3, 2.3, { delay: 0.65 }));
+  B.island(0, 4.4, 123, 14, 10, { h: 3 });                 // z 118..128
+  B.pins(-3.8, 4.4, 124.6, 0); B.ball(-3.8, 4.4, 120.4, 0.6, { color: '#2b3140', density: 30, bounce: 0.1 });
+  B.exit(2.4, 4.4, 125.4);
+  B.balloon(6, 4.4, 119, '#ff8ac2'); B.balloon(-6, 4.4, 127, '#a67cff'); B.lamp(6.2, 4.4, 127);
+  // a crowd of floating islands to look at
+  B.decoIsland(-24, 3, 20, 10, 9); B.decoIsland(25, -2, 46, 11, 10); B.decoIsland(-22, 6, 84, 9, 9); B.decoIsland(22, 8, 112, 10, 9);
+  B.scenery(0, 62, 90, 24);
+}
+
+/* ---------------- 11. Cloud Hop: cannons, cloud stairs, fans and a long zipline high above the sea ---------------- */
+function sky(B) {
+  B.killY = -22;
+  const cloudStep = (x, top, z, s = 2.6) => B.block(x, top - 0.3, z, s, 0.6, s, { mat: 'cloud', r: 0.25 });
+  B.island(0, 0, 0, 12, 12, { h: 2 });                     // z -6..6
+  B.checkpoint(0, 0, -1.5, 0, { w: 9, d: 5, hidden: true });
+  B.cannon(0, 0, 3.6, [0, 6.8, 26], { time: 1.8 });
+  B.tree(-4.6, 0, -4, 1, 'pine'); B.tree(4.8, 0, -4.4, 1.1); B.balloon(-5.2, 0, 4.8, '#ff6b6b'); B.balloon(5.2, 0, 4.6, '#4f9dff');
+  // cloud stairs up to a rising cloud lift
+  B.island(0, 6, 26, 11, 10, { h: 2.5 });                  // z 21..31
+  B.checkpoint(0, 6, 24.4, 1, { w: 9, d: 5, flag: [4.5, 22.2] });
+  [[1.2, 6.0, 33.4], [-0.8, 6.6, 36.2], [1.0, 7.2, 39.0], [-0.6, 7.8, 41.8]].forEach(([x, top, z]) => cloudStep(x, top, z));
+  B.mover(0, 7.8, 46, 3, 0.5, 3, { path: [[0, 0, 0], [0, 4.2, 0]], speed: 1.6, wait: 1.2, mat: 'white' });
+  B.balloon(-3, 8, 44, '#ffd04d'); B.balloon(3, 9, 40, '#ff8ac2');
+  // fan up the cliff
+  B.island(0, 12, 54, 12, 10, { h: 3 });                   // z 49..59
+  B.checkpoint(0, 12, 52.4, 2, { w: 10, d: 5, flag: [-5, 50] });
+  B.fan(0, 12, 57.6, 1.4, 10, { power: 31 });
+  B.lamp(-4.6, 12, 57.2); B.lamp(4.6, 12, 57.2);
+  // falling stones over the void
+  B.island(0, 17, 65, 12, 11, { h: 3, depth: 8 });         // z 59.5..70.5
+  B.checkpoint(0, 17, 62.6, 3, { w: 10, d: 5, flag: [5, 60.6] });
+  [[0.6, 72.0], [-0.7, 74.6], [0.7, 77.2], [-0.6, 79.8], [0.4, 82.4]].forEach(([x, z]) => B.crumble(x, 17, z, 2.3, 2.3, { delay: 0.7 }));
+  // zipline down to the rainbow island
+  B.island(0, 17, 89, 12, 10, { h: 3 });                   // z 84..94
+  B.checkpoint(0, 17, 86.6, 4, { w: 10, d: 4, flag: [-5, 85] });
+  B.zipline([0, 18.55, 92.4], [0, 12.3, 119], { baseA: 17, baseC: 9.5, speed: 7.5 });
+  B.island(0, 9.5, 124, 14, 14, { h: 3 });                 // z 117..131
+  B.trampoline(-4, 9.5, 124, 1.2, 13, 'pink'); B.trampoline(4, 9.5, 123, 1.2, 13, 'green');
+  B.exit(0, 9.5, 128);
+  B.balloon(-6, 9.5, 119, '#a67cff'); B.balloon(6, 9.5, 120, '#ffd04d'); B.balloon(-6.2, 9.5, 129.6, '#3fcf86'); B.balloon(6.2, 9.5, 129.2, '#ff6b6b');
+  for (const [x, y, z, k] of [[-36, -3, 20, 4], [38, 1, 44, 5], [-40, 4, 70, 4.5], [36, 6, 96, 5], [-34, -2, 116, 4], [42, -6, 130, 5], [-46, -12, 50, 6], [48, -14, 84, 6]]) B.cloud(x, y, z, k);
+  B.scenery(0, 64, 95, 18, -14);
+}
+
+/* ---------------- 12. Lava Rise: the floor is lava — and it is coming up. Climb! ---------------- */
+function lava(B) {
+  B.killY = -20;
+  const rockMat = { topMat: 'stone', h: 3, deco: false };
+  const pillar = (x, top, z, w = 2.6, d = 2.4) => B.block(x, (top - 9) / 2, z, w, top + 9, d, { mat: 'stone' });
+  B.island(0, 0, 0, 14, 12, rockMat);                      // z -6..6
+  B.checkpoint(0, 0, -1.5, 0, { w: 10, d: 6, hidden: true });
+  for (const [x, z, k] of [[-5.6, -4.6, 1.6], [5.8, -4.2, 1.8], [-6, 3.6, 1.2], [6.2, 4, 1.3]]) B.rock(x, 0, z, k);
+  B.lamp(-3.4, 0, 5.2); B.lamp(3.4, 0, 5.2);
+  // A: stepping pillars
+  [[-1.5, 8.0, 0.9], [1.0, 10.4, 1.8], [-0.5, 12.8, 2.7], [1.5, 15.2, 3.6], [0, 17.6, 4.5]].forEach(([x, z, top]) => pillar(x, top, z));
+  // B: two lifts
+  B.island(0, 4.5, 24, 12, 9, rockMat);                    // z 19.5..28.5
+  B.checkpoint(0, 4.5, 22.6, 1, { w: 10, d: 4, flag: [5, 20.8] });
+  B.mover(-2.2, 4.5, 31, 3, 0.5, 3, { path: [[0, 0, 0], [0, 4, 0]], speed: 1.5, wait: 0.9 });
+  B.mover(1.6, 8.5, 34.8, 3, 0.5, 3, { path: [[0, 0, 0], [0, 4, 0]], speed: 1.5, wait: 0.9, offset: 0.5 });
+  // C: crumbling stones going up
+  B.island(0, 12.5, 42, 12, 9, rockMat);                   // z 37.5..46.5
+  B.checkpoint(0, 12.5, 40.2, 2, { w: 10, d: 4, flag: [-5, 38.4] });
+  [[0.6, 48.4, 12.5], [-0.5, 51.0, 12.95], [0.5, 53.6, 13.4], [-0.4, 56.2, 13.85], [0.3, 58.8, 14.3]].forEach(([x, z, y]) => B.crumble(x, y, z, 2.4, 2.4, { delay: 0.9 }));
+  // D: a sweeper on the ledge, then the last pillars
+  B.island(0, 14.3, 66, 12, 10, rockMat);                  // z 61..71
+  B.checkpoint(0, 14.3, 63.4, 3, { w: 10, d: 4, flag: [5, 62] });
+  B.sweeper(0, 14.3, 67.6, 4.4, 1.35, { arms: 2, h: 0.5 });
+  [[-1.2, 72.6, 15.2], [1.0, 75.0, 16.1], [-0.6, 77.4, 17.0], [1.2, 79.8, 17.9], [0, 82.2, 18.8]].forEach(([x, z, top]) => pillar(x, top, z));
+  // the summit
+  B.island(0, 18.8, 90, 14, 12, rockMat);                  // z 84..96
+  B.exit(0, 18.8, 92);
+  for (const [x, z, k] of [[-5.6, 94.6, 1.5], [5.8, 94.2, 1.4], [-6, 86, 1.1]]) B.rock(x, 18.8, z, k);
+  B.lava({ y: -3.5, z: 45, startZ: 6.5, wait: 3, rate: 0.34, gap: 0.8, top: 15 });
+  // dark volcanic spires standing in the lava, smoking
+  const spireM = new THREE.MeshStandardMaterial({ color: '#3d3538', roughness: 0.95, flatShading: true, emissive: '#5a1806', emissiveIntensity: 0.35 });
+  if (!B.replica) for (const [x, z, h, r] of [[-19, 10, 22, 3.2], [20, 28, 26, 3.6], [-21, 52, 30, 3.4], [22, 74, 26, 3.0], [-19, 88, 34, 3.6], [17, 106, 24, 3.2], [-34, 40, 40, 5], [36, 92, 44, 5.5], [0, 122, 38, 6]]) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), spireM); m.position.set(x, h / 2 - 6, z); m.rotation.y = x * z; m.castShadow = false; m.userData.noBatch = true; B.root.add(m);
+    B.anim.push((t, dt) => { if (dt && Math.random() < dt * 1.5) B.gfx.fx.emit({ p: new THREE.Vector3(x, h - 6.5, z), v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.6 + Math.random(), (Math.random() - 0.5) * 0.6), life: 3, size: 0.6, col: '#5b5560', drag: 0.3, grow: 2.2 }); });
+  }
+  B.decoIsland(-26, 10, 20, 9, 8, { topMat: 'stone' }); B.decoIsland(27, 16, 58, 10, 9, { topMat: 'stone' }); B.decoIsland(-24, 22, 92, 9, 9, { topMat: 'stone' });
 }

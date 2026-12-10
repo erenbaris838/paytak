@@ -15,22 +15,26 @@ export const TOWN = { x: -15, z: 15, r: 58, h: 3.2 };
 // roads: closed loops or open polylines through control points (smoothed later)
 export const ROADS = [
   { id: 'ring', closed: true, w: 8, pts: [[-140, 12], [-126, -48], [-82, -84], [-12, -97], [52, -88], [86, -42], [130, -8], [140, 38], [108, 84], [42, 104], [-28, 106], [-94, 92], [-134, 58]] },
-  { id: 'main', w: 8, pts: [[-138, 22], [-80, 20], [-15, 18], [60, 22], [139, 34], [166, 33]] },
+  { id: 'main', w: 8, pts: [[-138, 22], [-80, 20], [-15, 18], [60, 22], [139, 34], [160.5, 32.8]] },
   { id: 'north', w: 7, pts: [[-15, -96], [-16, -40], [-15, 18], [-12, 70], [-10, 104], [-10, 118]] },
   { id: 'beach', closed: true, w: 7, pts: [[226, 32], [262, -6], [312, -4], [344, 28], [318, 62], [262, 64]] }
 ];
 export const BRIDGE = { x1: 160, x2: 212, x3: 226, z: 32.6, y: 4.2, w: 8.5 };
 // balloon stations under each floating level: ground position, the way the level extends (yaw) and how high it floats
 export const STATIONS = [
-  { lv: 'meadow', x: -150, z: 24, yaw: -Math.PI / 2, h: 34 },
+  { lv: 'meadow', x: -151.2, z: 13.1, yaw: -Math.PI / 2, h: 34 },
   { lv: 'windmill', x: -4, z: -112, yaw: Math.PI, h: 46 },
-  { lv: 'castle', x: 336, z: 30, yaw: Math.PI / 2, h: 40 },
+  { lv: 'castle', x: 334.1, z: 30.5, yaw: Math.PI / 2, h: 40 },
   { lv: 'storm', x: 210, z: -262, yaw: 2.5, h: 54 },
   { lv: 'lighthouse', x: -140, z: 300, yaw: -0.52, h: 42 },
-  { lv: 'park', x: -64, z: 104, yaw: 0.25, h: 36 },
+  { lv: 'park', x: -62.8, z: 90.6, yaw: 0.25, h: 36 },
   { lv: 'chase', x: -95, z: -52, yaw: -2.4, h: 60 },
   { lv: 'magnet', x: 60, z: 66, yaw: 0.9, h: 50 },
-  { lv: 'ropes', x: 240, z: 62, yaw: -2.6, h: 45 }
+  { lv: 'ropes', x: 239.9, z: 64, yaw: -2.6, h: 45 },
+  // 8.0: small ground stations (no sky stairs) for the party levels
+  { lv: 'gauntlet', x: -60, z: -28, yaw: 0.6, h: 0, compact: true },
+  { lv: 'sky', x: 16, z: 76, yaw: 2.8, h: 0, compact: true },
+  { lv: 'lava', x: 108, z: 48, yaw: -1.2, h: 0, compact: true }
 ];
 export const SPAWN = { x: -15, z: 44, yaw: Math.PI };
 // ferry loop (waypoints offshore) and its stops as path fractions (filled in by the world builder)
@@ -91,20 +95,30 @@ export function buildTerrain() {
     if (R.id === 'main') { const L = pts.length; for (let i = 0; i < L; i++) { const p = pts[i]; if (p.x > 150) ys[i] += (BRIDGE.y - ys[i]) * sstep(150, 160, p.x); } }
     pts.forEach((p, i) => { p.y = ys[i]; }); return { id: R.id, w: R.w, closed: !!R.closed, pts };
   });
+  // where roads meet, the later road eases to the height of the earlier one so the junction is level
+  for (let r = 1; r < roads.length; r++) for (const p of roads[r].pts) for (let q = 0; q < r; q++) {
+    const Q = roads[q].pts, L = Q.length; let bd = 1e9, by = 0;
+    for (let s = 0; s < (roads[q].closed ? L : L - 1); s++) { const a = Q[s], b = Q[(s + 1) % L], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l2)), d = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); if (d < bd) { bd = d; by = a.y + (b.y - a.y) * t; } }
+    if (bd < 16 && !(roads[r].id === 'main' && p.x > 150)) p.y += (by - p.y) * sstep(16, 6, bd);
+  }
+  // flatten the ground under every road: each grid point takes the height of the nearest road segment, blending out over a few metres
+  const fall = 7, bestD = new Float32Array(N * N).fill(1e9), tgt = new Float32Array(N * N), hwk = new Float32Array(N * N);
   for (const R of roads) {
-    const hw = R.w / 2 + 0.6, fall = 7, P = R.pts, L = P.length, segs = R.closed ? L : L - 1;
+    const hw = R.w / 2 + 2.2, P = R.pts, L = P.length, segs = R.closed ? L : L - 1;
     for (let s = 0; s < segs; s++) {
       const a = P[s], b = P[(s + 1) % L], minx = Math.min(a.x, b.x) - hw - fall, maxx = Math.max(a.x, b.x) + hw + fall, minz = Math.min(a.z, b.z) - hw - fall, maxz = Math.max(a.z, b.z) + hw + fall;
       const i0 = Math.max(0, Math.floor((minx - x0) / cell)), i1 = Math.min(n, Math.ceil((maxx - x0) / cell)), j0 = Math.max(0, Math.floor((minz - z0) / cell)), j1 = Math.min(n, Math.ceil((maxz - z0) / cell));
       const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
         const x = x0 + i * cell, z = z0 + j * cell; const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)); const px = a.x + dx * t, pz = a.z + dz * t, d = Math.hypot(x - px, z - pz);
-        if (d > hw + fall) continue; const ry = a.y + (b.y - a.y) * t - 0.05, w = sstep(hw + fall, hw, d), k = i * N + j;
+        if (d > hw + fall) continue;
         if (R.id === 'main' && px > 168 && px < BRIDGE.x2 - 6) continue; // under the bridge stays sea
-        const cur = H[k]; const mark = (H.__w || (H.__w = new Float32Array(N * N))); if (w > mark[k]) { H[k] = cur + (ry - cur) * w * (w >= mark[k] ? 1 : 0); mark[k] = w; }
+        const k = i * N + j; if (d - hw < bestD[k] - hwk[k]) { bestD[k] = d; hwk[k] = hw; tgt[k] = a.y + (b.y - a.y) * t - 0.05; }
       }
     }
   }
-  delete H.__w;
+  for (let k = 0; k < N * N; k++) if (bestD[k] < 1e8) { const w = sstep(hwk[k] + fall, hwk[k], bestD[k]); H[k] += (tgt[k] - H[k]) * w; }
+  // the road surface follows the flattened ground exactly, so grass never pokes through it and crossings line up
+  for (const R of roads) for (const p of R.pts) if (!(R.id === 'main' && p.x > 166)) p.y = at(p.x, p.z) + 0.05;
   return { n, size, x0, z0, cell, H, at, roads };
 }

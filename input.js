@@ -75,8 +75,9 @@ export function readDevice(dev, dt, settings) {
     o.zoom = mouse.wheel;
     o.flop = keys.has('KeyF'); o.shout = keys.has('KeyT'); o.use = keys.has('KeyR');
     // survival build keys, sprint and tool crafting packed as bits (see survival.js BK)
-    o.bk = (keys.has('KeyB') ? 1 : 0) | (keys.has('KeyX') ? 2 : 0) | (keys.has('KeyG') ? 4 : 0) | (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 8 : 0) | (keys.has('KeyN') ? 16 : 0) | (keys.has('Digit4') ? 64 : 0) | (keys.has('Digit5') ? 128 : 0) | (keys.has('Digit6') ? 256 : 0) | (keys.has('KeyO') ? 512 : 0);
-    o.emote = keys.has('Digit1') ? 1 : keys.has('Digit2') ? 2 : keys.has('Digit3') ? 3 : 0;
+    o.bk = (keys.has('KeyB') ? 1 : 0) | (keys.has('KeyX') ? 2 : 0) | (keys.has('KeyG') ? 4 : 0) | (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 8 : 0) | (keys.has('KeyN') ? 16 : 0) | (keys.has('KeyO') ? 512 : 0) | (keys.has('KeyY') ? 1024 : 0) | (keys.has('KeyU') ? 2048 : 0);
+    // survival: 1-6 pick what you hold; elsewhere 1-3 are emotes
+    if (survMode) { for (let i = 1; i <= 6; i++) if (keys.has('Digit' + i)) o.sel = i; } else o.emote = keys.has('Digit1') ? 1 : keys.has('Digit2') ? 2 : keys.has('Digit3') ? 3 : 0;
     // keyboard-only look fallback (J/L/I/K)
     o.lookX += ((keys.has('KeyL') || keys.has('KeyC') ? 1 : 0) - (keys.has('KeyJ') || keys.has('KeyZ') ? 1 : 0)) * 2.4 * dt * sens;
     o.lookY += ((keys.has('KeyK') ? 1 : 0) - (keys.has('KeyI') ? 1 : 0)) * 1.8 * dt * sens * inv;
@@ -90,7 +91,7 @@ export function readDevice(dev, dt, settings) {
     const b = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.35));
     o.jump = b(0); o.gl = b(6); o.gr = b(7) || b(5);
     // survival uses the d-pad and stick clicks for building; elsewhere they zoom and emote
-    if (survMode) o.bk = (b(10) ? 1 : 0) | (b(8) ? 2 : 0) | (b(12) ? 4 : 0) | (b(4) ? 8 : 0) | (b(13) ? 16 : 0) | (b(14) ? 32 : 0) | (b(11) ? 512 : 0);
+    if (survMode) { o.bk = (b(10) ? 1 : 0) | (b(8) ? 2 : 0) | (b(12) ? 4 : 0) | (b(4) ? 8 : 0) | (b(13) ? 16 : 0) | (b(14) ? 32 : 0) | (b(11) ? 512 : 0); o.selCycle = b(15); }
     else { if (b(12)) o.zoom = -0.05; if (b(13)) o.zoom = 0.05; o.emote = b(14) ? 1 : b(10) ? 2 : b(15) ? 3 : 0; o.bk = b(4) ? 8 : 0; }
     o.flop = b(1); o.shout = b(2); o.use = b(3);
     if (o.mx || o.my || rx || ry || o.jump || o.gl || o.gr || o.flop || o.shout || o.emote) setDev('gp');
