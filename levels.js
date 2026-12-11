@@ -1,6 +1,7 @@
 // Level definitions. Coordinates in meters; players travel toward +Z.
 // Player: walk 4.6 m/s, jump lifts ~1.6 m, comfortable gaps <= 3 m, grab reach ~3.3 m when jumping.
-import { THREE, stormCloudMesh } from './gfx.js';
+import R from './vendor/rapier.mjs';
+import { THREE, stormCloudMesh, rbox } from './gfx.js';
 const PI = Math.PI;
 
 export const LEVELS = [
@@ -15,7 +16,9 @@ export const LEVELS = [
   { id: 'ropes', theme: 'sunset', music: 1, build: ropes, free: true },
   { id: 'gauntlet', theme: 'noon', music: 1, build: gauntlet, free: true },
   { id: 'sky', theme: 'morning', music: 0, build: sky, free: true, wx: ['clear', 'clear', 'cloudy'] },
-  { id: 'lava', theme: 'dusk', music: 5, build: lava, free: true, wx: ['clear', 'cloudy'] }
+  { id: 'lava', theme: 'dusk', music: 5, build: lava, free: true, wx: ['clear', 'cloudy'] },
+  { id: 'moon', theme: 'space', music: 3, build: moon, free: true, wx: ['clear'] },
+  { id: 'pirate', theme: 'sunset', music: 1, build: pirate, free: true, wx: ['clear', 'clear', 'cloudy'] }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
 
@@ -733,3 +736,104 @@ function lava(B) {
   }
   B.decoIsland(-26, 10, 20, 9, 8, { topMat: 'stone' }); B.decoIsland(27, 16, 58, 10, 9, { topMat: 'stone' }); B.decoIsland(-24, 22, 92, 9, 9, { topMat: 'stone' });
 }
+
+/* ---------------- 13. Moon Base: low gravity — giant floaty jumps between craters, drifting asteroids and a rocket home ---------------- */
+function moon(B) {
+  B.pw.gravity = { x: 0, y: -7, z: 0 }; B.killY = -10;
+  const grey = { topMat: 'stoneplain', h: 2.5, deco: false };
+  const crater = (x, top, z, r) => { B.cyl(x, top - 1.2, z, r, 2.4, { mat: 'stoneplain', taper: 1.25, seg: 18 }); const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, 0.12, 6, 24), B.M.get('rock')); rim.rotation.x = Math.PI / 2; rim.position.set(x, top + 0.02, z); rim.material = rimM; B.root.add(rim); };
+  const rimM = new THREE.MeshStandardMaterial({ color: '#8d8b97', roughness: 0.95, flatShading: true });
+  // the base
+  B.island(0, 0, 0, 16, 14, grey);                          // z -7..7
+  B.checkpoint(0, 0, -2, 0, { w: 10, d: 6, hidden: true });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#bfe3ff', roughness: 0.05, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), glass); dome.position.set(-4.6, 0, -3.2); B.root.add(dome);
+  B.cyl(-4.6, 0.15, -3.2, 3.3, 0.3, { mat: 'metal', seg: 28 }); B.cyl(-4.6, 0.9, -3.2, 0.5, 1.5, { mat: 'white' });
+  B.block(5.2, 2.2, -4.6, 0.18, 4.4, 0.18, { mat: 'metal' }); { const dish = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 3), B.M.get('white')); dish.material = new THREE.MeshStandardMaterial({ color: '#e8eaf0', side: THREE.DoubleSide, roughness: 0.4 }); dish.rotation.x = -2.2; dish.position.set(5.2, 4.4, -4.6); dish.userData.noBatch = true; B.root.add(dish); B.anim.push(t => { dish.rotation.z = Math.sin(t * 0.3) * 0.6; }); }
+  for (const [x, z, c] of [[5.6, 4.6, '#ffd04d'], [-6, 5, '#4f9dff']]) B.ball(x, 0, z, 0.55, { color: c, stripe: true, bounce: 0.8, density: 5 });
+  B.lamp(-6.6, 0, 4.4); B.lamp(6.6, 0, 0.4);
+  // A: crater hops (a moon jump carries you a long way)
+  [[-1.5, 13.5, 0.6, 2.3], [2.2, 22.5, 2.0, 2.2], [-2.0, 31.5, 3.4, 2.1], [1.6, 40.5, 4.8, 2.3]].forEach(([x, z, top, r]) => crater(x, top, z, r));
+  // B: a trampoline that throws you up to the next ledge
+  B.island(0, 5, 52, 12, 10, grey);                         // z 47..57
+  B.checkpoint(0, 5, 49.6, 1, { w: 10, d: 4, flag: [5, 48] });
+  B.trampoline(0, 5, 55, 1.3, 11, 'blue');
+  B.island(0, 12, 67, 12, 10, grey);                        // z 62..72
+  B.checkpoint(0, 12, 64.6, 2, { w: 10, d: 4, flag: [-5, 63] });
+  B.sweeper(0, 12, 68.6, 4.6, 1.1, { arms: 2, h: 0.55 });
+  // C: drifting asteroids
+  B.mover(0, 12, 77, 3, 0.6, 3, { path: [[-4, 0, 0], [4, 0, 0]], speed: 2.2, wait: 0.4, mat: 'stoneplain' });
+  B.mover(0, 13.2, 84.5, 3, 0.6, 3, { path: [[0, 0, 0], [0, 3, 0]], speed: 1.4, wait: 0.6, mat: 'stoneplain' });
+  B.mover(0, 14.5, 92, 3, 0.6, 3, { path: [[4, 0, 0], [-4, 0, 0]], speed: 2.2, wait: 0.4, offset: 0.5, mat: 'stoneplain' });
+  B.island(0, 15, 103, 12, 10, grey);                       // z 98..108
+  B.checkpoint(0, 15, 100.6, 3, { w: 10, d: 4, flag: [5, 99] });
+  // D: crumbling moon rock to the launch pad
+  [[0.8, 111.5], [-0.8, 116], [0.8, 120.5]].forEach(([x, z]) => B.crumble(x, 15, z, 2.4, 2.4, { delay: 0.8 }));
+  B.island(0, 15, 132, 14, 12, grey);                       // z 126..138
+  B.exit(-2.6, 15, 134);
+  // the rocket that takes you home
+  { const g = new THREE.Group(), wh = new THREE.MeshStandardMaterial({ color: '#f4f2ec', roughness: 0.4 }), rd = new THREE.MeshStandardMaterial({ color: '#e0453a', roughness: 0.45 }), win = new THREE.MeshStandardMaterial({ color: '#7fd0ff', emissive: '#3aa0ff', emissiveIntensity: 0.6, roughness: 0.2 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.35, 7, 20), wh); body.position.y = 4.4; g.add(body);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.6, 20), rd); nose.position.y = 9.2; g.add(nose);
+    const w1 = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.2, 16), win); w1.rotation.x = Math.PI / 2; w1.position.set(0, 6, 1.2); g.add(w1);
+    for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.2, 1.6), rd); const a = k / 3 * Math.PI * 2; f.position.set(Math.sin(a) * 1.35, 1.6, Math.cos(a) * 1.35); f.rotation.y = a; g.add(f); }
+    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 0.9, 16), B.M.get('metal')); noz.position.y = 0.45; g.add(noz);
+    g.traverse(m => { if (m.isMesh) m.castShadow = true; }); g.position.set(3.2, 15, 134); g.userData.noBatch = true; B.root.add(g);
+    B.staticCol(R.ColliderDesc.cylinder(4.5, 1.35), 3.2, 15 + 4.9, 134);
+    B.anim.push((t, dt) => { if (dt && Math.random() < dt * 20) B.gfx.fx.emit({ p: new THREE.Vector3(3.2 + (Math.random() - 0.5) * 0.8, 15.1, 134 + (Math.random() - 0.5) * 0.8), v: new THREE.Vector3((Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2), life: 1.2, size: 0.3, col: Math.random() < 0.5 ? '#ffffff' : '#d8d8e8', drag: 0.8, grow: 1.6 }); }); }
+  // space: the moon's surface far below, the Earth, a ringed planet and tumbling rocks
+  if (!B.replica) {
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(420, 48), new THREE.MeshStandardMaterial({ color: '#7d7b86', roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.set(0, -16, 60); ground.receiveShadow = true; B.root.add(ground);
+    const r = B.rng; for (let i = 0; i < 26; i++) { const cr = 4 + r() * 16, cx = (r() - 0.5) * 360, cz = 60 + (r() - 0.5) * 360; if (Math.abs(cx) < 18 && cz > -20 && cz < 150) continue; const ring = new THREE.Mesh(new THREE.TorusGeometry(cr, cr * 0.12, 6, 28), rimM); ring.rotation.x = Math.PI / 2; ring.scale.z = 0.4; ring.position.set(cx, -16, cz); B.root.add(ring); }
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(34, 40, 28), new THREE.MeshStandardMaterial({ color: '#2f78d8', emissive: '#10306a', emissiveIntensity: 0.6, roughness: 0.7 })); earth.position.set(-150, 70, 260); B.root.add(earth);
+    for (let i = 0; i < 9; i++) { const c = new THREE.Mesh(new THREE.SphereGeometry(8 + r() * 9, 14, 10), new THREE.MeshStandardMaterial({ color: '#4caf50', emissive: '#1d4a1f', emissiveIntensity: 0.5, roughness: 0.9 })); const a = r() * 6.28, b2 = (r() - 0.5) * 2.2; c.position.set(Math.cos(a) * Math.cos(b2) * 32.5, Math.sin(b2) * 32.5, Math.sin(a) * Math.cos(b2) * 32.5); c.lookAt(0, 0, 0); c.scale.set(1, 1, 0.22); earth.add(c); }
+    B.anim.push(t => { earth.rotation.y = t * 0.02; });
+    const sat = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 20), new THREE.MeshStandardMaterial({ color: '#e0a060', roughness: 0.8 })); sat.position.set(190, 95, 150); B.root.add(sat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(26, 40, 64), new THREE.MeshStandardMaterial({ color: '#f0d8a8', roughness: 0.8, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })); ring.rotation.x = -1.2; ring.position.copy(sat.position); B.root.add(ring);
+    const rocks = []; for (let i = 0; i < 18; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + r() * 2.2, 0), rimM); const a = r() * 6.28, d = 22 + r() * 30; m.position.set(Math.cos(a) * d, 4 + r() * 26, 60 + Math.sin(a) * d * 1.6); m.castShadow = true; B.root.add(m); rocks.push([m, r() * 0.6 + 0.1, r() * 6]); }
+    B.anim.push(t => { for (const [m, s, o] of rocks) { m.rotation.set(t * s, t * s * 0.7 + o, 0); m.position.y += Math.sin(t * 0.5 + o) * 0.004; } });
+  }
+}
+
+/* ---------------- 14. Pirate Cove: a rolling ship, a cannon shot, the kraken's arms and a rope swing to the treasure ---------------- */
+function pirate(B) {
+  B.killY = -2.6;
+  const sand = { topMat: 'stoneplain', h: 3 };
+  // the sea
+  if (!B.replica) { const sea = new THREE.Mesh(new THREE.PlaneGeometry(600, 600, 1, 1), new THREE.MeshStandardMaterial({ color: '#2a86b8', roughness: 0.18, metalness: 0.15, transparent: true, opacity: 0.92 })); sea.rotation.x = -Math.PI / 2; sea.position.set(0, -2.2, 60); B.root.add(sea); B.anim.push(t => { sea.position.y = -2.2 + Math.sin(t * 0.8) * 0.12; }); }
+  // the dock
+  B.island(0, 0, 0, 14, 12, { topMat: 'wood', h: 2.5, deco: false });   // z -6..6
+  B.checkpoint(0, 0, -1.5, 0, { w: 10, d: 6, hidden: true });
+  for (const [x, z, s] of [[-5.2, -4.4, 1], [-4.1, -4.6, 0.8], [-4.8, -3.4, 0.7], [5.1, -4.2, 0.9]]) B.crate(x, 0, z, s);
+  B.barrel(5.4, 0, 3.6); B.barrel(-5.6, 0, 4.2); B.lamp(-6.2, 0, 0.5); B.lamp(6.2, 0, -1.2);
+  B.block(0, -0.15, 8.2, 2.2, 0.3, 4.6, { mat: 'wood' });   // gangplank z 5.9..10.5
+  // 1: a ship rolling on the waves
+  B.rocker(0, 0.4, 19, 6.5, 17, { amp: 0.13, period: 3.6, mastZ: 1.5, depth: 2.6 });   // deck z 10.5..27.5
+  B.island(0, 0.4, 33, 9, 8, { ...sand, deco: false });                   // a rocky islet z 29..37
+  B.checkpoint(0, 0.4, 30.4, 1, { w: 8, d: 2.6, flag: [3.8, 29.6] });
+  B.cannon(0, 0.4, 35.6, [0, 4.6, 44.4], { time: 1.5 });
+  // 2: the big ship, with the kraken trying to sweep you overboard
+  B.ship(0, 3.8, 52, 7.5, 19, { mastZ: -3.5, sail: '#e8d8b8', depth: 6.2 });         // deck z 42.5..61.5
+  B.checkpoint(0, 3.8, 44.2, 2, { w: 7, d: 3.4, flag: [-3.2, 43.0] });
+  B.tentacle(-6.5, 3.8, 52, { len: 10.5, amp: 0.75, period: 3.4, phase: 0 });
+  B.tentacle(6.5, 3.8, 57.5, { len: 10.5, amp: 0.75, period: 3.0, phase: 1.7, yaw: Math.PI, color: '#7a3592' });
+  // 3: swing on the ropes to the treasure island (or hop across the floating barrels)
+  B.island(0, 3.8, 64.5, 5, 4, { topMat: 'wood', h: 6.2, deco: false });   // stern platform z 62.5..66.5
+  for (const [z, x] of [[69.4, 0], [74.2, 0.8], [79, -0.6]]) B.hook(x, 9.2, z);
+  [[2.6, 69.6, 2.4], [2.9, 73.6, 2.0], [2.5, 77.6, 1.6]].forEach(([x, z, y], i) => B.mover(x, y, z, 2, 0.6, 2, { path: [[0, 0, 0], [0, 0.7, 0]], speed: 0.8, wait: 0.2, offset: i * 0.33, mat: 'wood' }));
+  B.island(0, 2.2, 90, 18, 16, { h: 4.6, flowers: 0.4 });                    // z 82..98
+  B.checkpoint(0, 2.2, 85, 3, { w: 12, d: 4, flag: [6.5, 83.4] });
+  for (const [x, z, s] of [[-6.5, 94, 1.3], [7, 95, 1.2], [-7.4, 86.5, 1.1], [7.2, 88, 1.0]]) B.tree(x, 2.2, z, s);
+  // the treasure
+  { const g = new THREE.Group(), wood = B.M.get('darkwood'), gold = new THREE.MeshStandardMaterial({ color: '#ffcf3a', metalness: 0.9, roughness: 0.25, emissive: '#a06800', emissiveIntensity: 0.5 });
+    const box = new THREE.Mesh(rbox(1.6, 0.9, 1.0, 0.08), wood); box.position.y = 0.45; g.add(box);
+    const lid = new THREE.Mesh(rbox(1.62, 0.25, 1.02, 0.08), wood); lid.position.set(0, 1.05, -0.45); lid.rotation.x = -1.1; g.add(lid);
+    for (let i = 0; i < 14; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 12), gold); c.position.set((Math.random() - 0.5) * 1.3, 0.92 + Math.random() * 0.12, (Math.random() - 0.5) * 0.7); c.rotation.set(Math.random(), 0, Math.random()); g.add(c); }
+    g.traverse(m => { if (m.isMesh) m.castShadow = true; }); g.position.set(-2.6, 2.2, 92); g.userData.noBatch = true; B.root.add(g); B.staticCol(R.ColliderDesc.cuboid(0.8, 0.5, 0.5), -2.6, 2.7, 92);
+    B.anim.push((t, dt) => { if (dt && Math.random() < dt * 4) B.gfx.fx.emit({ p: new THREE.Vector3(-2.6 + (Math.random() - 0.5) * 1.2, 3.2, 92), v: new THREE.Vector3(0, 0.6, 0), life: 1, size: 0.07, col: '#fff2a8', drag: 0.5 }); }); }
+  B.exit(2.6, 2.2, 93.5);
+  // more ships far away and a skull rock
+  if (!B.replica) { for (const [x, z, yaw] of [[-40, 30, 0.6], [46, 70, -0.8], [-30, 120, 2.2]]) { const g = shipMeshDeco(B, 6, 16); g.position.set(x, -1.5, z); g.rotation.y = yaw; B.root.add(g); B.anim.push(t => { g.rotation.z = Math.sin(t * 0.9 + x) * 0.05; }); } }
+  B.decoIsland(-26, -1, 60, 12, 10); B.decoIsland(30, -1.2, 110, 10, 9);
+}
+function shipMeshDeco(B, w, len) { const g = new THREE.Group(), dark = B.M.get('darkwood'); const hull = new THREE.Mesh(rbox(w, 2, len, 0.3), dark); g.add(hull); const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 8, 8), dark); mast.position.y = 5; g.add(mast); const sail = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.85, 3.4), new THREE.MeshStandardMaterial({ color: '#1d1f26', side: THREE.DoubleSide })); sail.position.set(0, 5.5, 0.2); g.add(sail); g.userData.noBatch = true; return g; }

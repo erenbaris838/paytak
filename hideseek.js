@@ -86,10 +86,42 @@ export class Tag {
   snap() { return [PHASES.indexOf(this.phase), Math.round(this.t * 10) / 10, [...this.seekers], [], this.round, 0, 1, Math.round(Math.max(0, this.back) * 10) / 10, this.winner]; }
 }
 
+// Water balloon fight: everyone gets endless water balloons (grab = throw). Two minutes; whoever splashes the others most wins.
+export const SP = { READY: 4, PLAY: 120, END: 9, CD: 0.42 };
+export class Splash {
+  constructor(w, home) { this.kind = 'splash'; this.w = w; this.home = home; this.round = 0; this.start(); }
+  start() {
+    const w = this.w, ps = w.players; this.round++; this.seekers = new Set(); this.found = []; this.phase = 'hide'; this.t = SP.READY; this.score = {}; this.winner = -1; this.won = 0;
+    ps.forEach((p, i) => { this.score[p.id] = 0; if (p.seat) w.leaveSeat(p); const a = i / ps.length * 6.283; p.teleport(this.home.x + Math.cos(a) * 9, this.home.y + 1.4, this.home.z + Math.sin(a) * 9); p.facing = Math.atan2(-Math.cos(a), -Math.sin(a)); });
+    w.ev('spstart', this.home, -1, this.round);
+  }
+  isSeeker() { return false; }
+  frozen() { return false; }
+  hiders() { return []; }
+  step(dt) {
+    const w = this.w; this.t -= dt;
+    if (this.phase === 'hide') { if (this.t <= 0) { this.phase = 'seek'; this.t = SP.PLAY; w.ev('spgo', this.home, -1, this.round); } return; }
+    if (this.phase === 'end') { if (this.t <= 0) this.start(); return; }
+    for (const p of w.players) {
+      if (p.seat) { p.spHeld = true; continue; }
+      const g = !!(p.input.gl || p.input.gr), edge = g && !p.spHeld; p.spHeld = g; p.spCD = (p.spCD || 0) - dt;
+      if (!edge || p.spCD > 0) continue; p.spCD = SP.CD;
+      w.toss(p, p.input.yaw ?? p.facing, Math.max(-0.7, Math.min(0.5, p.input.pitch || 0)), p.vel, null, p.botVel); p.botVel = null;
+    }
+    if (this.t <= 0) this.end();
+  }
+  onHit(owner, victim) { if (this.phase !== 'seek' || !owner || owner === victim) return; this.score[owner.id] = (this.score[owner.id] || 0) + 1; this.w.ev('sphit', victim.cur.p, owner.slot, victim.slot); }
+  end() {
+    let best = null; for (const p of this.w.players) if (!best || (this.score[p.id] || 0) > (this.score[best.id] || 0)) best = p;
+    this.phase = 'end'; this.t = SP.END; this.winner = best ? best.id : -1; this.w.ev('spend', this.home, best ? best.slot : -1, best ? this.score[best.id] | 0 : 0);
+  }
+  snap() { return [PHASES.indexOf(this.phase), Math.round(this.t * 10) / 10, [], [], this.round, 0, 2, 0, this.winner, Object.entries(this.score).flat().map(Number)]; }
+}
+
 // what a client knows about the game in progress (filled from the host's snapshot)
 export class HideSeekView {
   constructor() { this.phase = 'hide'; this.t = 0; this.seekers = new Set(); this.found = []; this.round = 0; this.won = 0; }
-  apply(a) { this.phase = PHASES[a[0]] || 'hide'; this.t = a[1]; this.seekers = new Set(a[2] || []); this.found = a[3] || []; this.round = a[4] | 0; this.won = a[5] | 0; this.kind = a[6] ? 'tag' : 'hs'; this.back = a[7] || 0; this.winner = a[8] ?? -1; }
+  apply(a) { this.phase = PHASES[a[0]] || 'hide'; this.t = a[1]; this.seekers = new Set(a[2] || []); this.found = a[3] || []; this.round = a[4] | 0; this.won = a[5] | 0; this.kind = a[6] === 2 ? 'splash' : a[6] ? 'tag' : 'hs'; this.back = a[7] || 0; this.winner = a[8] ?? -1; const sc = a[9] || []; this.score = {}; for (let i = 0; i + 1 < sc.length; i += 2) this.score[sc[i]] = sc[i + 1]; }
   isSeeker(id) { return this.seekers.has(id); }
   frozen(id) { return this.seekers.has(id) && (this.phase === 'hide' || this.kind === 'tag' && this.phase === 'seek' && this.back > 0); }
   hiders() { return []; }
@@ -101,6 +133,23 @@ export function hsBot(p, w, dt) {
   const H = w.hide, inp = p.input, P = p.cur.p;
   Object.assign(inp, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, emote: 0, use: false, bk: 0, dx: 0, dy: 0 });
   if (!H || H.phase === 'end') return;
+  if (H.kind === 'splash') { // balloon fight: circle the nearest player at throwing range and lob balloons at them
+    if (H.phase !== 'seek') return;
+    const ai = p.spAi || (p.spAi = { t: 0, side: Math.random() < 0.5 ? -1 : 1, thr: 1 + Math.random() });
+    let best = null, bd = 1e9; for (const q of w.players) { if (q === p || q.seat) continue; const d = Math.hypot(q.cur.p.x - P.x, q.cur.p.z - P.z); if (d < bd) { bd = d; best = q; } }
+    if (!best) return;
+    const dx = best.cur.p.x - P.x, dz = best.cur.p.z - P.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+    ai.t -= dt; if (ai.t <= 0) { ai.t = 1.4 + Math.random() * 2; ai.side = -ai.side; }
+    const fwd = d > 11 ? 1 : d < 6 ? -0.8 : 0.1; inp.mx = ux * fwd + uz * ai.side * 0.7; inp.mz = uz * fwd - ux * ai.side * 0.7; inp.yaw = Math.atan2(dx, dz); inp.jump = Math.random() < dt * 0.5;
+    ai.thr -= dt;
+    if (d < 15 && ai.thr <= 0) {
+      ai.thr = 0.9 + Math.random() * 1.2; inp.gl = true;
+      const T = Math.max(0.45, d / 13), miss = (Math.random() - 0.5) * 1.8, tx = best.cur.p.x + best.vel.x * T * 0.6 + miss, tz = best.cur.p.z + best.vel.z * T * 0.6 - miss * 0.5, ty = best.cur.p.y + 0.2;
+      const ox = P.x + Math.sin(inp.yaw) * 0.9, oy = P.y + 0.9, oz = P.z + Math.cos(inp.yaw) * 0.9;
+      p.botVel = [(tx - ox) / T, (ty - oy + 4.9 * T * T) / T, (tz - oz) / T];
+    }
+    return;
+  }
   if (H.isSeeker(p.id)) {
     if (H.phase !== 'seek') return;
     let best = null, bd = 1e9; for (const q of w.players) { if (H.isSeeker(q.id) || H.kind === 'tag' && q.id === H.prev && H.back > -TG.BACK) continue; const d = Math.hypot(q.cur.p.x - P.x, q.cur.p.z - P.z); if (d < bd) { bd = d; best = q; } }

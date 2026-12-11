@@ -57,6 +57,7 @@ export const THEMES = {
   wild: { top: '#3a74b4', horizon: '#bccfdc', bottom: '#d3dee6', sun: '#fff0d4', sunDir: [-0.45, 0.62, 0.4], sunInt: 3.1, hemiSky: '#cde0f2', hemiGround: '#7a7258', hemiInt: 1.0, fog: '#b9cad8', fogNear: 70, fogFar: 470, grass: '#5b7f34', grass2: '#486b2a', dirt: '#6e5a40', rock: '#8a8580', rock2: '#5d5a55', cloud: '#ffffff', cloudShade: '#d6dfe8', env: 0.5, exposure: 1.0, lamps: 0, sea: true },
   island: { top: '#1f7ad8', horizon: '#bfe2f6', bottom: '#d9eefa', sun: '#fff3d6', sunDir: [-0.42, 0.74, 0.36], sunInt: 2.9, hemiSky: '#d8eeff', hemiGround: '#b9b08a', hemiInt: 0.9, fog: '#c9e4f4', fogNear: 150, fogFar: 820, grass: '#7fc457', grass2: '#62ad4b', dirt: '#c49465', rock: '#c9b08e', rock2: '#93795f', cloud: '#ffffff', cloudShade: '#e2ecf4', env: 0.45, exposure: 1.0, lamps: 0, sea: true },
   jungle: { top: '#3d86cc', horizon: '#e6dcb0', bottom: '#f1ecd6', sun: '#ffe6b8', sunDir: [0.38, 0.6, -0.5], sunInt: 2.8, hemiSky: '#d2ead8', hemiGround: '#6f8a4a', hemiInt: 0.85, fog: '#d3e2c6', fogNear: 60, fogFar: 300, grass: '#5fae4a', grass2: '#3f8f3c', dirt: '#8a6440', rock: '#a29478', rock2: '#6d6252', cloud: '#ffffff', cloudShade: '#d8e6dc', env: 0.45, exposure: 1.0, lamps: 0.2 },
+  space: { top: '#02030a', horizon: '#161a36', bottom: '#2a2650', sun: '#ffffff', sunDir: [0.42, 0.58, 0.48], sunInt: 2.7, hemiSky: '#9aa0d0', hemiGround: '#3a3a48', hemiInt: 0.75, fog: '#161a36', fogNear: 140, fogFar: 600, grass: '#a4a4b0', grass2: '#86868f', dirt: '#77757f', rock: '#b0aebb', rock2: '#64626e', cloud: '#c8c8e0', cloudShade: '#6a6a88', env: 0.3, exposure: 1.05, lamps: 1 },
   dusk: { top: '#1c2458', horizon: '#8d78b8', bottom: '#e6b9cf', sun: '#ffd1b0', sunDir: [0.55, 0.2, -0.65], sunInt: 1.7, hemiSky: '#a8a6e0', hemiGround: '#5a4a6a', hemiInt: 0.8, fog: '#9a88bf', fogNear: 60, fogFar: 300, grass: '#68b273', grass2: '#4f9a6a', dirt: '#8a6a6a', rock: '#9c8aa6', rock2: '#5e5070', cloud: '#f4e6ff', cloudShade: '#a99ac8', env: 0.35, exposure: 1.08, lamps: 1 }
 };
 
@@ -318,7 +319,7 @@ export class Gfx {
   setTheme(name) {
     this._dayBase = null; this._envK = null; const t = THEMES[name] || THEMES.morning; this.theme = t; this.themeName = name;
     this.mats = new Mats(t);
-    const u = this.skyMat.uniforms; u.top.value.set(t.top); u.horizon.value.set(t.horizon); u.bottom.value.set(t.bottom); u.sunCol.value.set(t.sun); u.sunDir.value.set(...t.sunDir).normalize(); u.stars.value = name === 'dusk' ? 1 : 0; u.clouds.value = name === 'dusk' ? 0.45 : name === 'sunset' ? 0.7 : name === 'storm' ? 1.0 : 0.85;
+    const u = this.skyMat.uniforms; u.top.value.set(t.top); u.horizon.value.set(t.horizon); u.bottom.value.set(t.bottom); u.sunCol.value.set(t.sun); u.sunDir.value.set(...t.sunDir).normalize(); u.stars.value = name === 'dusk' ? 1 : name === 'space' ? 1.8 : 0; u.clouds.value = name === 'space' ? 0 : name === 'dusk' ? 0.45 : name === 'sunset' ? 0.7 : name === 'storm' ? 1.0 : 0.85;
     this.lightning = 0;
     this.sunDir = new V3(...t.sunDir).normalize();
     this.sun.color.set(t.sun); this.sun.intensity = t.sunInt;
@@ -1189,6 +1190,39 @@ export function boatMesh(color) {
   const prop = new THREE.Group(); prop.position.set(0, -0.15, -2.95); g.add(prop); for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.03), chrome); b.rotation.z = k * 2.094; b.position.set(Math.sin(k * 2.094) * 0.1, Math.cos(k * 2.094) * 0.1, 0); prop.add(b); }
   add(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), dark, 0, 0.12, -2.92);
   g.userData = { prop, sw };
+  return g;
+}
+// helicopter: an open-sided bubble cabin, a tail boom with a little rotor, skids, and a two-blade main rotor.
+// The outer group follows the physics body (yaw only); everything visible sits in `tilt`, which leans into the flight.
+export function heliMesh(color) {
+  const g = new THREE.Group(), tilt = new THREE.Group(); g.add(tilt);
+  const paint = MAT(color, 0.35, { metalness: 0.15 }), white = MAT('#f4f2ec', 0.45), dark = MAT('#2b2f38', 0.55), metal = MAT('#c9ced6', 0.3, { metalness: 0.8 }), seat = MAT('#e9e1cf', 0.75);
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#cfeaff', roughness: 0.05, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
+  const add = (geo, mat, x, y, z, par = tilt) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== glass; m.receiveShadow = true; par.add(m); return m; };
+  add(rbox(1.7, 0.14, 2.6, 0.06), dark, 0, -0.45, 0);                       // floor
+  add(rbox(1.78, 0.5, 2.7, 0.2), paint, 0, -0.62, 0);                        // belly
+  add(rbox(1.7, 1.2, 0.18, 0.08), paint, 0, 0.18, -1.32);                    // back wall
+  add(rbox(1.75, 0.16, 2.2, 0.08), paint, 0, 0.86, -0.2);                    // roof
+  for (const s of [-1, 1]) { add(rbox(0.1, 1.3, 0.1, 0.04), paint, s * 0.82, 0.2, 0.75); add(rbox(0.1, 1.3, 0.1, 0.04), paint, s * 0.82, 0.2, -1.2); }
+  const bub = add(new THREE.SphereGeometry(1.0, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), glass, 0, -0.35, 0.95); bub.rotation.x = Math.PI / 2; bub.scale.set(0.86, 0.9, 0.95);
+  add(rbox(0.9, 0.35, 0.5, 0.1), dark, 0, -0.15, 1.15);                       // dashboard
+  for (const z of [0.55, -0.55]) { add(rbox(1.5, 0.16, 0.5, 0.05), seat, 0, -0.3, z - 0.05); add(rbox(1.5, 0.5, 0.1, 0.04), seat, 0, -0.05, z - 0.33); }
+  const stick = add(new THREE.CylinderGeometry(0.025, 0.03, 0.42, 6), dark, -0.38, -0.2, 0.95); stick.rotation.x = 0.4;
+  // tail
+  const boom = add(new THREE.CylinderGeometry(0.12, 0.26, 2.9, 12), paint, 0, 0.35, -2.7); boom.rotation.x = Math.PI / 2;
+  add(rbox(0.08, 0.9, 0.6, 0.03), white, 0, 0.75, -4.0); add(rbox(0.9, 0.06, 0.4, 0.02), white, 0, 0.4, -3.9);
+  const tail = new THREE.Group(); tail.position.set(0.12, 0.75, -4.05); tilt.add(tail);
+  for (let k = 0; k < 2; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.9, 0.09), dark); bl.rotation.x = k * Math.PI / 2; tail.add(bl); }
+  // skids
+  for (const s of [-1, 1]) { const sk = add(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 8), metal, s * 0.85, -1.0, 0.05); sk.rotation.x = Math.PI / 2;
+    for (const z of [0.7, -0.6]) { const st = add(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), metal, s * 0.82, -0.78, z); st.rotation.z = s * 0.25; } }
+  // main rotor
+  add(new THREE.CylinderGeometry(0.09, 0.12, 0.4, 10), metal, 0, 1.12, -0.2);
+  const rotor = new THREE.Group(); rotor.position.set(0, 1.34, -0.2); tilt.add(rotor);
+  add(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 12), dark, 0, 0, 0, rotor);
+  for (let k = 0; k < 2; k++) { const bl = new THREE.Mesh(rbox(5.2, 0.05, 0.28, 0.02), dark); bl.rotation.y = k * Math.PI / 2 + 0.02; bl.castShadow = true; rotor.add(bl); }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(2.6, 32), new THREE.MeshBasicMaterial({ color: '#d8dde6', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); disc.rotation.x = -Math.PI / 2; disc.position.y = 1.34; disc.position.z = -0.2; tilt.add(disc);
+  g.userData = { tilt, rotor, tail, disc };
   return g;
 }
 function textTex(txt, col = '#1b3d6e', bg = null) { return canvasTex(512, 128, (g, w, h) => { if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); } g.font = '900 84px ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(txt, w / 2, h / 2 + 4); }); }

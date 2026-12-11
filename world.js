@@ -16,6 +16,24 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerpAng = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
 const r3 = v => Math.round(v * 1000) / 1000, r4 = v => Math.round(v * 10000) / 10000;
 const qAxis = (ax, ay, az, a) => { const s = Math.sin(a / 2); return { x: ax * s, y: ay * s, z: az * s, w: Math.cos(a / 2) }; };
+// a wooden ship: planked deck on top (y = 0 is the deck's centre), a dark hull below with a pointed bow, rails, and a mast with a sail
+function shipMesh(M, w, len, o = {}) {
+  const g = new THREE.Group(), h = o.h || 0.4, wood = M.get('wood'), dark = M.get('darkwood');
+  const deck = new THREE.Mesh(boxUV(w, h, len, 1.5), wood); g.add(deck);
+  const dp = o.depth || 1.8, hull = new THREE.Mesh(rbox(w + 0.3, dp, len, 0.25), dark); hull.position.y = -h / 2 - dp / 2 + 0.05; g.add(hull);
+  const bow = new THREE.Mesh(new THREE.ConeGeometry((w + 0.3) / 2 * 1.1, 3.2, 4, 1), dark); bow.rotation.set(Math.PI / 2, Math.PI / 4, 0); bow.scale.set(1, 1, 0.75); bow.position.set(0, -h / 2 - 0.6, len / 2 + 1.5); g.add(bow);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, 0.18, len * 0.98), new THREE.MeshStandardMaterial({ color: '#c9a227', roughness: 0.5, metalness: 0.4 })); stripe.position.y = -h / 2 - 0.25; g.add(stripe);
+  for (const s of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, len), dark); rail.position.set(s * (w / 2 - 0.05), 0.75, 0); g.add(rail); for (let k = 0; k <= Math.floor(len / 2); k++) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 6), dark); post.position.set(s * (w / 2 - 0.05), 0.47, -len / 2 + k * 2 + 0.2); g.add(post); } }
+  if (o.mast) {
+    const mz = o.mastZ || 0, mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 7.5, 10), dark); mast.position.set(0, 3.7, mz); g.add(mast);
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, w * 0.95, 8), dark); yard.rotation.z = Math.PI / 2; yard.position.set(0, 6.3, mz); g.add(yard);
+    const sail = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, 3.2, 6, 4), new THREE.MeshStandardMaterial({ color: o.sail || '#f3ead6', roughness: 0.9, side: THREE.DoubleSide }));
+    const pa = sail.geometry.attributes.position; for (let i = 0; i < pa.count; i++) pa.setZ(i, Math.cos(pa.getX(i) / (w * 0.45) * 1.3) * 0.45); sail.geometry.computeVertexNormals(); sail.position.set(0, 4.6, mz + 0.25); g.add(sail);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.55), new THREE.MeshStandardMaterial({ color: '#1d1f26', roughness: 0.8, side: THREE.DoubleSide })); flag.position.set(0.45, 7.6, mz); g.add(flag);
+  }
+  g.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return g;
+}
 const qMul = (a, b) => ({ x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z });
 const qRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w); return new V3(v.x, v.y, v.z).applyQuaternion(t); };
 const qInvRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w).invert(); return new V3(v.x, v.y, v.z).applyQuaternion(t); };
@@ -894,6 +912,38 @@ export class World {
     });
     return st;
   }
+  /* ---------- a ship's deck that rolls from side to side and pitches a little; the hull and mast ride along ---------- */
+  rocker(x, y, z, w, len, o = {}) {
+    const h = 0.4, amp = o.amp ?? 0.15, per = o.period || 3.4, pa = o.pitch ?? 0.035, ph = o.phase || 0;
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y - h / 2, z);
+    this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, h / 2, len / 2).setFriction(1.3).setCollisionGroups(G_WORLD), b);
+    if (o.mast !== false) this.pw.createCollider(R.ColliderDesc.cylinder(2.6, 0.22).setTranslation(0, 2.8, o.mastZ ?? 0).setCollisionGroups(G_WORLD), b);
+    const g = shipMesh(this.M, w, len, { mast: o.mast !== false, mastZ: o.mastZ ?? 0, sail: o.sail, h, depth: o.depth });
+    this.shadow(g); const tr = this.track(b, g, { respawn: false });
+    const d = { kind: 'rocker', tr, step: () => { const t = this.time * Math.PI * 2 / per + ph; b.setNextKinematicRotation(qMul(qAxis(0, 0, 1, Math.sin(t) * amp), qAxis(1, 0, 0, Math.sin(t * 0.7 + 1) * pa))); } };
+    this.devices.push(d); return d;
+  }
+  // a static ship (deck you can walk on) with the same hull, mast and sail
+  ship(x, y, z, w, len, o = {}) {
+    const h = 0.4; this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, len / 2).setFriction(1), x, y - h / 2, z);
+    if (o.mast !== false) this.staticCol(R.ColliderDesc.cylinder(2.6, 0.22), x, y + 2.6, z + (o.mastZ ?? 0));
+    const g = shipMesh(this.M, w, len, { mast: o.mast !== false, mastZ: o.mastZ ?? 0, sail: o.sail, h, depth: o.depth }); this.shadow(g); g.position.set(x, y - h / 2, z); g.userData.noBatch = true; this.root.add(g); return g;
+  }
+  /* ---------- a kraken arm rising from the sea and sweeping across a deck ---------- */
+  tentacle(x, y, z, o = {}) {
+    const L = o.len || 8, amp = o.amp ?? 0.9, per = o.period || 3.2, ph = o.phase || 0, yaw0 = o.yaw || 0, hg = o.h ?? 0.75;
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z, qAxis(0, 1, 0, yaw0));
+    this.pw.createCollider(R.ColliderDesc.capsule(L / 2 - 0.45, 0.42).setRotation(qAxis(0, 0, 1, Math.PI / 2)).setTranslation(L / 2, hg, 0).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(), skin = new THREE.MeshStandardMaterial({ color: o.color || '#8e3fa3', roughness: 0.55 }), belly = new THREE.MeshStandardMaterial({ color: '#f0b6d8', roughness: 0.6 }), segs = [];
+    const root = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.75, 4.5, 12), skin); root.position.set(0, hg - 2.1, 0); g.add(root);
+    for (let i = 0; i < 12; i++) { const k = i / 11, r = 0.58 * (1 - k * 0.72), s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), skin); s.position.set(k * L, hg, 0); s.scale.set(1.35, 1, 1); g.add(s); segs.push(s);
+      if (i % 2 === 0 && i < 11) { const su = new THREE.Mesh(new THREE.SphereGeometry(r * 0.32, 8, 6), belly); su.position.set(0, -r * 0.75, 0); s.add(su); } }
+    g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    const tr = this.track(b, g, { respawn: false, meta: { nograb: true } });
+    this.anim.push(t => { segs.forEach((s, i) => { s.position.y = hg + Math.sin(t * 3 + i * 0.7 + ph) * 0.12 * (i / 11) + (i > 9 ? (i - 9) * 0.25 : 0); }); });
+    const d = { kind: 'tentacle', tr, step: () => b.setNextKinematicRotation(qAxis(0, 1, 0, yaw0 + Math.sin(this.time * Math.PI * 2 / per + ph) * amp)) };
+    this.devices.push(d); return d;
+  }
   /* ---------- rising lava: creeps up behind the climbers but never past the last flag; touch it and you're back at the flag ---------- */
   lava(o = {}) {
     const W = o.size || 200, y0 = o.y ?? -4, X = o.x || 0, Z = o.z || 0;
@@ -1121,6 +1171,7 @@ export class World {
   heightfield(T) { const c = this.staticCol(R.ColliderDesc.heightfield(T.n, T.n, T.H, { x: T.size, y: 1, z: T.size }).setFriction(0.9), T.x0 + T.size / 2, 0, T.z0 + T.size / 2); this.terrainCol = c.handle; return c; }
   car(x, y, z, yaw, o = {}) { const v = new Vehicle(this, 'car', x, y, z, yaw, o); this.vehicles.push(v); return v; }
   boat(x, y, z, yaw, o = {}) { const v = new Vehicle(this, 'boat', x, y, z, yaw, o); this.vehicles.push(v); return v; }
+  heli(x, y, z, yaw, o = {}) { const v = new Vehicle(this, 'heli', x, y, z, yaw, o); this.vehicles.push(v); return v; }
   ferry(pts, stops, o = {}) { const f = new Ferry(this, pts, stops, o); this.ferries.push(f); return f; }
   collectStar(idx, p) { const o = this.stars && this.stars.find(q => q.idx === idx); if (!o || o.got) return; o.got = true; o.m.visible = false; this.ev('star', { x: o.x, y: o.y, z: o.z }, p ? p.slot : -1, idx); }
   setStars(list) { for (const o of this.stars || []) { const g = list.includes(o.idx); o.got = g; o.m.visible = !g; } }
@@ -1132,9 +1183,7 @@ export class World {
       for (const p of v.seats) {
         if (!p) continue; const g = !!(p.input.gl || p.input.gr), edge = g && !p.thrHeld; p.thrHeld = g; p.throwCD = (p.throwCD || 0) - dt;
         if (!edge || p.throwCD > 0 || this.throws.length > 24) continue; p.throwCD = 0.45;
-        const yaw = p.input.yaw ?? v.yaw(), pitch = Math.max(-0.6, Math.min(0.5, p.input.pitch || 0)), P = p.cur.p, f = 15;
-        this.throws.push({ id: this.thid++, x: P.x + Math.sin(yaw) * 0.9, y: P.y + 0.9, z: P.z + Math.cos(yaw) * 0.9, vx: lv.x + Math.sin(yaw) * f * Math.cos(pitch), vy: Math.max(0, lv.y) + 4.5 - Math.sin(pitch) * f * 0.6, vz: lv.z + Math.cos(yaw) * f * Math.cos(pitch), t: 0, owner: p, car: v.body });
-        this.ev('toss', P, p.slot, 0);
+        this.toss(p, p.input.yaw ?? v.yaw(), Math.max(-0.6, Math.min(0.5, p.input.pitch || 0)), lv, v.body);
       }
       if (v.kind !== 'car' || sp < 6.5) continue;
       const yaw = v.yaw(), fx = Math.sin(yaw), fz = Math.cos(yaw);
@@ -1146,12 +1195,19 @@ export class World {
       }
     }
   }
+  // a water balloon: from a car window, a helicopter, or on foot in the balloon fight (vel overrides the aim, for bots)
+  toss(p, yaw, pitch, base = null, car = null, vel = null) {
+    if (this.throws.length > 48) return null;
+    const P = p.cur.p, f = 15, b = { id: this.thid++, x: P.x + Math.sin(yaw) * 0.9, y: P.y + 0.9, z: P.z + Math.cos(yaw) * 0.9, vx: (base ? base.x : 0) + Math.sin(yaw) * f * Math.cos(pitch), vy: (base ? Math.max(0, base.y) : 0) + 4.5 - Math.sin(pitch) * f * 0.6, vz: (base ? base.z : 0) + Math.cos(yaw) * f * Math.cos(pitch), t: 0, owner: p, car };
+    if (vel) { b.vx = vel[0]; b.vy = vel[1]; b.vz = vel[2]; }
+    this.throws.push(b); this.ev('toss', P, p.slot, 0); return b;
+  }
   stepThrows(dt) {
     const keep = [];
     for (const b of this.throws) {
       b.t += dt; const ox = b.x, oy = b.y, oz = b.z; b.vy -= 9.8 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
       let hit = null;
-      for (const p of this.players) { if (p === b.owner || p.seat) continue; const q = p.cur.p; if (Math.hypot(q.x - b.x, q.z - b.z) < 0.8 && b.y > q.y - 0.8 && b.y < q.y + 1.0) { hit = p.cur.p; if (p.releaseAll) p.releaseAll(); const lv = p.body.linvel(); p.body.setLinvel({ x: lv.x + b.vx * 0.35, y: Math.max(lv.y, 3.5), z: lv.z + b.vz * 0.35 }, true); if (Math.hypot(b.vx, b.vz) > 12) p.startFlop(1.2); this.ev('splat', q, p.slot, 1); break; } }
+      for (const p of this.players) { if (p === b.owner || p.seat) continue; const q = p.cur.p; if (Math.hypot(q.x - b.x, q.z - b.z) < 0.8 && b.y > q.y - 0.8 && b.y < q.y + 1.0) { hit = p.cur.p; if (p.releaseAll) p.releaseAll(); const lv = p.body.linvel(); p.body.setLinvel({ x: lv.x + b.vx * 0.35, y: Math.max(lv.y, 3.5), z: lv.z + b.vz * 0.35 }, true); if (Math.hypot(b.vx, b.vz) > 12 && !(this.hide && this.hide.kind === 'splash')) p.startFlop(1.2); this.ev('splat', q, p.slot, 1); if (this.hide && this.hide.onHit) this.hide.onHit(b.owner, p); break; } }
       if (!hit && this.surv) hit = this.surv.balloonHit(b);
       if (!hit) { const seg = Math.hypot(b.x - ox, b.y - oy, b.z - oz) || 1e-4, rh = this.pw.castRay(new this.RAY({ x: ox, y: oy, z: oz }, { x: (b.x - ox) / seg, y: (b.y - oy) / seg, z: (b.z - oz) / seg }), seg, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, b.car, c => { const bd = c.parent(); return !(bd && this.players.some(q => q.body === bd || (q.hands && q.hands.includes(bd)))); }); if (rh) { b.x = ox + (b.x - ox) * rh.timeOfImpact / seg; b.y = oy + (b.y - oy) * rh.timeOfImpact / seg; b.z = oz + (b.z - oz) * rh.timeOfImpact / seg; hit = b; } }
       if (!hit && this.water != null && b.y < this.water) hit = b;
@@ -1229,11 +1285,11 @@ export class World {
     v.seats[i] = p; p.seat = { v, i }; p.swim = false; p.emote = 0;
     p.body.setEnabled(false); p.hands.forEach(h => h.setEnabled(false));
     const s = v.seatPos(i, new V3()); p.body.setTranslation({ x: s.x, y: s.y, z: s.z }, false); p.readCur(); p.savePrev();
-    this.ev('enter', s, p.slot, v.kind === 'boat' ? 1 : 0);
+    this.ev('enter', s, p.slot, v.kind === 'boat' ? 1 : v.kind === 'heli' ? 2 : 0);
   }
   leaveSeat(p) {
     const st = p.seat; if (!st) return; const v = st.v, i = st.i; v.seats[i] = null; p.seat = null;
-    const sp = v.seatPos(i, new V3()), side = i === 0 && v.kind === 'boat' ? 1 : Math.sign(st.v.kind === 'car' ? [-1, 1, -1, 1][i] : [1, -1, 1, 1][i]);
+    const sp = v.seatPos(i, new V3()), side = i === 0 && v.kind === 'boat' ? 1 : Math.sign(st.v.kind !== 'boat' ? [-1, 1, -1, 1][i] : [1, -1, 1, 1][i]);
     const t = v.body.translation(), q = v.body.rotation(), rq = new Q(q.x, q.y, q.z, q.w);
     const cands = [[side * 1.7, 0.1], [-side * 1.7, 0.1], [0, 2.2]].map(([lx, ly]) => { const o = new V3(lx, ly, 0).applyQuaternion(rq); return new V3(sp.x + o.x, Math.max(sp.y + ly, sp.y + o.y), sp.z + o.z); });
     let out = cands[2];
@@ -1243,7 +1299,7 @@ export class World {
     const lv = v.body.linvel(); p.body.setLinvel({ x: lv.x * 0.85, y: lv.y + 2.5, z: lv.z * 0.85 }, true); p.hands.forEach(h => h.setLinvel({ x: lv.x * 0.85, y: lv.y + 2.5, z: lv.z * 0.85 }, true)); p.vel.set(lv.x, lv.y + 2.5, lv.z);
     p.facing = v.yaw(); p.jumpCD = 0.3; p.useHeld = true;
     if (Math.hypot(lv.x, lv.z) > 7) p.startFlop(1.6);
-    this.ev('exit', out, p.slot, v.kind === 'boat' ? 1 : 0);
+    this.ev('exit', out, p.slot, v.kind === 'boat' ? 1 : v.kind === 'heli' ? 2 : 0);
   }
   isPlayerPart(b) { for (const p of this.players) if (p.parts.has(b.handle)) return true; return false; }
   checkpoint(x, y, z, idx, o = {}) {

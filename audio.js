@@ -281,6 +281,7 @@ function pop(dest) { const t = ctx.currentTime; noise(t, 0.06, 0.55, dest, 'lowp
 export function engineSet(st) {
   if (!ctx) return null;
   if (!st) { if (eng) { const e = eng; eng = null; const n = ctx.currentTime; e.g.gain.cancelScheduledValues(n); e.g.gain.setValueAtTime(e.g.gain.value, n); e.g.gain.linearRampToValueAtTime(0, n + 0.3); setTimeout(() => { for (const s of e.srcs) try { s.stop(); } catch (x) {} }, 450); } return null; }
+  if (st.kind === 'heli') return heliSound(st);
   const boat = st.kind === 'boat';
   if (!eng || eng.kind !== st.kind) {
     engineSet(null);
@@ -338,6 +339,28 @@ export function engineSet(st) {
   eng.g.gain.setTargetAtTime((0.05 + L * 0.07 + r * 0.06) * vol, n, 0.06);
   if (eng.wn) { eng.wn.gain.setTargetAtTime(Math.min(0.12, v * 0.008) * vol, n, 0.2); eng.wf.frequency.setTargetAtTime(300 + v * 60, n, 0.2); }
   return { rpm, gear: eng.gear, red: RED };
+}
+
+// helicopter: rotor thumps (low noise chopped at the blade rate) and a turbine whine, both rising as the rotor spins up
+function heliSound(st) {
+  if (!eng || eng.kind !== 'heli') {
+    engineSet(null);
+    const g = ctx.createGain(); g.gain.value = 0; g.connect(sfxBus);
+    const ns = ctx.createBufferSource(); ns.buffer = noiseBuf; ns.loop = true; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 1.4;
+    const am = ctx.createGain(); am.gain.value = 0.5; const amo = ctx.createOscillator(); amo.type = 'sawtooth'; amo.frequency.value = 2; const amg = ctx.createGain(); amg.gain.value = 0.5; amo.connect(amg); amg.connect(am.gain);
+    ns.connect(lp); lp.connect(am); am.connect(g);
+    const th = ctx.createOscillator(); th.type = 'sine'; th.frequency.value = 48; const thg = ctx.createGain(); thg.gain.value = 0; th.connect(thg); thg.connect(am);
+    const wh = ctx.createOscillator(); wh.type = 'triangle'; wh.frequency.value = 400; const whg = ctx.createGain(); whg.gain.value = 0; wh.connect(whg); whg.connect(g);
+    for (const o of [amo, th, wh]) o.start(); ns.start(Math.random());
+    eng = { kind: 'heli', g, lp, amo, thg, wh, whg, srcs: [ns, amo, th, wh], t: ctx.currentTime };
+  }
+  const n = ctx.currentTime, R0 = Math.max(0, Math.min(1, st.rotor || 0)), vol = st.vol ?? 1, v = Math.abs(st.speed || 0);
+  eng.amo.frequency.setTargetAtTime(0.8 + R0 * 13.5, n, 0.15);
+  eng.lp.frequency.setTargetAtTime(180 + R0 * 420 + v * 8, n, 0.15);
+  eng.thg.gain.setTargetAtTime(R0 * 0.5, n, 0.15);
+  eng.wh.frequency.setTargetAtTime(260 + R0 * 1250, n, 0.2); eng.whg.gain.setTargetAtTime(R0 * 0.022 * vol, n, 0.15);
+  eng.g.gain.setTargetAtTime(R0 * 0.6 * vol, n, 0.15);
+  return { rpm: R0 * 100, gear: 0, red: 100 };
 }
 
 /* ---------------- nature: waves on the shore, birds by day, crickets and owls at night ---------------- */

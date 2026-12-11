@@ -34,16 +34,21 @@ export const STATIONS = [
   // 8.0: small ground stations (no sky stairs) for the party levels
   { lv: 'gauntlet', x: -60, z: -28, yaw: 0.6, h: 0, compact: true },
   { lv: 'sky', x: 16, z: 76, yaw: 2.8, h: 0, compact: true },
-  { lv: 'lava', x: 108, z: 48, yaw: -1.2, h: 0, compact: true }
+  { lv: 'lava', x: 108, z: 48, yaw: -1.2, h: 0, compact: true },
+  { lv: 'moon', x: -112, z: -8, yaw: 1.2, h: 0, compact: true },
+  { lv: 'pirate', x: -36, z: -72, yaw: 0.4, h: 0, compact: true }
 ];
 export const SPAWN = { x: -15, z: 44, yaw: Math.PI };
+// helipads (x, z, yaw): a helicopter waits on each one
+export const HELIPADS = [[-84, 40, -1.2], [272, 16, 1.9], [16, -76, 1.57]];
 // ferry loop (waypoints offshore) and its stops as path fractions (filled in by the world builder)
 export const FERRY = [[-10, 170], [120, 162], [262, 120], [352, 136], [410, 30], [356, -140], [276, -222], [205, -188], [130, -182], [-10, -190], [-150, -142], [-232, -40], [-236, 120], [-180, 258], [-140, 222], [-84, 212]];
 export const FERRY_STOPS = [0, 2, 6, 13];
 // car race along the ring road, boat race around the beach island
 export const RACES = [
   { id: 'carRace', kind: 'car', start: [-118, 74], gates: 'ring' },
-  { id: 'boatRace', kind: 'boat', start: [214, 108], gates: [[262, 118], [345, 112], [392, 40], [388, -36], [330, -72], [258, -70], [206, -38], [196, 60]] }
+  { id: 'boatRace', kind: 'boat', start: [214, 108], gates: [[262, 118], [345, 112], [392, 40], [388, -36], [330, -72], [258, -70], [206, -38], [196, 60]] },
+  { id: 'heliRace', kind: 'heli', start: [-72, 30, 14], gates: [[-40, -20, 24], [10, -60, 30], [70, -55, 48], [125, -20, 35], [120, 45, 20], [50, 110, 16], [-10, 140, 12], [-75, 125, 20], [-115, 80, 18]] }
 ];
 export const STARS = [
   [-15, 15, 'fountain'], [112, -76, 'peak'], [196, 32, 'bridge'], [-300, -170, 'islet'], [330, 252, 'islet'], [-330, 150, 'islet'], [75, 338, 'islet'], [-70, -345, 'islet'], [62, -300, 'islet'],

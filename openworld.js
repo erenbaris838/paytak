@@ -6,7 +6,7 @@ import { Survival } from './survival.js';
 import { LEVELS } from './levels.js';
 import { realTerrain, grassCarpet, realTree, realRock, realBush } from './nature.js';
 import R from './vendor/rapier.mjs';
-import { MAP, STATIONS, SPAWN, FERRY, FERRY_STOPS, RACES, STARS, BRIDGE, TOWN, MOUNTAIN, buildTerrain, smoothPath } from './islandmap.js';
+import { MAP, STATIONS, SPAWN, FERRY, FERRY_STOPS, RACES, STARS, BRIDGE, TOWN, MOUNTAIN, HELIPADS, buildTerrain, smoothPath } from './islandmap.js';
 
 export const OPEN_WORLD = { id: 'world', theme: 'island', music: 7, build: B => buildWorld(B, false), world: true, free: true };
 export const SURVIVAL_WORLD = { id: 'survival', theme: 'island', music: 5, build: B => buildWorld(B, true), world: true, free: true, survival: true };
@@ -18,7 +18,7 @@ export const GIFTS = 12;
 const V3 = THREE.Vector3, PI = Math.PI;
 let TERRAIN = null;
 export const terrain = () => TERRAIN || (TERRAIN = buildTerrain());
-const LV_COL = { meadow: ['#7fd36b', '#ffffff'], windmill: ['#4f9dff', '#ffffff'], castle: ['#ff6b57', '#ffd04d'], storm: ['#a67cff', '#ffd04d'], lighthouse: ['#3fcf86', '#ffffff'], park: ['#ff6fae', '#ffd04d'], gauntlet: ['#ffb347', '#4f9dff'], sky: ['#9ad8ff', '#ffffff'], lava: ['#ff5a1a', '#3d3538'] };
+const LV_COL = { meadow: ['#7fd36b', '#ffffff'], windmill: ['#4f9dff', '#ffffff'], castle: ['#ff6b57', '#ffd04d'], storm: ['#a67cff', '#ffd04d'], lighthouse: ['#3fcf86', '#ffffff'], park: ['#ff6fae', '#ffd04d'], gauntlet: ['#ffb347', '#4f9dff'], sky: ['#9ad8ff', '#ffffff'], lava: ['#ff5a1a', '#3d3538'], moon: ['#2b2f55', '#e8eaf0'], pirate: ['#1d1f26', '#f3ead6'] };
 const NOFX = { emit() {}, puff() {}, dust() {}, sparkle() {}, confetti() {}, bits() {}, stars() {} };
 
 function heightTex(T) {
@@ -53,6 +53,7 @@ function buildWorld(B, surv) {
   if (!surv) STATIONS.forEach((S, i) => station(B, T, S, i));
   ferry(B, T);
   vehicles(B, T);
+  if (!surv) HELIPADS.forEach(([x, z, yaw], k) => helipad(B, T, x, z, yaw, k));
   if (!surv) { STARS.forEach((s, i) => star(B, T, s, i)); RACES.forEach((R, i) => race(B, T, R, i)); }
   if (!surv && festive()) winter(B, T);
   football(B, T);
@@ -336,6 +337,21 @@ function ferry(B, T) {
 
 /* ---------------- vehicles ---------------- */
 const CAR_COLS = ['#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#ff8ac2', '#a67cff', '#ff9a3c', '#f4f1ea'];
+// a round concrete pad with a big H, a windsock and lights, and a helicopter parked on it
+let HTEX = null;
+function helipad(B, T, x, z, yaw, k) {
+  const y = T.at(x, z), top = y + 0.32;
+  B.cyl(x, y - 0.35, z, 5.2, 1.35, { mat: 'stoneplain', seg: 36 });
+  if (!HTEX) { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#5d636e'; g.beginPath(); g.arc(128, 128, 126, 0, 6.29); g.fill(); g.strokeStyle = '#ffd04d'; g.lineWidth = 14; g.beginPath(); g.arc(128, 128, 104, 0, 6.29); g.stroke(); g.fillStyle = '#ffffff'; g.font = '900 150px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', 128, 136); HTEX = new THREE.CanvasTexture(c); HTEX.colorSpace = THREE.SRGBColorSpace; }
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(4.9, 40), new THREE.MeshStandardMaterial({ map: HTEX, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2 })); pad.rotation.x = -Math.PI / 2; pad.rotation.z = yaw; pad.position.set(x, top + 0.005, z); pad.receiveShadow = true; pad.userData.noBatch = true; B.root.add(pad);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2, l = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: i % 2 ? '#7dff9a' : '#ffd04d', toneMapped: false })); l.position.set(x + Math.cos(a) * 4.95, top + 0.05, z + Math.sin(a) * 4.95); B.root.add(l); }
+  // windsock on a pole at the edge
+  const sx = x + Math.cos(yaw + 2.4) * 6.6, sz = z + Math.sin(yaw + 2.4) * 6.6, sy = T.at(sx, sz);
+  B.block(sx, sy + 2.2, sz, 0.12, 4.4, 0.12, { mat: 'metal' });
+  const sock = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.5, 12, 1, true), new THREE.MeshStandardMaterial({ color: '#ff7a2a', roughness: 0.7, side: THREE.DoubleSide })); sock.rotation.z = -Math.PI / 2; sock.position.set(sx + 0.75, sy + 4.2, sz); sock.userData.noBatch = true; B.root.add(sock);
+  B.anim.push(t => { sock.rotation.y = Math.sin(t * 0.4 + k) * 0.6; sock.rotation.x = Math.sin(t * 2.3 + k) * 0.08; });
+  B.heli(x, top + 1.08, z, yaw, { color: ['#ff5f57', '#4f9dff', '#ffd04d'][k % 3] });
+}
 function vehicles(B, T) {
   const car = (x, z, yaw, k) => B.car(x, T.at(x, z) + 1.05, z, yaw, { color: CAR_COLS[k % CAR_COLS.length] });
   const boat = (x, z, yaw, k) => B.boat(x, 0.35, z, yaw, { color: CAR_COLS[(k + 3) % CAR_COLS.length] });
@@ -361,7 +377,7 @@ function star(B, T, s, idx) {
 function race(B, T, R, ri) {
   let gates;
   if (R.gates === 'ring') { const road = T.roads.find(q => q.id === 'ring').pts; const L = road.length; let s0 = 0, bd = 1e9; road.forEach((p, i) => { const d = Math.hypot(p.x - R.start[0], p.z - R.start[1]); if (d < bd) { bd = d; s0 = i; } }); gates = []; const n = 12; for (let k = 0; k < n; k++) { const i = (s0 + Math.round(k * L / n)) % L, p = road[i], q = road[(i + 2) % L]; gates.push({ x: p.x, y: p.y + 2.2, z: p.z, yaw: Math.atan2(q.x - p.x, q.z - p.z) }); } }
-  else { const pts = [R.start].concat(R.gates); gates = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return { x: p[0], y: 1.6, z: p[1], yaw: Math.atan2(q[0] - p[0], q[1] - p[1]) }; }); }
+  else { const pts = [R.start].concat(R.gates); gates = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return { x: p[0], y: p[2] ?? 1.6, z: p[1], yaw: Math.atan2(q[0] - p[0], q[1] - p[1]) }; }); }
   const rc = { idx: ri, id: R.id, kind: R.kind, gates, runs: new Map(), cool: new Map() };
   gates.forEach((g, i) => {
     const m = ringMesh(i === 0 ? 4.6 : 4.2); m.position.set(g.x, g.y, g.z); m.rotation.y = g.yaw; m.userData.noBatch = true; B.root.add(m); g.m = m; m.material.opacity = i === 0 ? 0.9 : 0.35;
@@ -401,7 +417,7 @@ function football(B, T) {
 
 /* ---------------- trees, rocks, grass ---------------- */
 function scatter(B, T, r, nearRoad) {
-  const avoid = [[TOWN.x, 18, 30], [40, -34, 26], [-8, 126, 30], [MOUNTAIN.x, MOUNTAIN.z, 6], [40, 108, 22], [50, 92, 17], [18, -16, 14], [-50, 52, 10]].concat(STATIONS.map(s => [s.x, s.z, 9]));
+  const avoid = [[TOWN.x, 18, 30], [40, -34, 26], [-8, 126, 30], [MOUNTAIN.x, MOUNTAIN.z, 6], [40, 108, 22], [50, 92, 17], [18, -16, 14], [-50, 52, 10]].concat(STATIONS.map(s => [s.x, s.z, 9]), HELIPADS.map(h => [h[0], h[1], 10]));
   const ok = (x, z) => !avoid.some(([ax, az, ar]) => Math.hypot(x - ax, z - az) < ar);
   let n = 0;
   for (let i = 0; i < 900 && n < 210; i++) {

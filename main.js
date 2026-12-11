@@ -4,7 +4,7 @@ import { LEVELS, MENU_LEVEL } from './levels.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge, setSurvMode } from './input.js';
 import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet, natureSet, audioSuspend } from './audio.js';
 import { RECIPES, HELD, owns } from './survival.js';
-import { HideSeek, Tag, hsBot, HS } from './hideseek.js';
+import { HideSeek, Tag, Splash, hsBot, HS } from './hideseek.js';
 import { fellHit } from './nature.js';
 import { Weather, WX, WX_ICON } from './weather.js';
 import { buildSkyRoad } from './skyroad.js';
@@ -21,7 +21,7 @@ const SURV_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '8.0.0';
+const VERSION = '9.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -43,7 +43,7 @@ const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓', jacket: '🧥', knight: '🛡️', lifevest: '🦺' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', world: '🌍' };
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', world: '🌍' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -242,7 +242,7 @@ function showTitle(n) {
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
 // the levels form one long journey: each level's sky road ends at a gate into the next one
-const CHAIN = ['meadow', 'windmill', 'castle', 'storm', 'lighthouse', 'park', 'chase', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava'];
+const CHAIN = ['meadow', 'windmill', 'castle', 'storm', 'lighthouse', 'park', 'chase', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate'];
 function chainNext(i) { const k = CHAIN.indexOf(LEVELS[i] && LEVELS[i].id); if (k < 0 || k + 1 >= CHAIN.length) return -1; return LEVELS.findIndex(L => L.id === CHAIN[k + 1]); }
 function stationOf(id) { return STATIONS.findIndex(s => s.lv === id); }
 function roadNextKey(def) { if (App.fromWorld != null) return 'lv_world'; const i = LEVELS.indexOf(def), nx = chainNext(i); return nx < 0 ? 'lv_world' : 'lv_' + LEVELS[nx].id; }
@@ -316,7 +316,7 @@ function saveWorldPos() {
   const L = App.locals[0], p = L && w.players.find(q => q.id === L.id); if (!p) return;
   progress.wpos = [Math.round(p.cur.p.x * 10) / 10, Math.round(p.cur.p.y * 10) / 10, Math.round(p.cur.p.z * 10) / 10]; progress.wyaw = Math.round(L.yaw * 100) / 100; saveProgress();
 }
-function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.p; if (Math.hypot(c.x - p.x, c.z - p.z) < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(c.y - p.y) < 2.6 && v.seats.some(q => !q)) return v; } return null; }
+function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.p; if (Math.hypot(c.x - p.x, c.z - p.z) < (v.kind === 'boat' ? 3.7 : v.kind === 'heli' ? 3.6 : 3.3) && Math.abs(c.y - p.y) < 2.6 && v.seats.some(q => !q)) return v; } return null; }
 function vehSpeed(v, dt) { if (App.mode !== 'client') return v.speed(); const m = v.mesh; if (!v._lp) v._lp = m.position.clone(); const d = m.position.distanceTo(v._lp) / Math.max(dt, 1e-3); v._lp.copy(m.position); v._sp = (v._sp || 0) + (d - (v._sp || 0)) * 0.15; return v._sp; }
 let hudT = 0, wposT = 0, miniBase = null;
 function survHud(w, dt = 0.016) {
@@ -486,12 +486,13 @@ function updateWorldHud(dt) {
   let pr = '';
   if (seat) pr = t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k });
   else if (w.surv && (pr = survPrompt(w, me, L.id, k === '🚗' ? '🪓' : k))) { /* survival hint */ }
-  else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
+  else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : nv.kind === 'heli' ? 'enterHeli' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
   const pe = $('#prompt'); if (pe.textContent !== pr) pe.textContent = pr; pe.hidden = !pr || App.screen !== 'game';
   const sd = $('#speedo');
-  if (seat && seat.i === 0 && App.screen === 'game') { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; const en = engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0 }); App.engOn = true;
+  if (seat && seat.i === 0 && App.screen === 'game') { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; const en = engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0, rotor: seat.v.steer }); App.engOn = true;
     const gear = en ? (en.gear < 0 ? 'R' : en.gear === 0 ? '' : String(en.gear)) : '', rp = en ? Math.round(en.rpm / en.red * 20) : 0, key = kmh + '|' + gear + '|' + rp;
-    if (sd._k !== key) { sd._k = key; sd.innerHTML = kmh + '<small>km/h</small>' + (gear ? `<b class="gear">${gear}</b>` : '') + (en ? `<i class="rpm"><i style="width:${rp * 5}%;background:${rp > 17 ? '#ff5a4a' : rp > 13 ? '#ffc04a' : '#7dff9a'}"></i></i>` : ''); } }
+    if (seat.v.kind === 'heli') { const m = seat.v.mesh.position, alt = App.mode === 'client' ? Math.max(0, Math.round(m.y - 1.05 - Math.max(w.water ?? -99, w.T ? w.T.at(m.x, m.z) : 0))) : Math.round(seat.v.alt), dk = devKind(), hk = '⤒ ' + (dk === 'gp' ? 'A' : dk === 'touch' ? '⤒' : 'Space') + ' · ⤓ ' + (dk === 'gp' ? 'B' : dk === 'touch' ? '😵' : 'F'), hkey = 'h' + kmh + '|' + alt + '|' + hk; if (sd._k !== hkey) { sd._k = hkey; sd.innerHTML = kmh + '<small>km/h</small><small style="display:block;font-size:13px;margin-top:2px">⬆ ' + alt + ' m</small><small style="display:block;opacity:.7">' + hk + '</small>'; } }
+    else if (sd._k !== key) { sd._k = key; sd.innerHTML = kmh + '<small>km/h</small>' + (gear ? `<b class="gear">${gear}</b>` : '') + (en ? `<i class="rpm"><i style="width:${rp * 5}%;background:${rp > 17 ? '#ff5a4a' : rp > 13 ? '#ffc04a' : '#7dff9a'}"></i></i>` : ''); } }
   else { sd.hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } }
   const tu = $('#tUse'), svU = !!(w.surv && !seat), showU = touch.on && (!!seat || svU || !!nearVehicleAt(w, me)); if (tu.hidden === showU) tu.hidden = !showU; const tIco = svU && !nearVehicleAt(w, me) ? '🪓' : '🚗'; if (tu.textContent !== tIco) tu.textContent = tIco; $('#touch').classList.toggle('drive', !!seat); document.body.classList.toggle('touchon', touch.on);
   const rb = $('#racebox');
@@ -516,9 +517,9 @@ function mapMarks(w, g, tp, me, sc, big) {
   const dot = (x, z, r, col, line) => { const [X, Y] = tp(x, z); g.beginPath(); g.arc(X, Y, r, 0, 6.29); g.fillStyle = col; g.fill(); if (line) { g.lineWidth = line; g.strokeStyle = '#fff'; g.stroke(); } return [X, Y]; };
   for (const o of w.stars) if (!o.got) dot(o.x, o.z, big ? 4.5 : 3.5, '#ffd84a', 1.2);
   if (w.gifts) for (const o of w.gifts) if (!o.got) dot(o.x, o.z, big ? 5 : 3.6, '#ff5a4d', 1.4);
-  if (w.hide) { const H = w.hide, my = App.locals[0] ? App.locals[0].id : 1, seek = H.isSeeker(my), ping = performance.now() < (App.hsPingT || 0); for (const [id, v] of w.views) { if (id === my) continue; const P = v.root.position, out = Math.hypot(P.x + 15, P.z - 18) > HS.ZONE; if (H.kind === 'tag' || (H.isSeeker(id) ? !seek : seek && (ping || out))) dot(P.x, P.z, big ? 6 : 4.5, H.isSeeker(id) ? '#ff9f43' : '#ff4d6d', 1.6); } }
+  if (w.hide) { const H = w.hide, my = App.locals[0] ? App.locals[0].id : 1, seek = H.isSeeker(my), ping = performance.now() < (App.hsPingT || 0); for (const [id, v] of w.views) { if (id === my) continue; const P = v.root.position, out = Math.hypot(P.x + 15, P.z - 18) > HS.ZONE; if (H.kind === 'tag' || H.kind === 'splash' || (H.isSeeker(id) ? !seek : seek && (ping || out))) dot(P.x, P.z, big ? 6 : 4.5, H.isSeeker(id) ? '#ff9f43' : '#ff4d6d', 1.6); } }
   if (w.ferryObj) { const p = w.ferryObj.tr.cur.p; dot(p.x, p.z, big ? 6 : 5, '#ffffff', 0); }
-  for (const v of w.vehicles) { const p = v.tr.cur.p; dot(p.x, p.z, big ? 3.5 : 3, v.kind === 'boat' ? '#e8f6ff' : '#3a3f4a', 0); }
+  for (const v of w.vehicles) { const p = v.tr.cur.p; dot(p.x, p.z, big ? (v.kind === 'heli' ? 4.5 : 3.5) : 3, v.kind === 'boat' ? '#e8f6ff' : v.kind === 'heli' ? '#ffb347' : '#3a3f4a', 0); }
   g.font = `${big ? 22 : 18}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (w.T && w.T.poi) { const P = w.T.poi; for (const W of P.wrecks) { const [X, Y] = tp(W.x, W.z); g.fillText('⚓', X, Y + 1); } if (big) for (const R0 of P.ruins) { const [X, Y] = tp(R0.x, R0.z); g.fillText('🏛️', X, Y + 1); } }
   if (w.surv) { const S = w.surv; for (const wl of S.wells) { const [X, Y] = tp(wl.x, wl.z); if (big) g.fillText('💧', X, Y + 1); else { g.beginPath(); g.arc(X, Y, 3.4, 0, 6.29); g.fillStyle = '#4fb3ff'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = '#fff'; g.stroke(); } }
@@ -559,7 +560,7 @@ function playEvent(e) {
   const w = App.world; if (!w) return;
   const p = { x: e.x, y: e.y, z: e.z };
   const quiet = App.mode === 'menu';
-  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint', noammo: 'click', hsstart: 'whee', hsgo: 'finish', hsfound: 'boing', hsend: 'finish', hsping: 'tick', tgstart: 'whee', tggo: 'finish', tgtag: 'boing', tgend: 'finish', lava: 'zburn', lavaGo: 'rumble' }[e.type] || e.type;
+  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint', noammo: 'click', hsstart: 'whee', hsgo: 'finish', hsfound: 'boing', hsend: 'finish', hsping: 'tick', tgstart: 'whee', tggo: 'finish', tgtag: 'boing', tgend: 'finish', spstart: 'whee', spgo: 'finish', sphit: 'coin', spend: 'finish', lava: 'zburn', lavaGo: 'rumble' }[e.type] || e.type;
   if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), e.type === 'tame' ? 1 : e.type === 'pet' ? 2 : typeof e.k === 'number' ? e.k : 1);
   const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
@@ -598,6 +599,10 @@ function playEvent(e) {
     case 'hsgo': bigText('👀 ' + t('hsGo')); break;
     case 'tgstart': { const r = App.roster.find(q => q.slot === e.s); bigText(isLocalSlot(e.s) ? '😈 ' + t('tgYouIt') : '🏃 ' + t('tgRun', { name: r ? r.name || t('player', { n: r.slot + 1 }) : '?' })); break; }
     case 'tggo': bigText('🏃 ' + t('tgGo')); break;
+    case 'spstart': bigText('💦 ' + t('spReady')); break;
+    case 'spgo': bigText('💦 ' + t('spGo', { k: devKind() === 'gp' ? 'RT' : devKind() === 'touch' ? '✋' : '🖱️' })); break;
+    case 'sphit': if (isLocalSlot(e.s)) toast('💦 ' + t('spHit'), 900); break;
+    case 'spend': { const r = App.roster.find(q => q.slot === e.s); bigText('🏆 ' + t('spWin', { name: r ? r.name || t('player', { n: r.slot + 1 }) : '?', n: e.k | 0 })); fx.confetti(v3.clone().setY(e.y + 3), 70); break; }
     case 'tgtag': { fx.stars(v3.clone().setY(e.y + 0.9), 8); fx.puff(v3, 14, '#ff9f43', 2.2, 0.18); const nm = s => { const r = App.roster.find(q => q.slot === s); return r ? r.name || t('player', { n: r.slot + 1 }) : '?'; }; if (isLocalSlot(e.s)) { shake(e.s, 0.7); toast('😈 ' + t('tgGotYou'), 2200); } else if (isLocalSlot(e.k)) toast('✋ ' + t('tgTagged', { name: nm(e.s) }), 2000); else toast('😈 ' + t('tgNewIt', { name: nm(e.s) }), 1800); if (view) say(view, '😵', 1.2); break; }
     case 'tgend': { const r = App.roster.find(q => q.slot === e.s); bigText('🏆 ' + t('tgWin', { name: r ? r.name || t('player', { n: r.slot + 1 }) : '?' })); fx.confetti(v3.clone().setY(e.y + 3), 70); break; }
     case 'hsfound': { fx.confetti(v3, 30); fx.stars(v3.clone().setY(e.y + 0.9), 6); const r = App.roster.find(q => q.slot === e.s); toast(isLocalSlot(e.s) ? '😱 ' + t('hsFoundMe') : '🔎 ' + t('hsFound', { name: r ? r.name || t('player', { n: r.slot + 1 }) : '?' }), 2600); break; }
@@ -859,7 +864,7 @@ function updateCameras(dt) {
     _t.set(L.tgt.x, L.tgt.y + 0.85, L.tgt.z);
     // selfie: swing round to look at your own face
     L.sb = Math.max(0, Math.min(1, (L.sb || 0) + (L.selfie ? dt : -dt) * 2.5)); const sb = L.sb * L.sb * (3 - 2 * L.sb);
-    let cyaw = L.yaw, cpitch = L.pitch, cdist = vm ? Math.max(L.dist, seat.v.kind === 'boat' ? 8.5 : 7.2) : L.dist;
+    let cyaw = L.yaw, cpitch = L.pitch, cdist = vm ? Math.max(L.dist, seat.v.kind === 'boat' ? 8.5 : seat.v.kind === 'heli' ? 11 : 7.2) : L.dist;
     if (sb > 0) { let fy = v.yaw + Math.PI - L.yaw; fy = Math.atan2(Math.sin(fy), Math.cos(fy)); cyaw = L.yaw + fy * sb; cpitch = L.pitch + (-0.12 - L.pitch) * sb; cdist = L.dist + (2.3 - L.dist) * sb; _t.y -= 0.25 * sb; }
     _d.set(Math.sin(cyaw) * Math.cos(cpitch), Math.sin(cpitch), Math.cos(cyaw) * Math.cos(cpitch));
     // camera collision with static world
@@ -1199,7 +1204,7 @@ function menuScreen() {
   on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
 }
 // world map: the islands are connected by the balloon route; the park floats off to the side
-const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [60, 86], magnet: [80, 84], ropes: [42, 88], gauntlet: [12, 20], sky: [47, 16], lava: [88, 22] };
+const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [60, 86], magnet: [80, 84], ropes: [42, 88], gauntlet: [12, 20], sky: [47, 16], lava: [88, 22], moon: [30, 58], pirate: [68, 50] };
 function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
@@ -1341,7 +1346,7 @@ function controlsHtml() {
     <kbd>W A S D</kbd><span>${esc(t('h_move'))}</span><kbd>🖱️</kbd><span>${esc(t('h_look'))}</span><kbd>Space</kbd><span>${esc(t('h_jump'))}</span>
     <kbd>🖱️ L · Q</kbd><span>${esc(t('h_grabL'))}</span><kbd>🖱️ R · E</kbd><span>${esc(t('h_grabR'))}</span><kbd>🖱️ ⇕</kbd><span>${esc(t('h_zoom'))}</span><kbd>Esc</kbd><span>${esc(t('h_pause'))}</span>
     <kbd>F</kbd><span>${esc(t('h_flop'))}</span><kbd>T</kbd><span>${esc(t('h_shout'))}</span><kbd>1 · 2 · 3</kbd><span>${esc(t('h_emote'))}</span><kbd>H</kbd><span>${esc(t('h_guide'))}</span>
-    <kbd>R</kbd><span>${esc(t('h_use'))}</span><kbd>M</kbd><span>${esc(t('h_map'))}</span>
+    <kbd>R</kbd><span>${esc(t('h_use'))}</span><kbd>M</kbd><span>${esc(t('h_map'))}</span><kbd>🚁 Space · F</kbd><span>${esc(t('h_heli'))}</span>
     <kbd>V</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
     <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span><kbd>🎮 Y</kbd><span>${esc(t('h_use'))}</span><kbd>W · S · A · D</kbd><span>${esc(t('h_drive'))}</span>
@@ -1365,12 +1370,13 @@ function openPause() {
   const host = App.mode === 'host', canLevel = App.mode !== 'client', inWorld = LEVELS[App.level] && LEVELS[App.level].world;
   panel(`<h2>⏸ ${esc(t('paused'))}</h2>${host ? `<div class="code" style="font-size:30px">${esc(App.code)}</div>${btn('bCopy', '🔗 ' + esc(t('copyLink')))}` : ''}
     ${btn('bRes', '▶ ' + esc(t('resume')), 'primary', 'data-focus')}${btn('bResp', '🚩 ' + esc(t('respawn')))}
-    ${canLevel && inWorld && !LEVELS[App.level].survival ? (App.world && App.world.hide ? btn('bHS', '🛑 ' + esc(t(App.world.hide.kind === 'tag' ? 'tgStop' : 'hsStop')), 'green') : btn('bHS', '🙈 ' + esc(t('hsStart')), 'green') + btn('bTag', '😈 ' + esc(t('tgStart')), 'green')) : ''}${canLevel && !inWorld ? btn('bWorldP', '🌍 ' + esc(t(App.fromWorld != null ? 'backWorld' : 'openWorld')), 'blue') + btn('bRestart', '↻ ' + esc(t('restart'))) : ''}${canLevel ? btn('bLevels', esc(t('levels'))) : ''}
+    ${canLevel && inWorld && !LEVELS[App.level].survival ? (App.world && App.world.hide ? btn('bHS', '🛑 ' + esc(t(App.world.hide.kind === 'tag' ? 'tgStop' : App.world.hide.kind === 'splash' ? 'spStop' : 'hsStop')), 'green') : btn('bHS', '🙈 ' + esc(t('hsStart')), 'green') + btn('bTag', '😈 ' + esc(t('tgStart')), 'green') + btn('bSplash', '💦 ' + esc(t('spStart')), 'green')) : ''}${canLevel && !inWorld ? btn('bWorldP', '🌍 ' + esc(t(App.fromWorld != null ? 'backWorld' : 'openWorld')), 'blue') + btn('bRestart', '↻ ' + esc(t('restart'))) : ''}${canLevel ? btn('bLevels', esc(t('levels'))) : ''}
     <div class="row">${btn('bSet', '⚙️ ' + esc(t('settings')))}${btn('bHow', '❔ ' + esc(t('how')))}</div>${btn('bLeave', esc(t('leave')))}`);
   on('#bRes', () => resume());
   on('#bResp', () => { if (App.mode === 'client') App.hostConn && App.hostConn.send({ t: 'resp' }); else for (const L of App.locals) { const p = App.world.players.find(q => q.id === L.id); if (p) App.world.respawnPlayer(p); } resume(); });
   on('#bHS', () => { if (App.world.hide) hsStop(); else hsStart(); resume(); });
   on('#bTag', () => { if (!App.world.hide) hsStart('tag'); resume(); });
+  on('#bSplash', () => { if (!App.world.hide) hsStart('splash'); resume(); });
   on('#bRestart', () => startLevel(App.level, { fromWorld: App.fromWorld }));
   on('#bWorldP', () => startWorld({ station: App.fromWorld }));
   on('#bLevels', () => levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'));
@@ -1387,28 +1393,29 @@ function hsStart(kind) {
   const T = w.T, home = { x: -15, y: T ? T.at(-15, 18) + 0.3 : 3.5, z: 18 };
   const me = App.locals[0] ? App.locals[0].id : w.players[0].id, humans = w.players.filter(p => !p.bot);
   // tag alone: a bot is it first, so you start by running
-  w.hide = kind === 'tag' ? new Tag(w, home, humans.length > 1 ? null : (w.players.find(p => p.hsBotP) || {}).id) : new HideSeek(w, home, humans.length > 1 ? null : me);
+  w.hide = kind === 'splash' ? new Splash(w, home) : kind === 'tag' ? new Tag(w, home, humans.length > 1 ? null : (w.players.find(p => p.hsBotP) || {}).id) : new HideSeek(w, home, humans.length > 1 ? null : me);
 }
 function hsStop() {
-  const w = App.world; if (!w) return; const tag = w.hide && w.hide.kind === 'tag'; w.hide = null;
+  const w = App.world; if (!w) return; const kind = w.hide && w.hide.kind, tag = kind === 'tag'; w.hide = null;
   for (const p of [...w.players]) if (p.hsBotP) { w.removePlayer(p.id); App.roster = App.roster.filter(r => r.id !== p.id); }
-  toast(tag ? '😈 ' + t('tgOver') : '🙈 ' + t('hsOver'), 2200);
+  toast(kind === 'splash' ? '💦 ' + t('spOver') : tag ? '😈 ' + t('tgOver') : '🙈 ' + t('hsOver'), 2200);
 }
 function hsHud(w) {
   let el = $('#hsBar'); if (!el) { el = document.createElement('div'); el.id = 'hsBar'; el.style.cssText = 'position:fixed;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 58px);transform:translateX(-50%);z-index:7;pointer-events:none;background:rgba(18,24,38,.7);backdrop-filter:blur(6px);border-radius:16px;padding:7px 16px;color:#fff;font:900 15px system-ui;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.25)'; document.body.appendChild(el); }
   let bl = $('#hsBlind'); if (!bl) { bl = document.createElement('div'); bl.id = 'hsBlind'; bl.style.cssText = 'position:fixed;inset:0;z-index:5;pointer-events:none;background:radial-gradient(circle,rgba(10,12,22,.9),rgba(10,12,22,.98));display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff;font:900 22px system-ui;text-align:center;gap:10px'; document.body.appendChild(bl); }
   const H = w && w.hide, on = !!(H && (App.screen === 'game' || App.screen === 'pause') && !App.shot); el.hidden = !on;
   const L = App.locals[0], me = L ? L.id : 1, seek = on && H.isSeeker(me);
-  const tag = on && H.kind === 'tag';
-  bl.hidden = !(on && seek && H.phase === 'hide' && !tag);
+  const tag = on && H.kind === 'tag', spl = on && H.kind === 'splash';
+  bl.hidden = !(on && seek && H.phase === 'hide' && !tag && !spl);
   if (!on) return;
   const tm = Math.max(0, Math.ceil(H.t)), clock = Math.floor(tm / 60) + ':' + String(tm % 60).padStart(2, '0'), left = w.players.filter(p => !H.isSeeker(p.id)).length;
   const nm = id => { const r = App.roster.find(q => q.id === id); return r ? r.name || t('player', { n: r.slot + 1 }) : '?'; }, itId = [...H.seekers][0];
-  const txt = tag ? (H.phase === 'hide' ? (seek ? '😈 ' + t('tgReady') : '🏃 ' + t('tgRunAway')) + ' · ' + tm : H.phase === 'seek' ? (seek ? (H.back > 0 ? '💫 ' : '😈 ') + t('tgYouIt') : '🏃 ' + t('tgIs', { name: nm(itId) })) + ' · ' + clock : '🏆 ' + t('tgWin', { name: nm(H.winner) })) : H.phase === 'hide' ? (seek ? '🙈 ' + t('hsCount') : '🏃 ' + t('hsHide')) + ' · ' + clock : H.phase === 'seek' ? (seek ? '👀 ' + t('hsSeek', { n: left }) : '🤫 ' + t('hsStay', { n: left })) + ' · ' + clock : (H.won ? '👀 ' + t('hsSeekWin') : '🏆 ' + t('hsHideWin'));
+  const sc = H.score || {}, lead = Object.entries(sc).sort((a, b) => b[1] - a[1])[0];
+  const txt = spl ? (H.phase === 'hide' ? '💦 ' + t('spReady') + ' · ' + tm : H.phase === 'seek' ? '💦 ' + t('spScore', { n: sc[me] | 0 }) + (lead && lead[1] > 0 ? ' · 🏆 ' + nm(+lead[0]) + ' ' + lead[1] : '') + ' · ' + clock : '🏆 ' + t('spWin', { name: nm(H.winner), n: sc[H.winner] | 0 })) : tag ? (H.phase === 'hide' ? (seek ? '😈 ' + t('tgReady') : '🏃 ' + t('tgRunAway')) + ' · ' + tm : H.phase === 'seek' ? (seek ? (H.back > 0 ? '💫 ' : '😈 ') + t('tgYouIt') : '🏃 ' + t('tgIs', { name: nm(itId) })) + ' · ' + clock : '🏆 ' + t('tgWin', { name: nm(H.winner) })) : H.phase === 'hide' ? (seek ? '🙈 ' + t('hsCount') : '🏃 ' + t('hsHide')) + ' · ' + clock : H.phase === 'seek' ? (seek ? '👀 ' + t('hsSeek', { n: left }) : '🤫 ' + t('hsStay', { n: left })) + ' · ' + clock : (H.won ? '👀 ' + t('hsSeekWin') : '🏆 ' + t('hsHideWin'));
   if (el._h !== txt) { el._h = txt; el.textContent = txt; }
   if (!bl.hidden) { const bt = `<div style="font-size:64px">🙈</div><div>${esc(t('hsBlind'))}</div><div style="font-size:52px">${tm}</div>`; if (bl._h !== bt) { bl._h = bt; bl.innerHTML = bt; } }
   // a seeker can't read the hiders' names through walls
-  for (const p of w.players) { const v = w.views.get(p.id); if (v && v.label) v.label.visible = (tag || !(seek && !H.isSeeker(p.id))) && v.showName !== false; }
+  for (const p of w.players) { const v = w.views.get(p.id); if (v && v.label) v.label.visible = (tag || spl || !(seek && !H.isSeeker(p.id))) && v.showName !== false; }
 }
 function resume() { App.screen = 'game'; App.paused = false; hideUI(); if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock(); }
 function finaleScreen() {
