@@ -782,9 +782,16 @@ function tick(now, dt, render) {
   endFrame();
   if (render) fpsTick(dt);
 }
+let fpsMax = 0;
 function fpsTick(dt) {
-  fpsAcc += dt; fpsN++;
-  if (fpsAcc >= 0.5) { fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality + ' · ' + Math.round(gfx.pr * 100) + '%'; if (App.screen === 'game') { dynRes(fpsShow); autoQuality(fpsShow); } }
+  fpsAcc += dt; fpsN++; fpsMax = Math.max(fpsMax, dt);
+  if (fpsAcc >= 0.5) {
+    fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality + ' · ' + Math.round(gfx.pr * 100) + '%';
+    // a window behind other windows gets only a frame or two a second from the browser: that says nothing about the
+    // graphics card, so it must not drag the resolution and quality down (and keep them down once you come back)
+    const stalled = fpsMax > 0.2 || fpsShow < 12; fpsMax = 0;
+    if (App.screen === 'game' && !stalled) { dynRes(fpsShow); autoQuality(fpsShow); }
+  }
 }
 // dynamic resolution: a slow stretch lowers the render scale a step at a time, a smooth one raises it again
 let dynLow = 0, dynHigh = 0, dynCD = 0;
@@ -795,13 +802,18 @@ function dynRes(fps) {
   if (dynLow >= 2 && (gfx.dyn || 1) > 0.56) { gfx.dyn = Math.max(0.55, (gfx.dyn || 1) * 0.88); gfx.updatePR(); dynLow = 0; dynCD = 3; }
   else if (dynHigh >= 8 && (gfx.dyn || 1) < 1) { gfx.dyn = Math.min(1, (gfx.dyn || 1) * 1.07); gfx.updatePR(); dynHigh = 0; dynCD = 6; }
 }
+// the resolution adapts first; the quality level (a shader rebuild) only drops when that isn't enough, and climbs back
+// after a long smooth stretch at full resolution (but never back to a level it had to leave this session)
+let qNoUp = null;
 function autoQuality(fps) {
   if (settings.quality !== 'auto') return;
-  if ((gfx.dyn || 1) > 0.6) { qSamples = []; return; } // the resolution adapts first; only drop the quality level (a shader rebuild) when that isn't enough
-  qT++; if (qT < 4) return; qSamples.push(fps); if (qSamples.length < 6) return;
+  const dyn = gfx.dyn || 1, full = dyn >= 0.99;
+  if (!full && dyn > 0.6) { qSamples = []; return; }
+  qT++; if (qT < 4) return; qSamples.push(fps); if (qSamples.length < (full ? 20 : 6)) return;
   const avg = qSamples.reduce((a, b) => a + b, 0) / qSamples.length; qSamples = [];
-  const cur = settings.autoQ;
-  if (avg < 38 && cur !== 'low') { settings.autoQ = cur === 'high' ? 'medium' : 'low'; saveSettings(); applyQuality(); }
+  const cur = settings.autoQ, LV = ['low', 'medium', 'high'], up = LV[LV.indexOf(cur) + 1];
+  if (!full && avg < 38 && cur !== 'low') { qNoUp = cur; settings.autoQ = cur === 'high' ? 'medium' : 'low'; saveSettings(); applyQuality(); }
+  else if (full && avg >= 57 && up && up !== qNoUp && !(qNoUp === 'medium' && up === 'high')) { settings.autoQ = up; saveSettings(); applyQuality(); }
 }
 
 /* ---------------- input & cameras ---------------- */
