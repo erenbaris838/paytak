@@ -364,15 +364,27 @@ export class Gfx {
   }
   setQuality(q) {
     this.quality = q;
-    const r = this.renderer, dpr = window.devicePixelRatio || 1;
-    this.pr = Math.min(dpr, q === 'high' ? 1.75 : q === 'medium' ? 1.25 : 1);
-    r.setPixelRatio(this.pr);
+    const r = this.renderer;
+    this.pr = this.wantPR(); r.setPixelRatio(this.pr);
     r.shadowMap.enabled = true; this.sun.castShadow = true;
     const ms = q === 'high' ? 4096 : q === 'medium' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
     r.shadowMap.type = q === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.buildComposer();
     this.scene.traverse(o => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => m.needsUpdate = true); } });
+  }
+  // render resolution: each quality level has a pixel budget (a 1440p screen on "low" draws about a 1080p-sized image and upscales),
+  // and `dyn` (0.55..1) shrinks it further while the frame rate is struggling - much smoother than switching quality levels
+  wantPR() {
+    const q = this.quality, dpr = window.devicePixelRatio || 1, px = Math.max(1, this.w * this.h);
+    const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.25 : 1, budget = q === 'high' ? 3.7e6 : q === 'medium' ? 2.1e6 : 1.25e6;
+    return Math.max(0.45, Math.min(dpr, cap, Math.sqrt(budget / px)) * (this.dyn || 1));
+  }
+  updatePR() {
+    const pr = Math.round(this.wantPR() * 40) / 40; if (Math.abs(pr - (this.pr || 0)) < 0.02) return false;
+    this.pr = pr; this.renderer.setPixelRatio(pr); this.renderer.setSize(this.w, this.h, false);
+    if (this.composer) { this.composer.setPixelRatio(pr); this.composer.setSize(this.w, this.h); }
+    return true;
   }
   buildComposer() {
     if (this.composer) { this.composer.dispose && this.composer.dispose(); this.composer = null; }
@@ -398,6 +410,7 @@ export class Gfx {
   resize(w, h) {
     this.w = w; this.h = h; this.renderer.setSize(w, h, false);
     if (this.composer) this.composer.setSize(w, h);
+    if (this.quality) this.updatePR();
   }
   focusShadow(p, span = 26) {
     const s = this.sun, c = s.shadow.camera;
@@ -1191,6 +1204,31 @@ export function boatMesh(color) {
   add(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), dark, 0, 0.12, -2.92);
   g.userData = { prop, sw };
   return g;
+}
+// materials that look the same share a key, so meshes built with separate-but-identical materials can still be merged
+// (anything with custom shader code keeps its own key)
+const _obc = THREE.Material.prototype.onBeforeCompile;
+export function matKey(m) {
+  if (m.isShaderMaterial || (m.onBeforeCompile && m.onBeforeCompile !== _obc) || m.userData.unique || m.userData.fellDepth) return m.uuid;
+  const id = t => t ? t.uuid : '', c = x => x ? x.getHexString() : '';
+  return [m.type, c(m.color), c(m.emissive), m.emissiveIntensity, id(m.map), id(m.normalMap), id(m.roughnessMap), id(m.emissiveMap), id(m.alphaMap), m.normalScale ? m.normalScale.x : '', m.roughness, m.metalness, m.transparent, m.opacity, m.side, m.vertexColors, m.flatShading, m.depthWrite, m.depthTest, m.alphaTest, m.toneMapped, m.fog, m.polygonOffset, m.polygonOffsetFactor, m.blending, m.envMapIntensity, m.transmission, m.clearcoat, m.ior, m.wireframe].join('|');
+}
+// merge every mesh under `root` that doesn't move relative to it (not under one of the `keep` objects) into one mesh per material:
+// a buggy goes from ~50 draw calls to ~10
+export function mergeStatic(root, keep = []) {
+  root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), ks = new Set(keep.filter(Boolean)), groups = new Map(), victims = [];
+  const visit = o => { if (ks.has(o)) return; if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry && o.geometry.index !== undefined) { const g = o.geometry, key = matKey(o.material) + '|' + Object.keys(g.attributes).sort().join(','); let e = groups.get(key); if (!e) groups.set(key, e = { mat: o.material, list: [], cast: false, recv: false }); e.list.push(o); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow; } for (const c of o.children) visit(c); };
+  for (const c of root.children) visit(c);
+  for (const e of groups.values()) {
+    if (e.list.length < 2) continue;
+    const mixed = new Set(e.list.map(m => !!m.geometry.index)).size > 1;
+    const geos = e.list.map(m => { let g = m.geometry.clone(); if (mixed && g.index) { const n = g.toNonIndexed(); g.dispose(); g = n; } g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); return g; });
+    let geo = null; try { geo = mergeGeometries(geos, false); } catch (err) { geo = null; } geos.forEach(g => g.dispose()); if (!geo) continue;
+    const m = new THREE.Mesh(geo, e.mat); m.castShadow = e.cast; m.receiveShadow = e.recv; root.add(m); e.list.forEach(x => victims.push(x));
+  }
+  for (const v of victims) if (v.parent) v.parent.remove(v);
+  const prune = o => { for (const c of [...o.children]) { if (ks.has(c)) continue; prune(c); if (!c.isMesh && !c.isLight && c.children.length === 0 && c.type === 'Group') o.remove(c); } }; prune(root);
+  return root;
 }
 // helicopter: an open-sided bubble cabin, a tail boom with a little rotor, skids, and a two-blade main rotor.
 // The outer group follows the physics body (yaw only); everything visible sits in `tilt`, which leans into the flight.

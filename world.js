@@ -3,7 +3,7 @@ import { HideSeekView } from './hideseek.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, Ferry } from './vehicle.js';
 import { WX } from './weather.js';
-import { THREE, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh, RopeVis } from './gfx.js';
+import { THREE, matKey, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh, RopeVis } from './gfx.js';
 
 export async function initPhysics() { await R.init(); }
 export const DT = 1 / 60, GRAV = -18;
@@ -179,7 +179,7 @@ export class Player {
       if (this.ground && bottom > ledge - 0.15) for (let i = 0; i < 2; i++) { const g = this.grab[i]; if (g && g.ledge != null) { const h = this.hands[i].translation(); const behind = (h.x - p.x) * Math.sin(f) + (h.z - p.z) * Math.cos(f); if (behind < -0.15) this.release(i); } }
     }
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z);
-    if (this.cur.p.y < this.w.killY) this.w.respawnPlayer(this);
+    if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
   }
   stepSwim(dt) {
     const b = this.body, inp = this.input, m = b.mass(), v = b.linvel(), p = b.translation(), W = this.w.water;
@@ -196,7 +196,7 @@ export class Player {
     this.jumpHeld = inp.jump; this.walk += dt * 6;
     for (let i = 0; i < 2; i++) this.stepHand(i, dt, i === 0 ? inp.gl : inp.gr);
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z); this.lastVy = cv.y;
-    if (this.cur.p.y < this.w.killY) this.w.respawnPlayer(this);
+    if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
   }
   landed(vy) {
     if (this.dropIn) { this.dropIn = false; if (vy < -12) { this.w.ev('bonk', this.cur.p, this.slot); this.startFlop(0.9); return; } }
@@ -235,7 +235,7 @@ export class Player {
     const sp = Math.hypot(v.x, v.y, v.z), av = b.angvel(), spin = Math.hypot(av.x, av.y, av.z);
     if (this.flop <= 0) { if ((this.ground && sp < 2.2 && spin < 3) || this.flopT > 6) this.getUp(); else this.flop = 0.05; }
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z); this.lastVy = cv.y; this.walk += dt * 9;
-    if (this.cur.p.y < this.w.killY) this.w.respawnPlayer(this);
+    if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
   }
   getUp() {
     const b = this.body, p = b.translation(), v = b.linvel();
@@ -633,7 +633,8 @@ export class World {
   }
   spinner(x, y, z, o = {}) {
     const ax = o.axis || [0, 0, 1], arms = o.arms || 4, len = o.len || 5, w = o.w || 1.1, th = o.th || 0.3, spd = o.speed ?? 0.45;
-    const base = ax[2] ? qAxis(0, 0, 1, 0) : ax[0] ? qAxis(0, 1, 0, Math.PI / 2) : qAxis(1, 0, 0, Math.PI / 2);
+    let base = ax[2] ? qAxis(0, 0, 1, 0) : ax[0] ? qAxis(0, 1, 0, Math.PI / 2) : qAxis(1, 0, 0, Math.PI / 2);
+    if (o.yaw) base = qMul(qAxis(0, 1, 0, o.yaw), base);
     const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z, base);
     const g = new THREE.Group();
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.7, 20), this.M.get('darkwood')); hub.rotation.x = Math.PI / 2; g.add(hub);
@@ -1460,7 +1461,7 @@ export class World {
       if (o.userData.noBatch) return;
       if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry && !o.onBeforeRender.toString().includes('pos')) {
         const g = o.geometry, attrs = Object.keys(g.attributes).sort().join(','), C = this.chunkSize, me = o.matrixWorld.elements;
-        const ck = C ? Math.floor(me[12] / C) + ',' + Math.floor(me[14] / C) : '', key = o.material.uuid + '|' + attrs + '|' + (g.index ? 1 : 0) + '|' + ck;
+        const ck = C ? Math.floor(me[12] / C) + ',' + Math.floor(me[14] / C) : '', key = matKey(o.material) + '|' + attrs + '|' + (g.index ? 1 : 0) + '|' + ck;
         let e = groups.get(key); if (!e) { e = { mat: o.material, list: [], cast: false, recv: false, ck }; groups.set(key, e); }
         e.list.push(o); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow;
       }
@@ -1501,6 +1502,8 @@ export class World {
     if (p) { for (const o of this.players) for (let i = 0; i < 2; i++) if (o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i); p.destroy(); this.players = this.players.filter(q => q !== p); }
     const v = this.views.get(id); if (v) { v.dispose(); this.views.delete(id); }
   }
+  // on the sky road a fall ends a few metres under the stretch you are on, not far down at the bottom of the world
+  killFor() { const R = this.road; if (R && R.floor && this.cp >= R.cpStart) { const f = R.floor[this.cp]; if (f != null) return Math.max(this.killY, f); } return this.killY; }
   respawnPlayer(p) {
     if (p.seat) this.leaveSeat(p);
     if (p.hook) this.unhook(p);
@@ -1593,9 +1596,30 @@ export class World {
   }
   // big maps: hide merged chunks that are far from every camera (fog hides the edge)
   cullChunks() {
-    const cams = this.gfx._cams; if (!this.chunkMeshes || !cams || !cams.length) return;
-    const D = this.cullDist || 320;
+    const cams = this.gfx._cams; if (!cams || !cams.length) return;
+    const fog = this.gfx.scene.fog, q = this.gfx.quality, D = Math.min((this.cullDist || 320) * (q === 'low' ? 0.62 : q === 'medium' ? 0.8 : 1), fog ? fog.far + 60 : 1e9);
+    if (this.chunkMeshes || this.chunkSize) this.cullProps(cams, D);
+    if (!this.chunkMeshes) return;
     for (const m of this.chunkMeshes) { const bs = m.geometry.boundingSphere; let vis = false; for (const c of cams) { const dx = bs.center.x - c.position.x, dz = bs.center.z - c.position.z; if (dx * dx + dz * dz < (D + bs.radius) * (D + bs.radius)) { vis = true; break; } } m.visible = vis; }
+  }
+  // big maps: vehicles and the small things that aren't merged into chunks stop drawing when far away (or past the fog).
+  // Culled objects move to layer 1, which no camera draws, so a game's own visible flags are left alone.
+  cullProps(cams, D) {
+    if (((this._cullN = (this._cullN || 0) + 1) % 5) !== 1) return;
+    if (!this.cullList) {
+      this.cullList = []; const box = new THREE.Box3(), sph = new THREE.Sphere();
+      const meshesOf = o => { const out = []; o.traverse(c => { if (c.isMesh || c.isPoints || c.isSprite || c.isLine) out.push(c); }); return out; };
+      const add = (o, far) => { box.setFromObject(o); if (box.isEmpty()) return; box.getBoundingSphere(sph); if (sph.radius > 30) return; this.cullList.push({ o, r: sph.radius, far, ms: meshesOf(o), on: true, dx: sph.center.x - o.position.x, dz: sph.center.z - o.position.z }); };
+      const vm = new Set(this.vehicles.map(v => v.mesh));
+      for (const v of this.vehicles) add(v.mesh, 170);
+      for (const n of this.npcs || []) if (n.view && n.view.root) this.cullList.push({ o: n.view.root, r: 1.5, far: 120, ms: meshesOf(n.view.root), on: true, dx: 0, dz: 0 });
+      for (const c of this.root.children) { if (vm.has(c) || (this.chunkMeshes && this.chunkMeshes.includes(c)) || c.userData.noCull) continue; if (c.userData.noBatch || c.isGroup) add(c, 210); }
+    }
+    for (const e of this.cullList) {
+      const o = e.o, x = o.position.x + e.dx, z = o.position.z + e.dz, lim = Math.min(e.far, D) + e.r; let vis = false;
+      for (const c of cams) { const dx = x - c.position.x, dz = z - c.position.z; if (dx * dx + dz * dz < lim * lim) { vis = true; break; } }
+      if (vis !== e.on) { e.on = vis; for (const m of e.ms) m.layers.mask = vis ? 1 : 2; }
+    }
   }
   visuals(dt) {
     this.cullChunks();

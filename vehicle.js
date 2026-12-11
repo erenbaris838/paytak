@@ -1,6 +1,6 @@
 // Things you can ride: open-top buggies (Rapier ray-cast vehicle), speedboats (buoyancy) and the island ferry (kinematic ship you walk onto).
 import R from './vendor/rapier.mjs';
-import { THREE, carMesh, boatMesh, heliMesh, ferryMesh, waveAt } from './gfx.js';
+import { THREE, carMesh, boatMesh, heliMesh, ferryMesh, waveAt, mergeStatic } from './gfx.js';
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const grp = (m, f) => ((m & 0xffff) << 16) | (f & 0xffff);
 const G_WORLD = grp(0x0001, 0xffff), G_NONE = grp(0, 0);
@@ -42,6 +42,7 @@ export class Vehicle {
       w.pw.createCollider(R.ColliderDesc.roundCuboid(0.92, 0.32, 2.5, 0.08).setDensity(95).setFriction(0.5).setCollisionGroups(G_WORLD), b);
       this.mesh = boatMesh(this.color);
     }
+    { const u = this.mesh.userData; if (kind === 'car') { mergeStatic(this.mesh, [u.sw, ...u.wheels.map(q => q.piv)]); for (const q of u.wheels) mergeStatic(q.spin); mergeStatic(u.sw); } else if (kind === 'heli') mergeStatic(u.tilt, [u.rotor, u.tail, u.disc]); else mergeStatic(this.mesh, [u.prop, u.sw]); }
     this.tr = w.track(b, this.mesh, { respawn: false });
     this.wheelState = WHEELS.map(() => ({ y: -0.45, rot: 0 }));
   }

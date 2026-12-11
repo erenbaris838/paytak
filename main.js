@@ -21,7 +21,7 @@ const SURV_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '9.0.0';
+const VERSION = '10.0.0';
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -118,6 +118,8 @@ function makeWorld(def, client) {
   w.grass(QS.has('nograss') ? 0 : { high: 30, medium: 14, low: 0 }[gfx.quality] ?? 14);
   if (!QS.has('nobatch')) w.batchStatic();
   App.world = w; App.acc = 0; App.netEv = []; App.stepN = 0;
+  // build every shader the level needs now, not the first time something comes into view (that was a hitch while turning around)
+  try { const r = gfx.renderer; if (r.compileAsync) r.compileAsync(gfx.scene, gfx.camera).catch(() => {}); else r.compile(gfx.scene, gfx.camera); } catch (e) {}
   return w;
 }
 function goMenu() {
@@ -145,7 +147,7 @@ function startLevel(n, o = {}) {
   if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
   const def = LEVELS[n], w = makeWorld(def, false);
   w.wx = o.wx || chooseWeather(def); w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = w.festive ? ['snow', 'snow', 'snow', 'cloudy', 'clear', 'snow', 'cloudy'] : null; gfx.weather.set(w.wx, true);
-  const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); }
+  const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); if (w.road && cp >= w.road.cpStart) w.road.open = true; }
   const many = App.roster.length > 1;
   for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
   if (def.world) { w.setStars(progress.stars || []); if (w.gifts) { w.setGifts(giftList()); if (!App.festTold && !App.shot) { App.festTold = 1; setTimeout(() => { if (App.world === w) toast('🎄 ' + t('festIntro', { n: GIFTS }), 6500); }, 2600); } } if (!def.survival) placeInWorld(w, o.at); else { if (w.surv) { w.surv.diff = o.svDiff ?? settings.svDiff ?? 1; w.surv.endless = !!o.svEndless; if (o.sv && w.surv.restore(o.sv)) setTimeout(() => { if (App.world === w) toast('💾 ' + t('svLoaded', { n: w.surv.night + (w.surv.isNight ? 0 : 1) }), 3000); }, 900); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); } App.svSaveT = 30; } }
@@ -500,7 +502,7 @@ function updateWorldHud(dt) {
   const tm = performance.now() / 1000;
   for (const rc of w.races) rc.gates.forEach((g, i) => { const mine = App.race && App.race.r === rc.idx, nx = mine && (App.race.next % rc.gates.length) === i; g.m.material.opacity = mine ? (nx ? 1 : 0.15) : (i === 0 ? 0.9 : 0.3); g.m.material.emissiveIntensity = nx ? 2.6 + Math.sin(tm * 8) : 1.4; g.m.scale.setScalar(nx ? 1 + Math.sin(tm * 6) * 0.05 : 1); });
   if (keyEdge('KeyM') || App.mapToggle) { App.bigMap = !App.bigMap; App.mapToggle = false; }
-  drawMini(w, me, L, v);
+  if ((App.miniN = (App.miniN || 0) + 1) % 2 === 0) drawMini(w, me, L, v); // 30 updates a second are plenty for the minimap
   const bm = $('#bigmap'); bm.hidden = !App.bigMap || App.screen !== 'game'; if (!bm.hidden) drawBig(w, me, v);
   wposT -= dt; if (wposT <= 0) { wposT = 5; saveWorldPos(); }
 }
@@ -782,10 +784,20 @@ function tick(now, dt, render) {
 }
 function fpsTick(dt) {
   fpsAcc += dt; fpsN++;
-  if (fpsAcc >= 0.5) { fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality; if (App.screen === 'game') autoQuality(fpsShow); }
+  if (fpsAcc >= 0.5) { fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality + ' · ' + Math.round(gfx.pr * 100) + '%'; if (App.screen === 'game') { dynRes(fpsShow); autoQuality(fpsShow); } }
+}
+// dynamic resolution: a slow stretch lowers the render scale a step at a time, a smooth one raises it again
+let dynLow = 0, dynHigh = 0, dynCD = 0;
+function dynRes(fps) {
+  if (document.hidden) return; dynCD--;
+  if (fps < 50) { dynLow++; dynHigh = 0; } else if (fps > 58) { dynHigh++; dynLow = 0; } else { dynLow = 0; dynHigh = 0; }
+  if (dynCD > 0) return;
+  if (dynLow >= 2 && (gfx.dyn || 1) > 0.56) { gfx.dyn = Math.max(0.55, (gfx.dyn || 1) * 0.88); gfx.updatePR(); dynLow = 0; dynCD = 3; }
+  else if (dynHigh >= 8 && (gfx.dyn || 1) < 1) { gfx.dyn = Math.min(1, (gfx.dyn || 1) * 1.07); gfx.updatePR(); dynHigh = 0; dynCD = 6; }
 }
 function autoQuality(fps) {
   if (settings.quality !== 'auto') return;
+  if ((gfx.dyn || 1) > 0.6) { qSamples = []; return; } // the resolution adapts first; only drop the quality level (a shader rebuild) when that isn't enough
   qT++; if (qT < 4) return; qSamples.push(fps); if (qSamples.length < 6) return;
   const avg = qSamples.reduce((a, b) => a + b, 0) / qSamples.length; qSamples = [];
   const cur = settings.autoQ;
