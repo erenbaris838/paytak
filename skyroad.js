@@ -43,13 +43,16 @@ const THEME_OF = { meadow: 'garden', park: 'garden', chase: 'garden', windmill: 
 const CLIMB = [['lifts', 'tower', 'tramps'], ['cliff', 'shaft', 'tower', 'lifts'], ['cliff', 'tower', 'shaft', 'lifts']];
 const FILL = [['stones', 'stairs', 'pillars', 'bridge', 'mover', 'sweeper'], ['carousel', 'gatePuzzle', 'belts', 'ledge', 'beam', 'pillars', 'stones', 'crumbles'], ['crumbles', 'beam', 'hooks', 'pushers', 'carousel', 'belts', 'ledge', 'gatePuzzle', 'stones', 'mover']];
 
+// o.start {x, y, z, yaw} builds a road on its own (the daily parkour, the endless climb) instead of after a level's finish;
+// o.theme picks the look, o.stretches how many stretches (beyond three they all stay at the hardest level)
 export function buildSkyRoad(B, o = {}) {
-  const ex = B.zones.find(z => z.kind === 'exit'), lan = B.zones.find(z => z.kind === 'lantern');
+  const st = o.start;
+  const ex = st ? { x: st.x, y: st.y, z: st.z } : B.zones.find(z => z.kind === 'exit'), lan = st ? null : B.zones.find(z => z.kind === 'lantern');
   const cps = B.checkpoints.filter(Boolean).sort((a, b) => a.idx - b.idx), last = cps[cps.length - 1];
   const end = ex || lan; if (!end || !last) return null;
-  let fx = end.x - last.x, fz = end.z - last.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
+  let fx = st ? Math.sin(st.yaw || 0) : end.x - last.x, fz = st ? Math.cos(st.yaw || 0) : end.z - last.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
   const r = mulberry(hash(o.id || 'road')), rv = mulberry(hash(o.id || 'road') ^ 0x5bd1e995), PI = Math.PI;   // r lays out the road, rv only dresses it
-  const TH = THEMES[THEME_OF[o.id] || 'garden'];
+  const TH = THEMES[o.theme || THEME_OF[o.id] || 'garden'];
   const G = -(B.pw.gravity.y) || 18;
   const O = ex ? { x: ex.x, y: ex.y, z: ex.z } : { x: lan.x, y: last.y, z: lan.z };
   // the road's local frame: u runs along the road, v to its right; it turns at checkpoint islands
@@ -303,13 +306,14 @@ export function buildSkyRoad(B, o = {}) {
   };
 
   // pick the pieces: one big climb per stretch, the rest from that stretch's pool, nothing twice
-  const used = new Set(), stretches = [];
-  for (let t = 0; t < 3; t++) {
-    const nf = t ? 4 : 3, cl = shuffle(CLIMB[t].filter(n => !used.has(n)))[0] || CLIMB[t][0]; used.add(cl);
-    const fill = shuffle(FILL[t].filter(n => !used.has(n))).slice(0, nf); fill.forEach(n => used.add(n));
+  const used = new Set(), stretches = [], NS = o.stretches || 3;
+  for (let t = 0; t < NS; t++) {
+    const tr = Math.min(t, 2); if (t >= 3) used.clear();
+    const nf = t ? 4 : 3, cl = shuffle(CLIMB[tr].filter(n => !used.has(n)))[0] || CLIMB[tr][0]; used.add(cl);
+    const fill = shuffle(FILL[tr].filter(n => !used.has(n))).slice(0, nf); fill.forEach(n => used.add(n));
     fill.splice(1 + Math.floor(r() * nf), 0, cl); stretches.push(fill);
   }
-  const canZip = o.id !== 'lava';
+  const canZip = o.id !== 'lava' && !o.noZip;
 
   // a wooden walkway from the old finish onto the road, so there is never a gap to the first island
   let u = ex ? 4.2 : 7.5, y = O.y;
@@ -318,10 +322,10 @@ export function buildSkyRoad(B, o = {}) {
   let bend = r() < 0.5 ? 1 : -1;
   stretches.forEach((list, t) => {
     list.forEach((name, i) => {
-      TR = []; mark(u - 1, 0, y); const d0 = B.devices.length, s0 = B.sync.length; const res = P[name](u, y, t); u = res.u; y = res.y; mark(u - 1.5, 0, y); road.pieces.push({ name, d: t, pts: TR, devs: B.devices.slice(d0), objs: B.sync.slice(s0) }); TR = null;
+      TR = []; mark(u - 1, 0, y); const d0 = B.devices.length, s0 = B.sync.length; const res = P[name](u, y, Math.min(t, 2)); u = res.u; y = res.y; mark(u - 1.5, 0, y); road.pieces.push({ name, d: Math.min(t, 2), pts: TR, devs: B.devices.slice(d0), objs: B.sync.slice(s0) }); TR = null;
       scenery(u - 6, y);
       const lastOne = i === list.length - 1;
-      if ((i % 2 === 1 && !lastOne) || (lastOne && t < 2)) { bend = -bend; u = rest(u, y, lastOne ? 10 : 8, bend * (0.3 + r() * 0.35)); }
+      if ((i % 2 === 1 && !lastOne) || (lastOne && t < NS - 1)) { bend = -bend; u = rest(u, y, lastOne ? 10 : 8, bend * (0.3 + r() * 0.35)); }
     });
     if (t === 1 && canZip) { const res = P.zip(u, y); u = res.u; y = res.y; }
   });

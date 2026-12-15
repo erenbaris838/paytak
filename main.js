@@ -18,10 +18,32 @@ LEVELS.push(OPEN_WORLD);
 const WORLD_N = LEVELS.length - 1;
 LEVELS.push(WILD_WORLD);
 const SURV_N = LEVELS.length - 1;
+// the daily parkour (one new sky road a day, the same for everyone) and the endless climb (a new tower of road every run)
+const RUN_THEMES = [['morning', 'garden'], ['noon', 'timber'], ['sunset', 'ruins'], ['dusk', 'factory'], ['morning', 'crystal'], ['noon', 'garden'], ['sunset', 'timber']];
+const runTheme = seed => RUN_THEMES[Math.abs(seed | 0) % RUN_THEMES.length];
+function runStart(B, opt) {
+  B.island(0, 0, 0, 12, 12, { h: 2, depth: 9, flowers: 1 });
+  B.checkpoint(0, 0, -2, 0, { w: 10, d: 6, hidden: true });
+  for (const s of [-1, 1]) { B.lamp(s * 4.6, 0, -4.4, 2.6); B.tree(s * 4.4, 0, -1.4, 0.9); }
+  B.balloon(-3.4, 2, 3.6, '#ffd04d'); B.balloon(3.4, 2.5, 3.6, '#4f9dff');
+  buildSkyRoad(B, Object.assign({ start: { x: 0, y: 0, z: 4.3, yaw: 0 }, theme: runTheme(App.runSeed)[1] }, opt));
+  if (B.road) B.road.open = true;
+}
+const DAILY = { id: 'daily', theme: 'morning', music: 1, run: 'daily', wx: ['clear', 'clear', 'cloudy'], build: B => runStart(B, { id: 'daily-' + App.runSeed }) };
+const ENDLESS = { id: 'endless', theme: 'noon', music: 5, run: 'endless', wx: ['clear', 'clear', 'cloudy'], build: B => runStart(B, { id: 'endless-' + App.runSeed, stretches: 12, noZip: true }) };
+LEVELS.push(DAILY); const DAILY_N = LEVELS.length - 1;
+LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '10.0.0';
+const VERSION = '10.1.0';
+// the Microsoft Store app is the full game; the website becomes a free demo (story, open world, daily parkour, joining
+// friends) once the Store version is paid (STORE_PAID). Bonus levels, survival and the endless climb are in the full game.
+const STORE_ID = '9P7QDRHNJV98', STORE_URL = 'https://apps.microsoft.com/detail/' + STORE_ID + '?mode=direct';
+const STORE_PAID = false;
+const FULLV = !!window.pkDesktop;
+const DEMO = !FULLV && (STORE_PAID || QS.has('demo'));
+const paidOnly = def => DEMO && !!def && (!!def.survival || (!!def.free && !def.world) || def.run === 'endless');
 const store = {
   get(k, d) { try { const v = localStorage.getItem('paytak:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -141,6 +163,8 @@ function goMenu() {
 function rosterPublic() { return App.roster.map(r => ({ id: r.id, name: r.name, color: r.color, hat: r.hat, look: r.look, slot: r.slot, ping: r.ping | 0, away: !!r.away })); }
 function startLevel(n, o = {}) {
   n = Math.max(0, Math.min(LEVELS.length - 1, n));
+  if (paidOnly(LEVELS[n])) { unfade(); fullScreen(); return; }
+  if (LEVELS[n].run) { App.runSeed = o.seed != null ? o.seed : LEVELS[n].run === 'daily' ? dayNum() : 1 + Math.floor(Math.random() * 999999); LEVELS[n].theme = runTheme(App.runSeed)[0]; App.runBest = 0; App.runSaveT = 0; }
   if (cine && cine.active) cine.finish(true);
   App.fromWorld = o.fromWorld ?? null; App.race = null; engineSet(null);
   App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
@@ -158,8 +182,8 @@ function startLevel(n, o = {}) {
   const intro = o.intro !== false && !o.seamless && !cp && def.story && !App.shot && !QS.has('nocine') && !progress.intros[def.id];
   if (intro) progress.intros[def.id] = 1;
   App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
-  if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic() }); App.forceFull = true; }
-  if (!def.world) progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
+  if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic(), rs: App.runSeed }); App.forceFull = true; }
+  if (!def.world && !def.run) progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
   if (intro) playIntro(); else { showTitle(n); unfade(); grabMouse(); }
 }
 // random weather for a level: storms where the story says so, otherwise mostly fair with a chance of rain, snow or fog
@@ -176,7 +200,8 @@ function clientStartLevel(n, roster, cp = 0) {
   if (cine && cine.active) cine.finish(true);
   App.level = n; App.done = false; $('#done').hidden = true; $('#awards').hidden = true; App.guide = { cp: 0, t: 0, on: false };
   App.roster = roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote' }));
-  const def = LEVELS[n], w = makeWorld(def, true); if (cp) w.cp = cp;
+  const def = LEVELS[n]; if (def.run) { def.theme = runTheme(App.runSeed)[0]; App.runBest = 0; }
+  const w = makeWorld(def, true); if (cp) w.cp = cp;
   for (const r of App.roster) w.addView(infoOf(r, true));
   if (!def.world) { w.guide = !!settings.hints; w.placeCoins(); }
   setupLocals();
@@ -239,7 +264,7 @@ function setupLocals() {
   $('#chip').hidden = false; $('#bCode').hidden = App.mode !== 'host'; $('#bCode').textContent = t('invite', { code: App.code });
 }
 function showTitle(n) {
-  const el = $('#title'); el.innerHTML = `<small>${esc(LEVELS[n].world ? t('worldTag') : LEVELS[n].free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + LEVELS[n].id))}`; el.classList.add('show');
+  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc(L.world ? t('worldTag') : L.free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
@@ -255,12 +280,15 @@ function seamlessNext() {
   progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
   if (!progress.best[def.id] || tm < progress.best[def.id]) progress.best[def.id] = Math.round(tm);
   if (def.id === 'lighthouse') progress.done = true;
-  const nx = from != null ? -1 : chainNext(App.level);
+  let nx = from != null ? -1 : chainNext(App.level);
+  const toFull = nx >= 0 && paidOnly(LEVELS[nx]); if (toFull) nx = -1;   // the demo's journey ends here: back to the islands, then the offer
   if (nx >= 0) { progress.cp = { lv: nx, cp: 0 }; } saveProgress();
+  if (toFull) setTimeout(() => { if (App.screen === 'game') fullScreen(); }, 4200);
   cine.fade('#ffffff', 1, 0.35);
   setTimeout(() => { if (App.world === null || App.screen === 'menu') return; if (nx >= 0) startLevel(nx, { intro: false, seamless: true }); else startWorld({ station: from != null ? from : stationOf(def.id) }); App.passTime = tm; }, 380);
 }
 function levelDone(awards) {
+  if (LEVELS[App.level] && LEVELS[App.level].run) { runDone(); return; }
   if (App.world && App.world.road) { seamlessNext(); return; }
   if (App.done || App.shot) return; App.done = true; App.doneT = awards && awards.length ? 9 : 6;
   const w = App.world; sfx('finish');
@@ -294,6 +322,69 @@ function afterDone() {
   playOutro(() => startLevel(nx));
 }
 
+/* ---------------- daily parkour, endless climb, full version ---------------- */
+function dayNum(d = new Date()) { return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+function dayUTC(n) { return Date.UTC(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100); }
+function dailyNo(n) { return Math.max(1, Math.round((dayUTC(n) - Date.UTC(2026, 11, 15)) / 864e5) + 1); }
+function shareText(text) {
+  const done = () => toast('📋 ' + t('copied'), 1600);
+  if (navigator.share && touch.on) navigator.share({ text }).catch(() => {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => toast(text, 6000)); else toast(text, 6000);
+}
+function runDone() {
+  if (App.done) return; App.done = true; App.doneT = 99; sfx('finish');
+  const def = LEVELS[App.level], w = App.world, tm = App.levelTime;
+  for (const v of w.views.values()) gfx.fx.confetti(v.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 60);
+  const me = App.locals[0] && w.players.find(p => p.id === App.locals[0].id), falls = me ? me.stats.falls | 0 : null;
+  let head, big, sub = '', share;
+  if (def.run === 'daily') {
+    const day = App.runSeed, D = progress.daily || (progress.daily = {}), no = dailyNo(day);
+    if (D.last !== day) { D.streak = D.last && dailyNo(D.last) === no - 1 ? (D.streak | 0) + 1 : 1; D.last = day; }
+    if (D.day !== day) { D.day = day; D.best = tm; } else if (!(D.best <= tm)) D.best = tm;
+    saveProgress();
+    head = '🏁 ' + t('lv_daily') + ' #' + no; big = '⏱ ' + fmtRace(tm);
+    sub = [falls != null ? '💥 ' + t('falls', { n: falls }) : '', '🏆 ' + t('runBest') + ': ' + fmtRace(D.best), '🔥 ' + t('streak', { n: D.streak })].filter(Boolean).join(' · ');
+    share = `Paytak 🧗 ${t('lv_daily')} #${no}\n⏱ ${fmtRace(tm)}${falls != null ? ' · 💥 ' + falls : ''} · 🔥 ${D.streak}\n${t('shareTry')} ${STORE_URL.split('?')[0]}`;
+  } else {
+    const h = Math.floor(App.runBest || 0); progress.endless = Math.max(progress.endless | 0, h); saveProgress();
+    head = '🏔️ ' + t('summit'); big = h + ' m'; sub = '⏱ ' + fmtRace(tm) + (falls != null ? ' · 💥 ' + t('falls', { n: falls }) : '');
+    share = `Paytak 🏔️ ${t('lv_endless')}: ${h} m ⏱ ${fmtRace(tm)}\n${t('shareTry')} ${STORE_URL.split('?')[0]}`;
+  }
+  setTimeout(() => {
+    if (App.world !== w) return;
+    App.screen = 'rundone'; exitLock();
+    const ctrl = App.mode !== 'client';
+    panel(`<h2>${esc(head)}</h2><div class="code" style="font-size:44px">${esc(big)}</div><div class="small" style="font-size:14px;margin:4px 0 10px">${esc(sub)}</div>
+      ${btn('bShare', '📤 ' + esc(t('share')), 'primary', 'data-focus')}${ctrl ? btn('bAgain', '🔁 ' + esc(t(def.run === 'daily' ? 'again' : 'newTower'))) : ''}${btn('bMenuR', esc(t('menu')))}`);
+    on('#bShare', () => shareText(share));
+    on('#bAgain', () => startLevel(App.level));
+    on('#bMenuR', () => { if (App.mode === 'host') broadcast({ t: 'menu' }); goMenu(); });
+  }, 1600);
+}
+let runHudT = 0;
+function runHud(dt) {
+  const el = $('#runbox'), w = App.world, def = LEVELS[App.level], on = !!(w && def && def.run && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
+  if (el.hidden !== !on) el.hidden = !on; if (!on) return;
+  if (def.run === 'endless') {
+    const L = App.locals[0], v = L && w.views.get(L.id), h = v ? Math.max(0, v.root.position.y) : 0;
+    if (h > (App.runBest || 0)) App.runBest = h;
+    if (App.runBest > (progress.endless | 0) + 1 && (App.runSaveT = (App.runSaveT || 0) - dt) <= 0) { progress.endless = Math.floor(App.runBest); saveProgress(); App.runSaveT = 3; }
+  }
+  if ((runHudT -= dt) > 0) return; runHudT = 0.1;
+  if (def.run === 'daily') { const D = progress.daily || {}, best = D.day === App.runSeed ? D.best : 0; el.innerHTML = `⏱ ${fmtRace(App.levelTime)}<small>📅 #${dailyNo(App.runSeed)}${best ? ' · 🏆 ' + fmtRace(best) : ''}</small>`; }
+  else { const L = App.locals[0], v = L && w.views.get(L.id), h = v ? Math.max(0, v.root.position.y) : 0; el.innerHTML = `🏔️ ${Math.floor(h)} m<small>🏆 ${t('runBest')}: ${Math.max(progress.endless | 0, Math.floor(App.runBest || 0))} m</small>`; }
+}
+// the offer: what the full game adds, and a button to its Microsoft Store page
+function fullScreen(back) {
+  const inGame = !!(App.world && App.level >= 0 && App.screen === 'game');
+  if (inGame) { App.paused = App.mode === 'solo' || App.mode === 'local'; exitLock(); }
+  App.screen = 'full';
+  panel(`<h2>⭐ ${esc(t('fullTitle'))}</h2><p class="tag" style="margin:0 0 10px">${esc(t('fullText'))}</p>
+    <div class="small" style="text-align:left;font-size:15px;line-height:1.7;margin:0 0 12px">🏝️ ${esc(t('fullLv'))}<br>🧟 ${esc(t('fullSurv'))}<br>🏔️ ${esc(t('fullEndless'))}<br>💾 ${esc(t('fullOwn'))}</div>
+    ${btn('bStore', '🛒 ' + esc(t('getFull')), 'primary', 'data-focus')}${btn('bBackF', esc(t('back')))}<div class="small">${esc(t('fullNote'))}</div>`);
+  on('#bStore', () => { const a = document.createElement('a'); a.href = STORE_URL; a.target = '_blank'; a.rel = 'noopener'; a.click(); });
+  on('#bBackF', () => { if (back) back(); else if (inGame) resume(); else menuScreen(); });
+}
 
 /* ---------------- open world ---------------- */
 function startWorld(o = {}) { startLevel(WORLD_N, { at: o.station }); }
@@ -475,7 +566,7 @@ function coinHud(w) {
   if (on) { const txt = '🪙 ' + w.coinGot + ' / ' + w.coins.length; if (el.textContent !== txt) el.textContent = txt; }
 }
 function updateWorldHud(dt) {
-  coinHud(App.world); survHud(App.world, dt); survPreview(App.world); hsHud(App.world);
+  runHud(dt); coinHud(App.world); survHud(App.world, dt); survPreview(App.world); hsHud(App.world);
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
   const svT = !!(w && w.surv && App.screen === 'game' && touch.on && !App.shot); for (const id of ['#tWood', '#tStone', '#tTorch', '#tSpike', '#tCraft', '#tFire']) { const b = $(id); if (b && b.hidden === svT) b.hidden = !svT; }
@@ -1025,7 +1116,7 @@ function hostMsg(conn, m) {
       back.away = false; back.conn = conn; App.conns.set(conn.id, conn); if (face) App.faces[back.id] = face;
       conn.send({ t: 'welcome', id: back.id, code: App.code }); conn.send({ t: 'faces', f: App.faces });
       toast(t('back2', { name: back.name }), 2200); syncLobby();
-      if (App.world && App.level >= 0) { conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic() }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true; const p = App.world.players.find(q => q.id === back.id); if (p) App.world.respawnPlayer(p); }
+      if (App.world && App.level >= 0) { conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic(), rs: App.runSeed }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true; const p = App.world.players.find(q => q.id === back.id); if (p) App.world.respawnPlayer(p); }
       return;
     }
     if (App.roster.length >= MAXP) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
@@ -1041,7 +1132,7 @@ function hostMsg(conn, m) {
     syncLobby();
     if (App.world && App.level >= 0) {
       App.world.addPlayer(slot, infoOf(r, true));
-      conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic() }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true;
+      conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic(), rs: App.runSeed }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true;
     }
   } else if (m.t === 'in') {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
@@ -1091,7 +1182,7 @@ function clientMsg(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'welcome') { App.myId = m.id; if (/^#\d$/.test(App.code) && m.code) App.code = m.code; App.faces[m.id] = myFace; }
   else if (m.t === 'lobby') { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); App.lobbyLevel = m.level; App.pub = !!m.pub; if (App.screen === 'connecting' || App.screen === 'lobby') { App.screen = 'lobby'; lobbyScreen(); } }
-  else if (m.t === 'lv') clientStartLevel(m.n, m.roster.map(r => ({ ...r, dev: 'any' })), m.cp | 0);
+  else if (m.t === 'lv') { if (m.rs != null) App.runSeed = m.rs; clientStartLevel(m.n, m.roster.map(r => ({ ...r, dev: 'any' })), m.cp | 0); }
   else if (m.t === 'ro' && App.world && App.level >= 0) { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); const ids = new Set(m.roster.filter(r => !r.away).map(r => r.id)); for (const id of [...App.world.views.keys()]) if (!ids.has(id)) App.world.removePlayer(id); for (const r of m.roster) if (!r.away) App.world.addView(infoOf(r, true)); }
   else if (m.t === 's' && App.world && App.level >= 0) { App.world.applySnapshot(m, performance.now() / 1000); if (m.ev) for (const e of m.ev) playEvent(e); if (typeof m.lt === 'number' && Math.abs(m.lt - App.levelTime) > 1) App.levelTime = m.lt; }
   else if (m.t === 'menu') { App.level = -1; App.locals = []; if (cine.active) cine.finish(true); makeWorld(MENU_LEVEL, true); App.screen = 'lobby'; showTouch(false); $('#chip').hidden = true; exitLock(); lobbyScreen(); }
@@ -1206,18 +1297,23 @@ function menuScreen() {
   const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
   const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
   panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>${festive() ? `<div class="small" style="margin:-6px 0 4px;font-size:12px;font-weight:800;color:#d8432f">🎄 ${esc(t('festMenu', { n: GIFTS }))}</div>` : ''}
-    <div class="row">${btn('bWorld', (festive() ? '🎄 ' : '🌍 ') + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
+    ${DEMO ? btn('bFull', '⭐ ' + esc(t('getFull')), 'primary') : ''}
+    <div class="row">${btn('bWorld', (festive() ? '🎄 ' : '🌍 ') + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', (DEMO ? '🔒 ' : '🧟 ') + esc(t('survival')), 'blue')}</div>
+    <div class="row">${btn('bDaily', '📅 ' + esc(t('lv_daily')) + ' <small>#' + dailyNo(dayNum()) + ((progress.daily && progress.daily.day === dayNum()) ? ' ✓' : '') + '</small>', 'green')}${btn('bEndless', (DEMO ? '🔒 ' : '🏔️ ') + esc(t('lv_endless')) + (progress.endless ? ' <small>' + (progress.endless | 0) + ' m</small>' : ''))}</div>
     <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
     ${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}
     <div class="row">${btn('bCustom', '🎨 ' + esc(t('customize')))}${btn('bSet', '⚙️ ' + esc(t('settings')))}</div>
     <div class="row">${btn('bHow', '❔ ' + esc(t('how')))}${btn('bAbout', 'ℹ️ ' + esc(t('about')))}</div>
     ${window.pkDesktop ? btn('bQuit', esc(t('quit'))) : ''}
-    <div class="small">${esc(t('free'))} · © 2026 Miava · v${VERSION}</div>`, { left: true, dim: false });
+    <div class="small">${esc(DEMO ? t('demoVer') : FULLV ? t('fullVer') : t('free'))} · © 2026 Miava · v${VERSION}</div>`, { left: true, dim: false });
+  on('#bFull', () => fullScreen(menuScreen));
+  on('#bDaily', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(DAILY_N); });
+  on('#bEndless', () => { if (DEMO) { fullScreen(menuScreen); return; } App.mode = 'solo'; App.roster = [me()]; startLevel(ENDLESS_N); });
   on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
   on('#bPlay', () => levelsScreen('solo'));
   on('#bWorld', () => { App.mode = 'solo'; App.roster = [me()]; startWorld(); });
-  on('#bSurv', () => survScreen('solo', menuScreen));
+  on('#bSurv', () => DEMO ? fullScreen(menuScreen) : survScreen('solo', menuScreen));
   on('#bOnline', () => onlineScreen());
   on('#bLocal', () => localLobby());
   on('#bCustom', () => customScreen());
@@ -1234,13 +1330,13 @@ function levelsScreen(mode) {
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
   const story = LEVELS.map((L, i) => [L, i]).filter(([L]) => L.story);
   const seg = story.slice(1).map(([L, i], k) => { const a = MAP_POS[story[k][0].id], b = MAP_POS[L.id]; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 12; return `<path d="M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}" class="${i < unlocked ? 'on' : ''}"/>`; }).join('');
-  const node = (L, i) => { const best = progress.best[L.id], lock = i >= unlocked && !L.free, here = progress.cp && progress.cp.lv === i; const [x, y] = MAP_POS[L.id] || [50, 50];
+  const node = (L, i) => { const best = progress.best[L.id], lock = (i >= unlocked && !L.free) || paidOnly(L), here = progress.cp && progress.cp.lv === i; const [x, y] = MAP_POS[L.id] || [50, 50];
     return `<button class="node${lock ? ' locked' : ''}${here ? ' here' : ''}" data-i="${i}" style="left:${x}%;top:${y}%;--c:${LV_COLORS[i % LV_COLORS.length]}"><span class="isl">${LV_ICON[L.id] || '🏝️'}</span><b>${L.free ? '★' : LEVELS.slice(0, i + 1).filter(q => q.story).length + '.'} ${esc(t('lv_' + L.id))}</b><small>${best ? esc(t('best', { t: fmtTime(best) })) : L.free ? esc(t('bonus')) : '&nbsp;'}</small>${here ? '<i>📍</i>' : ''}</button>`; };
-  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${seg}</svg>${LEVELS.map((L, i) => L.world ? '' : node(L, i)).join('')}</div>
+  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${seg}</svg>${LEVELS.map((L, i) => L.world || L.run ? '' : node(L, i)).join('')}</div>
     <div class="row">${btn('bWorldM', '🌍 ' + esc(t('openWorld')), 'primary')}${mode !== 'local' ? btn('bPro', '🎬 ' + esc(t('prologue'))) : ''}${btn('bBack', esc(t('back')))}</div>`, { wide: true });
   on('#bWorldM', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } startWorld(); });
   on('.node', (e, el) => {
-    const n = +el.dataset.i;
+    const n = +el.dataset.i; if (paidOnly(LEVELS[n])) { fullScreen(() => levelsScreen(mode)); return; }
     if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; startLevel(n); }
     else if (mode === 'local') { startLevel(n); }
     else if (mode === 'host') { App.lobbyLevel = n; startLevel(n); }
@@ -1274,9 +1370,10 @@ function lobbyScreen() {
     <div class="small" style="margin:0 0 4px">${App.pub ? '🌍 ' + esc(t('pubOn')) : '🔒 ' + esc(t('pubOff'))}</div>
     ${btn('bCopy', '🔗 ' + esc(t('copyLink')))}
     <h3>${esc(t('players'))} · ${App.roster.filter(r => !r.away).length}/${MAXP}</h3>${plist()}
-    ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bSurvOn', '🧟 ' + esc(t('survival')), 'blue') + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
+    ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bSurvOn', (DEMO ? '🔒 ' : '🧟 ') + esc(t('survival')), 'blue') + `<div class="row">${btn('bDailyOn', '📅 ' + esc(t('lv_daily')), 'green')}${btn('bEndlessOn', (DEMO ? '🔒 ' : '🏔️ ') + esc(t('lv_endless')))}</div>` + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
     ${btn('bBack', esc(t('back')))}<div class="small">💬 ${esc(t('chatTip'))}</div>`);
-  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => survScreen('host', lobbyScreen));
+  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => DEMO ? fullScreen(lobbyScreen) : survScreen('host', lobbyScreen));
+  on('#bDailyOn', () => startLevel(DAILY_N)); on('#bEndlessOn', () => DEMO ? fullScreen(lobbyScreen) : startLevel(ENDLESS_N));
   on('#bStoryOn', () => { const cp = progress.cp; if (cp && LEVELS[cp.lv]) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
 }
 function localLobby(keep) {
@@ -1284,8 +1381,9 @@ function localLobby(keep) {
   if (!keep || !App.roster.length) App.roster = [me('km')];
   panel(`<h2>🎮 ${esc(t('local'))}</h2><div class="small" style="margin:0 0 6px">${esc(t('localJoin'))}</div>
     <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
-    ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurvL', '🧟 ' + esc(t('survival')), 'blue')}${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
-  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => survScreen('local', () => localLobby(true)));
+    ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurvL', (DEMO ? '🔒 ' : '🧟 ') + esc(t('survival')), 'blue')}<div class="row">${btn('bDailyL', '📅 ' + esc(t('lv_daily')), 'green')}${btn('bEndlessL', (DEMO ? '🔒 ' : '🏔️ ') + esc(t('lv_endless')))}</div>${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
+  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => DEMO ? fullScreen(() => localLobby(true)) : survScreen('local', () => localLobby(true)));
+  on('#bDailyL', () => startLevel(DAILY_N)); on('#bEndlessL', () => DEMO ? fullScreen(() => localLobby(true)) : startLevel(ENDLESS_N));
 }
 function localJoinPad(i) {
   const dev = 'gp' + i; if (App.roster.some(r => r.dev === dev)) return;
@@ -1385,7 +1483,7 @@ function howScreen(back) {
 function aboutScreen() {
   App.screen = 'about';
   panel(`<h1 class="logo" style="font-size:64px">Paytak</h1><p style="line-height:1.55;font-weight:600">${esc(t('aboutText'))}</p>
-    <div class="small">v${VERSION} · ${esc(t('free'))}<br>© 2026 Miava · <a href="privacy.html" target="_blank" rel="noopener">${esc(t('privacy'))}</a></div>${btn('bBack', esc(t('back')), 'primary')}`);
+    <div class="small">v${VERSION} · ${esc(DEMO ? t('demoVer') : FULLV ? t('fullVer') : t('free'))}<br>© 2026 Miava · <a href="privacy.html" target="_blank" rel="noopener">${esc(t('privacy'))}</a></div>${btn('bBack', esc(t('back')), 'primary')}`);
   on('#bBack', () => menuScreen());
 }
 function openPause() {
@@ -1668,7 +1766,7 @@ window.__pk = {
   freeze: on => { App.freeze = on; },
   renderNow: (dt = 1 / 60) => { const w = App.world; if (App.mode === 'client') w.renderClient(performance.now() / 1000, dt); else w.render(1, dt); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), performance.now() / 1000); },
   events: [],
-  hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot, startWorld, enterStation, mySeat, WORLD_N, progress, saveWorldPos, terrain
+  hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot, startWorld, enterStation, mySeat, WORLD_N, progress, saveWorldPos, terrain, DAILY_N, ENDLESS_N, DEMO, FULLV, dayNum, dailyNo, fullScreen, menuScreen
 };
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) { svSave(); audioSuspend(true); } else audioSuspend(false); });
