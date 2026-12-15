@@ -161,7 +161,7 @@ jobs:
         run: |
           pip install pillow
           mkdir -p desktop/web desktop/build
-          cp index.html lang.js lang2.js lang3.js lang4.js lang5.js lang6.js lang7.js lang8.js lang9.js lang10.js main.js gfx.js world.js levels.js story.js custom.js openworld.js survival.js weather.js skyroad.js wildmap.js wilds.js nature.js fauna.js islandmap.js vehicle.js input.js audio.js net.js hideseek.js manifest.webmanifest icon.svg privacy.html desktop/web/
+          cp index.html lang.js lang2.js lang3.js lang4.js lang5.js lang6.js lang7.js lang8.js lang9.js lang10.js lang11.js main.js gfx.js world.js levels.js story.js custom.js openworld.js survival.js weather.js skyroad.js wildmap.js wilds.js nature.js fauna.js islandmap.js vehicle.js input.js audio.js net.js hideseek.js manifest.webmanifest icon.svg privacy.html desktop/web/
           cp -r vendor desktop/web/vendor
           python .github/store/icons.py desktop/web
           cp desktop/web/icon-512.png desktop/build/icon.png
@@ -187,12 +187,6 @@ jobs:
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
-          name: paytak-windows
-          path: |
-            desktop/dist/*.exe
-            desktop/dist/*.zip
-      - uses: actions/upload-artifact@v4
-        with:
           name: paytak-store
           path: |
             desktop/dist/*.appx
@@ -204,4 +198,4 @@ jobs:
         run: |
           VER=$(node -p "require('./desktop/package.json').version")
           gh release delete "v$VER" --yes --cleanup-tag || true
-          gh release create "v$VER" desktop/dist/*.exe desktop/dist/*.zip --title "Paytak $VER" --notes "Paytak — Wobbly Co-op Adventure for Windows. Download Paytak-Setup to install, or the zip to play without installing. Explore the open-world islands, drive cars and boats, ride the ferry, outrun the giant monster, team up with red and blue magnet powers, swing on ropes tied to your friends, survive zombie nights in the new survival mode by building walls and torches, collect coins and play the story alone, online with friends (quick match, open rooms or a room code) or on the same screen with gamepads."
+          gh release create "v$VER" desktop/dist/*.appxbundle --title "Paytak $VER" --notes "Paytak — Wobbly Co-op Adventure. The full game is on the Microsoft Store: https://apps.microsoft.com/detail/9P7QDRHNJV98 (this release only holds the Store package)."
