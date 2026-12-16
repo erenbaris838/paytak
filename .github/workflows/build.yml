@@ -187,6 +187,12 @@ jobs:
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
+          name: paytak-windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
           name: paytak-store
           path: |
             desktop/dist/*.appx
@@ -198,4 +204,4 @@ jobs:
         run: |
           VER=$(node -p "require('./desktop/package.json').version")
           gh release delete "v$VER" --yes --cleanup-tag || true
-          gh release create "v$VER" desktop/dist/*.appxbundle --title "Paytak $VER" --notes "Paytak — Wobbly Co-op Adventure. The full game is on the Microsoft Store: https://apps.microsoft.com/detail/9P7QDRHNJV98 (this release only holds the Store package)."
+          gh release create "v$VER" desktop/dist/*.exe desktop/dist/*.zip --title "Paytak $VER" --notes "Paytak — Wobbly Co-op Adventure for Windows. Download Paytak-Setup to install, or the zip to play without installing. Explore the open-world islands, drive cars and boats, ride the ferry, outrun the giant monster, team up with red and blue magnet powers, swing on ropes tied to your friends, survive zombie nights in the new survival mode by building walls and torches, collect coins and play the story alone, online with friends (quick match, open rooms or a room code) or on the same screen with gamepads."
