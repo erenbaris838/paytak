@@ -18,7 +18,9 @@ export const LEVELS = [
   { id: 'sky', theme: 'morning', music: 0, build: sky, free: true, wx: ['clear', 'clear', 'cloudy'] },
   { id: 'lava', theme: 'dusk', music: 5, build: lava, free: true, wx: ['clear', 'cloudy'] },
   { id: 'moon', theme: 'space', music: 3, build: moon, free: true, wx: ['clear'] },
-  { id: 'pirate', theme: 'sunset', music: 1, build: pirate, free: true, wx: ['clear', 'clear', 'cloudy'] }
+  { id: 'pirate', theme: 'sunset', music: 1, build: pirate, free: true, wx: ['clear', 'clear', 'cloudy'] },
+  { id: 'snow', theme: 'winter', music: 3, build: snow, free: true, wx: ['snow'] },
+  { id: 'clock', theme: 'dusk', music: 2, build: clock, free: true, wx: ['clear', 'clear', 'cloudy'] }
 ];
 export const MENU_LEVEL = { id: 'menu', theme: 'morning', music: 0, build: menuIsland };
 
@@ -837,3 +839,172 @@ function pirate(B) {
   B.decoIsland(-26, -1, 60, 12, 10); B.decoIsland(30, -1.2, 110, 10, 9);
 }
 function shipMeshDeco(B, w, len) { const g = new THREE.Group(), dark = B.M.get('darkwood'); const hull = new THREE.Mesh(rbox(w, 2, len, 0.3), dark); g.add(hull); const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 8, 8), dark); mast.position.y = 5; g.add(mast); const sail = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.85, 3.4), new THREE.MeshStandardMaterial({ color: '#1d1f26', side: THREE.DoubleSide })); sail.position.set(0, 5.5, 0.2); g.add(sail); g.userData.noBatch = true; return g; }
+
+/* ---------------- 15. Snowy Peak: a frozen pond, slippery ice steps, a giant snowball and a sled run with a ski jump ---------------- */
+// a wall that follows a slope: x, the height y0 and z0 where the slope starts, its length and rise, the wall's height
+function slopeWall(B, x, y0, z0, len, rise, h, o = {}) {
+  const ang = Math.atan2(rise, len), L = Math.hypot(len, rise);
+  return B.block(x, y0 + rise / 2 + h / 2 - 0.2, z0 + len / 2, o.w || 0.5, h, L, Object.assign({ rot: { x: Math.sin(-ang / 2), y: 0, z: 0, w: Math.cos(-ang / 2) } }, o));
+}
+function snowman(B, x, y, z, s = 1, yaw = 0) {
+  if (B.replica) return;
+  const g = new THREE.Group(), sn = B.M.get('snow');
+  [[0.62, 0.55], [0.46, 1.45], [0.34, 2.1]].forEach(([r, h]) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), sn); b.position.y = h; g.add(b); });
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.36, 10), B.M.get('orange')); nose.rotation.x = PI / 2; nose.position.set(0, 2.1, 0.45); g.add(nose);
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), B.M.get('rubber')); e.position.set(sx * 0.12, 2.22, 0.29); g.add(e); const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.9, 6), B.M.get('darkwood')); arm.position.set(sx * 0.75, 1.55, 0); arm.rotation.z = sx * -1.0; g.add(arm); }
+  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.34, 16), B.M.get('rubber')); hat.position.y = 2.55; g.add(hat); const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 18), B.M.get('rubber')); brim.position.y = 2.39; g.add(brim);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.07, 8, 20), B.M.get('red')); scarf.rotation.x = PI / 2; scarf.position.y = 1.82; g.add(scarf);
+  g.scale.setScalar(s); g.rotation.y = yaw; g.position.set(x, y, z); B.shadow(g); g.userData.noBatch = true; B.root.add(g);
+  B.staticCol(R.ColliderDesc.cylinder(0.9 * s, 0.5 * s), x, y + 0.9 * s, z);
+}
+function snowPeak(B, x, y, z, h, r) {
+  const g = new THREE.Group(), rock = new THREE.MeshStandardMaterial({ color: '#7d8794', roughness: 0.95, flatShading: true });
+  const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), rock); m.position.y = h / 2; g.add(m);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.48, h * 0.48, 7), B.M.get('snow')); cap.position.y = h * 0.76 + 0.05; g.add(cap);
+  g.position.set(x, y, z); g.rotation.y = x * 0.37 + z; g.userData.noBatch = true; B.root.add(g);
+}
+function snow(B) {
+  B.killY = -25;
+  const snowy = { h: 2.5, deco: false };
+  // start: a snowy camp
+  B.island(0, 0, 0, 16, 14, snowy);                         // z -7..7
+  B.checkpoint(0, 0, -2, 0, { w: 12, d: 6, hidden: true });
+  snowman(B, -5, 0, -3.6, 1, 0.5); snowman(B, 5.6, 0, 3.4, 0.8, -0.6);
+  B.tree(-6.6, 0, -5.6, 1.2, 'pine'); B.tree(6.7, 0, -5, 1.1, 'pine'); B.tree(-6.8, 0, 4.6, 0.9, 'pine'); B.tree(6.9, 0, -1.4, 0.8, 'pine');
+  B.lamp(-3.6, 0, 5.8); B.lamp(3.6, 0, 5.8); B.sign(3.4, 0, 5.2, PI - 0.3, 'sIce');
+  B.crate(-2.6, 0, -4.8, 0.9); B.barrel(2.8, 0, -5);
+  // A: the frozen pond. Slide a crate onto the button to keep the ice gate open (or a friend stands on it)
+  B.block(0, -0.3, 21, 12, 0.6, 28, { ice: true });         // z 7..35, top y 0
+  for (const sx of [-1, 1]) B.block(sx * 6.3, 0.3, 21, 0.6, 0.6, 28, { mat: 'snow' });
+  B.crate(2.4, 0, 11.5, 1.1); B.crate(-2.8, 0, 13, 1);
+  B.button(-3.4, 0, 30.6, 'pond');
+  for (const sx of [-1, 1]) B.block(sx * 4.3, 1.9, 34.6, 4.6, 3.8, 0.8, { mat: 'ice' });
+  B.block(0, 4.1, 34.6, 13.2, 0.6, 1.0, { mat: 'snow' });
+  B.gate(0, 0, 34.6, 4, 3.8, 0.4, { sig: 'pond', style: 'bars', speed: 3 });
+  B.island(0, 0, 41, 12, 12, snowy);                         // z 35..47
+  B.checkpoint(0, 0, 38.5, 1, { w: 10, d: 5, flag: [5, 36.4] });
+  B.tree(-5.4, 0, 44.6, 1, 'pine'); snowman(B, 5, 0, 44.2, 0.7, -0.4);
+  // B: slippery ice steps and falling icicles, between two cliffs of rock
+  [[-1.2, 50.0, 0.8], [1.0, 53.2, 1.6], [-0.8, 56.4, 2.4], [1.2, 59.6, 3.2]].forEach(([x, z, top]) => B.block(x, top - 0.3, z, 2.6, 0.6, 2.6, { ice: true }));
+  [[0.6, 63.0], [-0.6, 65.8], [0.6, 68.6]].forEach(([x, z]) => B.crumble(x, 4, z, 2.2, 2.2, { delay: 0.75, mat: 'ice' }));
+  if (!B.replica) {
+    for (const sx of [-1, 1]) { B.block(sx * 6.2, 2, 59, 1.6, 14, 24, { mat: 'stone' });
+      for (let i = 0; i < 9; i++) { const ic = new THREE.Mesh(new THREE.ConeGeometry(0.22 + (i % 3) * 0.08, 1.4 + (i % 4) * 0.5, 7), B.M.get('ice')); ic.rotation.x = PI; ic.position.set(sx * 5.3, 8.4 - (i % 4) * 0.2, 48.5 + i * 2.6); ic.userData.noBatch = true; B.root.add(ic); } }
+  }
+  // C: the long snowy slope. A giant snowball comes rolling down when you are halfway up: dodge to the side!
+  B.island(0, 4, 77, 12, 10, snowy);                         // z 72..82
+  B.checkpoint(0, 4, 74.5, 2, { w: 10, d: 4, flag: [-5, 73] });
+  B.ramp(0, 4, 100.5, 9, 37, 7, 0, { mat: 'snow' });         // z 82..119, y 4..11
+  for (const [x, z] of [[-6.4, 90], [6.4, 98], [-6.4, 106], [6.6, 112]]) B.tree(x, 4 + (z - 82) * 7 / 34 - 1.2, z, 1, 'pine');
+  B.island(0, 11, 125, 14, 12, snowy);                       // z 119..131
+  B.boulder(-1.4, 11, 121.5, { r: 1.9, trigger: [-5, 88, 5, 108, 4.5], push: [0.2, 0, -5], max: 8, snow: true, life: 24 });
+  B.checkpoint(0, 11, 125, 3, { w: 10, d: 4, flag: [5.4, 123] });
+  snowman(B, 5.4, 11, 128.6, 0.9, -2.6); B.lamp(-5.6, 11, 129.6); B.lamp(5.6, 11, 120.4);
+  // D: the sled run: an icy chute down the mountain and a ski jump across the valley
+  B.sign(-3, 11, 129.8, PI + 0.3, 'sSled');
+  B.ramp(0, 11, 139, 4.6, 16, -4, 0, { ice: true });         // z 131..147, y 11..7
+  B.ramp(0, 7, 154, 4.6, 14, -3, 0, { ice: true });          // z 147..161, y 7..4
+  B.ramp(0, 4, 163, 4.6, 4, 1.1, 0, { ice: true });          // the kicker z 161..165, y 4..5.1
+  for (const sx of [-1, 1]) { slopeWall(B, sx * 2.55, 11, 131, 16, -4, 1.2, { mat: 'ice' }); slopeWall(B, sx * 2.55, 7, 147, 14, -3, 1.2, { mat: 'ice' }); }
+  for (const z of [134, 141, 148, 155]) for (const sx of [-1, 1]) B.block(sx * 2.55, (z < 147 ? 11 - (z - 131) * 0.25 : 7 - (z - 147) * 3 / 14) - 6, z, 0.5, 10, 0.5, { mat: 'darkwood' });
+  B.island(0, 2.5, 180.5, 16, 21, snowy);                    // landing z 170..191
+  B.checkpoint(0, 2.5, 184, 4, { w: 12, d: 6, flag: [-6.4, 176] });
+  for (const [x, z, s] of [[-6.6, 188, 1.1], [6.8, 189.6, 1], [7, 177, 0.9]]) B.tree(x, 2.5, z, s, 'pine');
+  // E: two lifts up to the mountain hut
+  B.mover(0, 2.5, 193.4, 3, 0.5, 3, { path: [[0, 0, 0], [0, 4, 0]], speed: 1.5, wait: 1.1, mat: 'white' });
+  B.mover(0, 6.5, 197.4, 3, 0.5, 3, { path: [[0, 0, 0], [0, 4, 0]], speed: 1.5, wait: 1.1, offset: 0.5, mat: 'white' });
+  B.island(0, 10.5, 206, 14, 12, snowy);                     // z 200..212
+  B.house(-3.8, 10.5, 208.4, 4.4, 3.6, 3, 0.15);
+  if (!B.replica) B.anim.push((t, dt) => { if (dt && Math.random() < dt * 6) B.gfx.fx.emit({ p: new THREE.Vector3(-5.2, 15.4, 209.4), v: new THREE.Vector3(0.3, 1.4, 0), life: 2.6, size: 0.35, col: '#e8edf2', drag: 0.4, grow: 1.8 }); });
+  snowman(B, 4.8, 10.5, 209.6, 1.1, -2.8); B.lamp(4.6, 10.5, 202); B.lamp(-6, 10.5, 202);
+  B.exit(1.6, 10.5, 206.6);
+  // the mountains all around
+  // (nothing straight ahead of the hut: the sky road carries on from there)
+  if (!B.replica) for (const [x, z, h, r] of [[-50, 40, 46, 20], [56, 70, 54, 22], [-62, 120, 60, 26], [62, 160, 48, 20], [-72, 205, 52, 22], [-60, -40, 60, 28], [70, -20, 50, 24], [0, -95, 80, 40]]) snowPeak(B, x, -30, z, h, r);
+  B.decoIsland(-26, 2, 24, 10, 9); B.decoIsland(27, 5, 70, 11, 10); B.decoIsland(-25, 9, 140, 9, 9); B.decoIsland(26, 4, 186, 10, 9);
+}
+
+/* ---------------- 16. Clock Tower: ride turning gears, dodge brass pendulums, crank a bridge up, cross on the clock hands, mind the pistons ---------------- */
+function clockFace(B, x, y, z, r) {
+  if (B.replica) return;
+  const g = new THREE.Group(); g.position.set(x, y, z); g.userData.noBatch = true; B.root.add(g);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const c = cv.getContext('2d');
+  c.fillStyle = '#f6efdc'; c.beginPath(); c.arc(256, 256, 250, 0, 6.29); c.fill(); c.strokeStyle = '#3b2c1a'; c.lineWidth = 14; c.stroke();
+  c.fillStyle = '#3b2c1a'; c.font = 'bold 54px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((n, i) => { const a = i / 12 * Math.PI * 2; c.fillText(n, 256 + Math.sin(a) * 190, 256 - Math.cos(a) * 190); });
+  for (let i = 0; i < 60; i++) { const a = i / 60 * Math.PI * 2, l = i % 5 ? 10 : 22; c.lineWidth = i % 5 ? 3 : 6; c.beginPath(); c.moveTo(256 + Math.sin(a) * 236, 256 - Math.cos(a) * 236); c.lineTo(256 + Math.sin(a) * (236 - l), 256 - Math.cos(a) * (236 - l)); c.stroke(); }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.userData.perLevel = true;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(r, 64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: '#ffe9b8', emissiveIntensity: 0.35, emissiveMap: tex })); face.rotation.y = Math.PI; g.add(face);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.06, 12, 64), B.M.get('brass')); g.add(rim);
+  const hand = (len, w, col) => { const p = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, 0.12), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.6 })); m.position.y = len / 2 - r * 0.08; p.add(m); p.position.z = -0.12 - (w < r * 0.06 ? 0.1 : 0); g.add(p); return p; };
+  const hh = hand(r * 0.55, r * 0.08, '#2a2016'), mh = hand(r * 0.82, r * 0.05, '#2a2016'), sh = hand(r * 0.86, r * 0.015, '#b3261e');
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.06, 12, 8), B.M.get('brass')); cap.position.z = -0.3; g.add(cap);
+  // the hands show the real time
+  B.anim.push(() => { const d = new Date(), s = d.getSeconds() + d.getMilliseconds() / 1000, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60; hh.rotation.z = h / 12 * Math.PI * 2; mh.rotation.z = m / 60 * Math.PI * 2; sh.rotation.z = Math.floor(s) / 60 * Math.PI * 2; });
+}
+function clock(B) {
+  B.killY = -22;
+  const stone = { topMat: 'stone', h: 2.5, deco: false };
+  // the courtyard
+  B.island(0, 0, 0, 16, 14, { h: 2.5 });                      // z -7..7
+  B.checkpoint(0, 0, -2, 0, { w: 12, d: 6, hidden: true });
+  B.lamp(-6.4, 0, 5.6); B.lamp(6.4, 0, 5.6); B.tree(-6.4, 0, -5.4, 1.1); B.tree(6.6, 0, -5.6, 0.9, 'pine'); B.bush(-6.6, 0, 1, 1); B.bush(6.6, 0, 0.6, 1.1);
+  B.house(-4.6, 0, -3.4, 3.2, 2.8, 2.4, 0.2); B.crate(4.4, 0, -3.8, 1); B.crate(4.6, 1, -3.7, 0.7);
+  // A: a staircase of turning gears (each turns the other way)
+  [[-1.5, 0.8, 10.5, 0.7], [1.8, 1.8, 15.6, -0.75], [-1.6, 2.8, 20.8, 0.8], [1.4, 3.8, 26.0, -0.85]].forEach(([x, y, z, sp], i) => B.gearPlat(x, y, z, 2.4, sp, { phase: i }));
+  B.island(0, 3.8, 35, 12, 10, stone);                          // z 30..40
+  B.checkpoint(0, 3.8, 32.5, 1, { w: 10, d: 4, flag: [5, 31] });
+  // B: the pendulum hall
+  B.block(0, 3.4, 50, 3, 0.8, 20, { mat: 'wood' });               // z 40..60
+  for (const zz of [40.6, 59.4]) { for (const sx of [-1, 1]) B.block(sx * 2.0, 6.6, zz, 0.4, 6.0, 0.4, { mat: 'darkwood' }); B.block(0, 9.75, zz, 4.4, 0.4, 0.4, { mat: 'darkwood' }); }
+  B.block(0, 9.75, 50, 0.45, 0.45, 18.8, { mat: 'darkwood' });
+  [44.5, 50, 55.5].forEach((zz, i) => B.pendulum(0, 9.5, zz, { len: 4.7, amp: 0.9, period: 2.3, phase: i * 2.2, yaw: PI / 2, logLen: 2.5, r: 0.6, mat: 'brass' }));
+  B.island(0, 3.8, 65, 12, 10, stone);                          // z 60..70
+  B.checkpoint(0, 3.8, 62.5, 2, { w: 10, d: 4, flag: [-5, 61] });
+  // C: turn the crank and a bridge rises out of the clockwork below
+  B.capstan(3.6, 3.8, 67, 'crank', { turns: 2.5 });
+  B.sign(-3.6, 3.8, 67.6, PI + 0.3, 'sCrank');
+  B.gate(0, 3.8 - 0.4 - 5.2, 75, 3, 0.4, 10, { sig: 'crank', value: true, move: [0, 5.2, 0], speed: 3, mat: 'wood' });
+  for (const sx of [-1, 1]) B.block(sx * 1.9, -4.6, 75, 0.3, 9, 10, { mat: 'darkwood' });
+  B.island(0, 3.8, 85, 12, 10, stone);                          // z 80..90
+  B.checkpoint(0, 3.8, 82.5, 3, { w: 10, d: 4, flag: [5, 81] });
+  // D: hop onto the clock hands when they point your way and ride them across
+  B.spinner(0, 4.0, 98, { axis: [0, 1, 0], arms: 2, len: 6, w: 1.6, th: 0.3, speed: 0.42, sail: 'darkwood' });
+  B.island(0, 3.8, 109, 8, 6, stone);                           // z 106..112
+  B.spinner(0, 4.0, 120, { axis: [0, 1, 0], arms: 2, len: 6, w: 1.6, th: 0.3, speed: -0.5, phase: 1.2, sail: 'darkwood' });
+  for (const z of [98, 120]) B.cyl(0, -6, z, 0.5, 19.6, { mat: 'metal' });
+  B.island(0, 3.8, 133, 12, 10, stone);                         // z 128..138
+  B.checkpoint(0, 3.8, 130.5, 4, { w: 10, d: 4, flag: [-5, 129] });
+  // E: pistons punch across a narrow beam
+  B.block(0, 3.4, 149, 2, 0.8, 22, { mat: 'metal' });             // z 138..160
+  [[143, -1], [149, 1], [155, -1]].forEach(([z, sx], i) => {
+    B.mover(sx * 3.3, 5.4, z, 1.4, 1.6, 2, { path: [[0, 0, 0], [-sx * 3, 0, 0]], speed: 6, wait: 1.4, offset: i * 0.33, mat: 'red' });
+    B.block(sx * 4.9, 4.6, z, 1.8, 1.8, 2.4, { mat: 'metal' });
+  });
+  B.island(0, 3.8, 166, 12, 12, stone);                         // z 160..172
+  B.checkpoint(0, 3.8, 163, 5, { w: 10, d: 4, flag: [5, 161.4] });
+  // F: moving stairs that run the wrong way, up to the belfry
+  [[4.7, 174], [5.6, 178], [6.5, 182]].forEach(([y, z]) => { B.conveyor(0, y, z, 3.2, 4, PI, 2.6); B.block(0, y - 4.2, z, 2.4, 8, 3, { mat: 'stone' }); });   // z 172..184
+  B.island(0, 6.5, 190, 12, 12, stone);                         // z 184..196
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.block(sx * 4.6, 9.5, 190 + sz * 4.6, 0.8, 6, 0.8, { mat: 'stone' });
+  B.block(0, 12.7, 190, 10.6, 0.5, 10.6, { mat: 'stone' });
+  if (!B.replica) {
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(7.6, 4.6, 4), B.M.get('roof')); roof.rotation.y = PI / 4; roof.position.set(0, 15.25, 190); roof.castShadow = true; roof.userData.noBatch = true; B.root.add(roof);
+    const bell = new THREE.Group(), br = B.M.get('brass'); bell.position.set(0, 12.4, 190); bell.userData.noBatch = true; B.root.add(bell);
+    const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(0.35 + Math.pow(t, 2.2) * 1.15 + (t > 0.9 ? (t - 0.9) * 2 : 0), -t * 2.1)); }
+    const cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), new THREE.MeshStandardMaterial({ color: '#d6a243', roughness: 0.3, metalness: 0.8, side: THREE.DoubleSide })); bell.add(cup);
+    const clap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), br); clap.position.y = -1.9; bell.add(clap);
+    B.anim.push(t => { bell.rotation.x = Math.sin(t * 1.6) * 0.22; });
+  }
+  B.exit(0, 6.5, 192.6);
+  // the great clock tower beside the way (nothing straight ahead: the sky road carries on from the belfry), and the town far below
+  if (!B.replica) {
+    B.block(-26, 4, 150, 14, 52, 12, { mat: 'stone' });
+    clockFace(B, -26, 24, 143.8, 5.6);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(8.6, 12, 4), B.M.get('roof')); spire.rotation.y = PI / 4; spire.position.set(-26, 36, 150); spire.userData.noBatch = true; B.root.add(spire);
+    B.block(26, -2, 96, 10, 40, 10, { mat: 'stone' }); clockFace(B, 26, 12, 90.8, 4);
+    gear(B, -17, 8, 150, 3); gear(B, -35, 12, 150, 2.4);
+    for (const [x, z, k] of [[-30, 40, 0], [32, 80, 1], [-34, 130, 2], [30, 170, 3]]) { B.decoIsland(x, -8, z, 16, 14); for (let i = 0; i < 3; i++) B.house(x - 4 + i * 4, -8, z + (i % 2) * 3 - 1, 3, 2.6, 2.4 + i * 0.4, k + i); }
+  }
+  B.scenery(0, 100, 110, 16, -14);
+}

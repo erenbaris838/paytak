@@ -36,7 +36,10 @@ export const STATIONS = [
   { lv: 'sky', x: 16, z: 76, yaw: 2.8, h: 0, compact: true },
   { lv: 'lava', x: 108, z: 48, yaw: -1.2, h: 0, compact: true },
   { lv: 'moon', x: -112, z: -8, yaw: 1.2, h: 0, compact: true },
-  { lv: 'pirate', x: -36, z: -72, yaw: 0.4, h: 0, compact: true }
+  { lv: 'pirate', x: -36, z: -72, yaw: 0.4, h: 0, compact: true },
+  // 11.0
+  { lv: 'snow', x: -106, z: 47, yaw: 1.88, h: 0, compact: true },
+  { lv: 'clock', x: 76, z: 4, yaw: -1.42, h: 0, compact: true }
 ];
 export const SPAWN = { x: -15, z: 44, yaw: Math.PI };
 // helipads (x, z, yaw): a helicopter waits on each one

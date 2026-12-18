@@ -58,6 +58,7 @@ export const THEMES = {
   island: { top: '#1f7ad8', horizon: '#bfe2f6', bottom: '#d9eefa', sun: '#fff3d6', sunDir: [-0.42, 0.74, 0.36], sunInt: 2.9, hemiSky: '#d8eeff', hemiGround: '#b9b08a', hemiInt: 0.9, fog: '#c9e4f4', fogNear: 150, fogFar: 820, grass: '#7fc457', grass2: '#62ad4b', dirt: '#c49465', rock: '#c9b08e', rock2: '#93795f', cloud: '#ffffff', cloudShade: '#e2ecf4', env: 0.45, exposure: 1.0, lamps: 0, sea: true },
   jungle: { top: '#3d86cc', horizon: '#e6dcb0', bottom: '#f1ecd6', sun: '#ffe6b8', sunDir: [0.38, 0.6, -0.5], sunInt: 2.8, hemiSky: '#d2ead8', hemiGround: '#6f8a4a', hemiInt: 0.85, fog: '#d3e2c6', fogNear: 60, fogFar: 300, grass: '#5fae4a', grass2: '#3f8f3c', dirt: '#8a6440', rock: '#a29478', rock2: '#6d6252', cloud: '#ffffff', cloudShade: '#d8e6dc', env: 0.45, exposure: 1.0, lamps: 0.2 },
   space: { top: '#02030a', horizon: '#161a36', bottom: '#2a2650', sun: '#ffffff', sunDir: [0.42, 0.58, 0.48], sunInt: 2.7, hemiSky: '#9aa0d0', hemiGround: '#3a3a48', hemiInt: 0.75, fog: '#161a36', fogNear: 140, fogFar: 600, grass: '#a4a4b0', grass2: '#86868f', dirt: '#77757f', rock: '#b0aebb', rock2: '#64626e', cloud: '#c8c8e0', cloudShade: '#6a6a88', env: 0.3, exposure: 1.05, lamps: 1 },
+  winter: { top: '#4a82c4', horizon: '#d4e4f2', bottom: '#f2f7fc', sun: '#fff4e6', sunDir: [0.42, 0.52, 0.46], sunInt: 2.5, hemiSky: '#e0eeff', hemiGround: '#c4d2e2', hemiInt: 1.0, fog: '#d8e6f2', fogNear: 60, fogFar: 300, grass: '#eef4fa', grass2: '#d2e0ec', dirt: '#9aa6b6', rock: '#b6c0cb', rock2: '#7b8693', cloud: '#ffffff', cloudShade: '#d2deec', env: 0.5, exposure: 0.92, lamps: 0.35 },
   dusk: { top: '#1c2458', horizon: '#8d78b8', bottom: '#e6b9cf', sun: '#ffd1b0', sunDir: [0.55, 0.2, -0.65], sunInt: 1.7, hemiSky: '#a8a6e0', hemiGround: '#5a4a6a', hemiInt: 0.8, fog: '#9a88bf', fogNear: 60, fogFar: 300, grass: '#68b273', grass2: '#4f9a6a', dirt: '#8a6a6a', rock: '#9c8aa6', rock2: '#5e5070', cloud: '#f4e6ff', cloudShade: '#a99ac8', env: 0.35, exposure: 1.08, lamps: 1 }
 };
 
@@ -225,12 +226,15 @@ export class Mats {
       case 'rope': m = std({ color: '#c9a46a', roughness: 1 }); break;
       case 'belt': m = std({ color: '#454b57', roughness: 0.7 }); break;
       case 'fan': m = std({ color: '#c9d3df', roughness: 0.35, metalness: 0.5 }); break;
+      case 'ice': m = new THREE.MeshPhysicalMaterial({ color: '#bfe6ff', roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, emissive: '#2a6a90', emissiveIntensity: 0.12 }); break;
+      case 'snow': m = std({ color: '#f5f8fc', roughness: 0.96 }); break;
+      case 'brass': m = std({ color: '#d6a243', roughness: 0.32, metalness: 0.78 }); break;
       default:
         if (name.startsWith('plaster')) m = std({ color: name.slice(7), map: tex('plaster'), roughness: 0.9, normalMap: texN('plaster', 3), normalScale: new THREE.Vector2(0.6, 0.6) });
         else if (name.startsWith('windowglass')) { const l = +name.slice(11) || 0; m = new THREE.MeshStandardMaterial({ color: '#7d9fb8', roughness: 0.06, metalness: 0.2, envMapIntensity: 2.2, emissive: '#ffd27a', emissiveIntensity: l * 1.4 }); }
         else m = std({ color: name });
     }
-    if (!['glow', 'glowblue', 'glass', 'cloud', 'fan'].includes(name) && !name.startsWith('windowglass')) weatherize(m);
+    if (!['glow', 'glowblue', 'glass', 'cloud', 'fan', 'ice'].includes(name) && !name.startsWith('windowglass')) weatherize(m);
     this.cache[name] = m; return m;
   }
 }

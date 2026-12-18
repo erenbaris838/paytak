@@ -36,7 +36,7 @@ const THEMES = {
   factory: { pad: 'metal', stone: 'stoneplain', wall: 'metal', cliff: 'stoneplain', pillar: 'metal', tower: 'stoneplain', lift: 'yellow', post: 'metal', roof: 'metal', sail: 'yellow', push: 'orange', top: 'stoneplain' },
   crystal: { pad: 'stoneplain', stone: 'stoneplain', wall: 'stoneplain', cliff: 'stoneplain', pillar: 'white', tower: 'stoneplain', lift: 'white', post: 'metal', roof: 'glowblue', sail: 'glowblue', push: 'purple', top: 'stoneplain' }
 };
-const THEME_OF = { meadow: 'garden', park: 'garden', chase: 'garden', windmill: 'timber', ropes: 'timber', pirate: 'timber', castle: 'ruins', storm: 'ruins', lighthouse: 'ruins', magnet: 'factory', gauntlet: 'factory', lava: 'factory', sky: 'crystal', moon: 'crystal' };
+const THEME_OF = { meadow: 'garden', park: 'garden', chase: 'garden', windmill: 'timber', ropes: 'timber', pirate: 'timber', castle: 'ruins', storm: 'ruins', lighthouse: 'ruins', magnet: 'factory', gauntlet: 'factory', lava: 'factory', sky: 'crystal', moon: 'crystal', snow: 'crystal', clock: 'factory' };
 
 // The road is three stretches, each harder than the last. Every stretch has one big climb (a tower, a cliff, lifts,
 // a wind shaft, trampolines) among smaller pieces; a checkpoint island (where the road may bend) follows every two pieces.

@@ -139,11 +139,17 @@ export class Player {
     const spd = PLAYER.speed * (this.dizzy > 0 ? 0.35 : 1) * (this.carryHeavy ? 0.8 : 1) * sprint;
     const dx = inp.mx * spd, dz = inp.mz * spd;
     let tx, tz, acc;
-    if (this.ground) { tx = dx + this.gvel.x; tz = dz + this.gvel.z; acc = mv > 0.05 ? 36 : 28; }
+    this.onIce = this.ground && this.w.icy.has(this.groundCol);
+    if (this.ground) { tx = dx + this.gvel.x; tz = dz + this.gvel.z; acc = this.onIce ? (mv > 0.05 ? 5.5 : 1.4) : mv > 0.05 ? 36 : 28; }
     else if (this.launched > 0) { tx = v.x; tz = v.z; acc = 0; }
     else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 19; }
     else { tx = v.x; tz = v.z; acc = 0; }
     let ddx = tx - v.x, ddz = tz - v.z; const dl = Math.hypot(ddx, ddz), lim = acc * dt; if (dl > lim) { ddx *= lim / dl; ddz *= lim / dl; }
+    // sliding on ice or flying through the air faster than you can run: pushing the stick that way steers but never brakes you
+    if (acc > 0 && mv > 0.05 && (this.onIce || (!this.ground && !hanging))) {
+      const ux = inp.mx / mv, uz = inp.mz / mv, along = (v.x - (this.ground ? this.gvel.x : 0)) * ux + (v.z - (this.ground ? this.gvel.z : 0)) * uz, k = ddx * ux + ddz * uz;
+      if (along > spd * 0.98 && k < 0) { ddx -= ux * k; ddz -= uz * k; }
+    }
     if (acc > 0) b.applyImpulse({ x: m * ddx, y: 0, z: m * ddz }, true);
     // jump
     if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.2; else this.jumpBuf -= dt;
@@ -155,9 +161,9 @@ export class Player {
     // letting go of jump early makes a smaller hop (only for your own jumps, never trampolines or launches)
     if (!inp.jump && this.jumpHeld && !this.ground && this.launched <= 0 && this.w.time - (this.jumpAt ?? -9) < 0.45) { const nv = b.linvel(); if (nv.y > 3) b.setLinvel({ x: nv.x, y: nv.y * 0.6, z: nv.z }, true); }
     this.jumpHeld = inp.jump;
-    // easy mantle: jumping into a ledge that is a little too high pops you up and over it
+    // easy mantle: jumping into a ledge that is a little too high pops you up and over it (never while flying fast, e.g. off a ski jump)
     this.mantleCD = (this.mantleCD || 0) - dt;
-    if (!this.ground && !hanging && mv > 0.3 && this.launched <= 0 && this.mantleCD <= 0 && v.y < 4 && v.y > -9 && this.airT < 1.2) {
+    if (!this.ground && !hanging && mv > 0.3 && this.launched <= 0 && this.mantleCD <= 0 && v.y < 4 && v.y > -9 && this.airT < 1.2 && Math.hypot(v.x, v.z) < 9) {
       const p = b.translation(), fx = Math.sin(this.facing), fz = Math.cos(this.facing), feet = p.y - PLAYER.half - PLAYER.rad;
       const hit = this.w.pw.castRayAndGetNormal(new R.Ray({ x: p.x + fx * 0.72, y: feet + 1.45, z: p.z + fz * 0.72 }, { x: 0, y: -1, z: 0 }), 1.45, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filterOwn);
       if (hit && hit.normal.y > 0.6 && hit.timeOfImpact > 0.05) { const top = feet + 1.45 - hit.timeOfImpact; if (top > feet + 0.2 && top < feet + 1.25) { const up = Math.sqrt(2 * -GRAV * (top - feet + 0.35)); b.setLinvel({ x: fx * 3.4, y: Math.max(v.y, up), z: fz * 3.4 }, true); this.mantleCD = 0.6; this.w.ev('jump', this.cur.p, this.slot); } }
@@ -348,7 +354,7 @@ export class World {
     this.checkpoints = []; this.cp = 0; this.time = 0; this.killY = -30; this.finished = false; this.events = [];
     this.signs = []; this.anim = []; this.ropesVis = []; this.ghosts = new Map();
     this.root = gfx.level; this.M = gfx.mats; this.rng = mulberry(5); this.RAY = R.Ray; this.QF = R.QueryFilterFlags;
-    this.bouncy = new Map(); this.tramps = new Map(); this.grassAreas = []; this.awards = null;
+    this.bouncy = new Map(); this.tramps = new Map(); this.icy = new Set(); this.grassAreas = []; this.awards = null;
     this.vehicles = []; this.ferries = []; this.water = null; this.throws = []; this.thid = 1; this.thVis = new Map();
     this.wx = 'clear'; this.wxAuto = false; this.wxT = 120 + Math.random() * 80; this.wxPool = null;
   }
@@ -399,8 +405,10 @@ export class World {
   }
   block(x, y, z, w, h, d, o = {}) {
     const rot = o.rot ? (o.rot.w !== undefined ? o.rot : qAxis(0, 1, 0, o.rot)) : null;
-    this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(o.friction ?? 0.8), x, y, z, rot);
-    const mat = this.M.get(o.mat || 'stone');
+    // ice: nothing grips it, so you slide and so do crates
+    const c = this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(o.ice ? 0 : o.friction ?? 0.8), x, y, z, rot);
+    if (o.ice) { c.setFriction(0); c.setFrictionCombineRule(R.CoefficientCombineRule.Min); this.icy.add(c.handle); }
+    const mat = this.M.get(o.mat || (o.ice ? 'ice' : 'stone'));
     const geo = o.round === false || mat.map ? boxUV(w, h, d, o.uv || 2) : rbox(w, h, d, o.r ?? 0.06);
     const m = new THREE.Mesh(geo, mat); this.shadow(m); if (rot) m.quaternion.set(rot.x, rot.y, rot.z, rot.w);
     return this.add(m, x, y, z);
@@ -655,8 +663,9 @@ export class World {
     const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y, z, qAxis(0, 1, 0, yaw));
     const lr = o.r || 0.55, ll = o.logLen || 2.2;
     this.pw.createCollider(R.ColliderDesc.cylinder(ll / 2, lr).setTranslation(0, -len, 0).setRotation(qAxis(0, 0, 1, Math.PI / 2)).setCollisionGroups(G_WORLD), b);
-    const g = new THREE.Group(); const log = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, ll, 18), this.M.get('wood')); log.rotation.z = Math.PI / 2; log.position.y = -len; g.add(log);
-    for (const s of [-1, 1]) { const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 6), this.M.get('rope')); rope.position.set(s * ll * 0.35, -len / 2, 0); g.add(rope); }
+    const g = new THREE.Group(); const log = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, ll, 18), this.M.get(o.mat || 'wood')); log.rotation.z = Math.PI / 2; log.position.y = -len; g.add(log);
+    if (o.mat === 'brass') { for (const s of [-1, 1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(lr * 1.05, 16, 10), this.M.get('brass')); cap.position.set(s * ll / 2, -len, 0); g.add(cap); } const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 8), this.M.get('brass')); rod.position.y = -len / 2; g.add(rod); }
+    else for (const s of [-1, 1]) { const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 6), this.M.get('rope')); rope.position.set(s * ll * 0.35, -len / 2, 0); g.add(rope); }
     this.shadow(g); const tr = this.track(b, g, { meta: { nograb: true } });
     const d = { kind: 'pendulum', tr, step: () => { const a = Math.sin(this.time * Math.PI * 2 / per + ph) * amp; b.setNextKinematicRotation(qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, a))); } };
     this.devices.push(d); return d;
@@ -795,7 +804,7 @@ export class World {
   crumble(x, y, z, w = 2.2, d = 2.2, o = {}) {
     const h = 0.45, b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y - h / 2, z);
     const col = this.pw.createCollider(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(1).setCollisionGroups(G_WORLD), b);
-    const g = new THREE.Group(); const top = new THREE.Mesh(rbox(w, h, d, 0.08), this.M.get('stone')); g.add(top);
+    const g = new THREE.Group(); const top = new THREE.Mesh(rbox(w, h, d, 0.08), this.M.get(o.mat || 'stone')); g.add(top);
     const crack = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.8, d * 0.8), new THREE.MeshBasicMaterial({ map: crackTex(), transparent: true, depthWrite: false })); crack.rotation.x = -Math.PI / 2; crack.position.y = h / 2 + 0.005; g.add(crack);
     const under = new THREE.Mesh(new THREE.ConeGeometry(Math.min(w, d) * 0.5, 1.1, 6), this.M.get('rock')); under.rotation.x = Math.PI; under.position.y = -h / 2 - 0.5; g.add(under);
     this.shadow(g); const tr = this.track(b, g, { respawn: false });
@@ -843,7 +852,7 @@ export class World {
     const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.02).setAngularDamping(0.05).setCcdEnabled(true), home.x, home.y, home.z);
     this.pw.createCollider(R.ColliderDesc.ball(r).setDensity(o.density || 30).setFriction(1).setRestitution(0.05).setCollisionGroups(G_WORLD), b);
     const geo = new THREE.IcosahedronGeometry(r, 3), pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const v = new V3(pa.getX(i), pa.getY(i), pa.getZ(i)); const n = 1 + Math.sin(v.x * 3.1) * Math.cos(v.z * 2.7) * 0.05 + Math.sin(v.y * 4.3 + v.x) * 0.04; v.multiplyScalar(n); pa.setXYZ(i, v.x, v.y, v.z); } geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: this.M.get('stone').map, normalMap: this.M.get('stone').normalMap, roughness: 0.9, color: '#b9b0a4', flatShading: false }));
+    const m = new THREE.Mesh(geo, o.snow ? new THREE.MeshStandardMaterial({ color: '#f4f8fc', roughness: 0.95, normalMap: this.M.get('stone').normalMap, normalScale: new THREE.Vector2(0.35, 0.35) }) : new THREE.MeshStandardMaterial({ map: this.M.get('stone').map, normalMap: this.M.get('stone').normalMap, roughness: 0.9, color: '#b9b0a4', flatShading: false }));
     const tr = this.track(b, m, { respawn: false, meta: { nograb: true } });
     b.setEnabled(false);
     const hitCD = new Map();
@@ -1408,6 +1417,21 @@ export class World {
     this.devices.push(d); return d;
   }
   // spinning merry-go-round you can ride (ground velocity comes from the body's spin)
+  // a big turning gear lying flat: stand on it and it carries you round (gears next to each other turn opposite ways)
+  gearPlat(x, y, z, r = 2.4, speed = 0.6, o = {}) {
+    const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y - 0.2, z);
+    this.pw.createCollider(R.ColliderDesc.cylinder(0.2, r).setFriction(1).setCollisionGroups(G_WORLD), b);
+    const g = new THREE.Group(), mat = this.M.get(o.mat || 'brass'), teeth = Math.max(10, Math.round(r * 5));
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.4, 36), mat); g.add(disc);
+    for (let i = 0; i < teeth; i++) { const a = i / teeth * Math.PI * 2, t = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.4), mat); t.position.set(Math.cos(a) * (r + 0.14), 0, Math.sin(a) * (r + 0.14)); t.rotation.y = -a; g.add(t); }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, 0.09, 8, 36), this.M.get('darkwood')); ring.rotation.x = Math.PI / 2; ring.position.y = 0.21; g.add(ring);
+    for (let i = 0; i < 4; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(r * 1.2, 0.06, 0.22), this.M.get('darkwood')); sp.position.y = 0.22; sp.rotation.y = i * Math.PI / 4; g.add(sp); }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.5, 16), this.M.get('red')); hub.position.y = 0.1; g.add(hub);
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 30, 10), this.M.get('metal')); axle.position.y = -15.2; g.add(axle);
+    this.shadow(g); const tr = this.track(b, g);
+    const d = { kind: 'gear', a: o.phase || 0, tr, step: (dt) => { d.a += speed * dt; b.setNextKinematicRotation(qAxis(0, 1, 0, d.a)); } };
+    this.devices.push(d); return d;
+  }
   carousel(x, y, z, r = 3, speed = 0.7) {
     const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), x, y + 0.2, z);
     this.pw.createCollider(R.ColliderDesc.cylinder(0.2, r).setFriction(1).setCollisionGroups(G_WORLD), b);

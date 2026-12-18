@@ -36,7 +36,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '10.1.1';
+const VERSION = '11.0.0';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {
@@ -60,7 +60,7 @@ const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓', jacket: '🧥', knight: '🛡️', lifevest: '🦺' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', world: '🌍' };
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', snow: '❄️', clock: '🕰️', world: '🌍' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -263,7 +263,7 @@ function showTitle(n) {
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
 // the levels form one long journey: each level's sky road ends at a gate into the next one
-const CHAIN = ['meadow', 'windmill', 'castle', 'storm', 'lighthouse', 'park', 'chase', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate'];
+const CHAIN = ['meadow', 'windmill', 'castle', 'storm', 'lighthouse', 'park', 'chase', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
 function chainNext(i) { const k = CHAIN.indexOf(LEVELS[i] && LEVELS[i].id); if (k < 0 || k + 1 >= CHAIN.length) return -1; return LEVELS.findIndex(L => L.id === CHAIN[k + 1]); }
 function stationOf(id) { return STATIONS.findIndex(s => s.lv === id); }
 function roadNextKey(def) { if (App.fromWorld != null) return 'lv_world'; const i = LEVELS.indexOf(def), nx = chainNext(i); return nx < 0 ? 'lv_world' : 'lv_' + LEVELS[nx].id; }
@@ -1303,7 +1303,7 @@ function menuScreen() {
   on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
 }
 // world map: the islands are connected by the balloon route; the park floats off to the side
-const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [60, 86], magnet: [80, 84], ropes: [42, 88], gauntlet: [12, 20], sky: [47, 16], lava: [88, 22], moon: [30, 58], pirate: [68, 50] };
+const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [58, 86], magnet: [82, 84], ropes: [42, 88], gauntlet: [12, 20], sky: [47, 16], lava: [88, 22], moon: [30, 58], pirate: [68, 50], snow: [10, 46], clock: [48, 41] };
 function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);

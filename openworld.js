@@ -18,7 +18,7 @@ export const GIFTS = 12;
 const V3 = THREE.Vector3, PI = Math.PI;
 let TERRAIN = null;
 export const terrain = () => TERRAIN || (TERRAIN = buildTerrain());
-const LV_COL = { meadow: ['#7fd36b', '#ffffff'], windmill: ['#4f9dff', '#ffffff'], castle: ['#ff6b57', '#ffd04d'], storm: ['#a67cff', '#ffd04d'], lighthouse: ['#3fcf86', '#ffffff'], park: ['#ff6fae', '#ffd04d'], gauntlet: ['#ffb347', '#4f9dff'], sky: ['#9ad8ff', '#ffffff'], lava: ['#ff5a1a', '#3d3538'], moon: ['#2b2f55', '#e8eaf0'], pirate: ['#1d1f26', '#f3ead6'] };
+const LV_COL = { meadow: ['#7fd36b', '#ffffff'], windmill: ['#4f9dff', '#ffffff'], castle: ['#ff6b57', '#ffd04d'], storm: ['#a67cff', '#ffd04d'], lighthouse: ['#3fcf86', '#ffffff'], park: ['#ff6fae', '#ffd04d'], gauntlet: ['#ffb347', '#4f9dff'], sky: ['#9ad8ff', '#ffffff'], lava: ['#ff5a1a', '#3d3538'], moon: ['#2b2f55', '#e8eaf0'], pirate: ['#1d1f26', '#f3ead6'], snow: ['#eaf4ff', '#4f9dff'], clock: ['#d6a243', '#3b2c1a'] };
 const NOFX = { emit() {}, puff() {}, dust() {}, sparkle() {}, confetti() {}, bits() {}, stars() {} };
 
 function heightTex(T) {
