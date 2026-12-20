@@ -1779,13 +1779,25 @@ function shot(name) {
         const v1 = w.views.get(ps[1].id); if (v1) v1.say(t('vroom1'), 5);
         const c = car.body.translation(); App.camOverride = { p: [c.x + 9, c.y + 2.6, c.z + 7.5], t: [c.x - 1, c.y + 0.6, c.z - 0.5], fov: 55, span: 26 };
       }
-    } else if (name === 'style') {
+    } else if (name === 'style' || name === 'poster' || name === 'box') {
+      // style: the dressed-up heroes in a row; poster (9:16) and box (1:1): the Store's logo art, the heroes bunched up
+      // low in the frame with one jumping for joy, and open sky above for the title
       App.shot = true; App.freeze = true; App.mode = 'menu'; hideUI();
       const w = App.world, ps = w.players, looks = [{ c: '#ff8a5b', hat: 'crown', eyes: 'happy', fit: 'cape' }, { c: '#4f9dff', hat: 'headphones', eyes: 'big', acc: 'shades', fit: 'suit' }, { c: '#ffd04d', hat: 'viking', eyes: 'angry', acc: 'beard', fit: 'overalls' }, { c: '#b57bff', hat: 'bunny', eyes: 'round', acc: 'glasses', fit: 'scarf', shoe: '#ff5f57' }];
-      for (const o of w.sync) if (o.body.isDynamic() && o.body.mass() < 30) o.body.setTranslation({ x: o.cur.p.x + 6, y: o.cur.p.y, z: o.cur.p.z - 6 }, true);
-      ps.forEach((p, i) => { if (p.flop > 0) p.getUp(); const vv = w.views.get(p.id); if (vv && vv.bubble) vv.bubble.userData.t = 99; Object.assign(p.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0, pitch: 0 }); p.teleport(-2.7 + i * 1.8, 1.0, 1.0 + (i % 2) * 0.6); const v = w.views.get(p.id); v.setLook(looks[i]); });
-      hold(ps, 40, w); ps.forEach(p => face(p, 0.2, 9)); ps[0].cheer = 5; ps[2].input.emote = 2; hold(ps, 2, w); ps[2].input.emote = 0; hold(ps, 20, w);
-      ps.forEach(p => { p.input.yaw = p.facing; }); App.locals = []; App.camOverride = { p: [0.3, 1.8, 7.6], t: [0, 1.25, 1.3], fov: 48, span: 12 };
+      const spots = name === 'poster' ? [[-1.15, 1.7], [1.15, 1.6], [0.0, 2.0], [0.05, 0.2]] : name === 'box' ? [[-1.7, 1.3], [-0.55, 1.8], [0.65, 1.5], [1.75, 1.1]] : [0, 1, 2, 3].map(i => [-2.7 + i * 1.8, 1.0 + (i % 2) * 0.6]);
+      const away = name === 'style' ? 6 : 12;
+      for (const o of w.sync) if (o.body.isDynamic() && o.body.mass() < 30) o.body.setTranslation({ x: o.cur.p.x + away, y: o.cur.p.y, z: o.cur.p.z - away }, true);
+      ps.forEach((p, i) => { if (p.flop > 0) p.getUp(); const vv = w.views.get(p.id); if (vv && vv.bubble) vv.bubble.userData.t = 99; Object.assign(p.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0, pitch: 0 }); p.teleport(spots[i][0], 1.0, spots[i][1]); const v = w.views.get(p.id); v.setLook(looks[i]); });
+      if (name === 'style') {
+        hold(ps, 40, w); ps.forEach(p => face(p, 0.2, 9)); ps[0].cheer = 5; ps[2].input.emote = 2; hold(ps, 2, w); ps[2].input.emote = 0; hold(ps, 20, w);
+        ps.forEach(p => { p.input.yaw = p.facing; }); App.locals = []; App.camOverride = { p: [0.3, 1.8, 7.6], t: [0, 1.25, 1.3], fov: 48, span: 12 };
+      } else {
+        const jumper = name === 'poster' ? 3 : 1;
+        hold(ps, 40, w); ps.forEach(p => face(p, 0.2, 9)); ps.forEach((p, i) => { if (i !== jumper) p.cheer = 5; });
+        hold(ps, 16, w); ps[jumper].body.setLinvel({ x: 0, y: name === 'poster' ? 7.5 : 6.5, z: 0 }, true); ps[jumper].cheer = 5; hold(ps, name === 'poster' ? 17 : 10, w);
+        ps.forEach(p => { p.input.yaw = p.facing; }); App.locals = [];
+        App.camOverride = name === 'poster' ? { p: [0.1, 1.2, 9.4], t: [0.05, 2.65, 1.2], fov: 50, span: 12 } : { p: [0.2, 1.1, 7.4], t: [0.05, 2.3, 1.3], fov: 50, span: 12 };
+      }
     } else return false;
     $('#toast').hidden = true; $('#done').hidden = true;
     for (const p of App.world.players) { const v = App.world.views.get(p.id); if (v) v.yaw = p.flop > 0 ? p.flopYaw : p.facing; }
