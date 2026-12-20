@@ -11,9 +11,11 @@ async def main():
     os.makedirs(OUT, exist_ok=True)
     async with async_playwright() as p:
         b = await p.chromium.launch(args=ARGS)
-        for lang in LANGS:
-            for fname, scene in SCENES:
-                ctx = await b.new_context(viewport={'width': SIZE[0], 'height': SIZE[1]}, device_scale_factor=1, locale=lang)
+        # Store logo art (the title is added later by art.py): portrait poster and square box, English run only
+        jobs = [(lang, fname, scene, SIZE) for lang in LANGS for fname, scene in SCENES]
+        if 'en' in LANGS: jobs += [('en', 'art-poster-raw', 'poster', (1440, 2160)), ('en', 'art-box-raw', 'box', (1920, 1920))]
+        for lang, fname, scene, size in jobs:
+                ctx = await b.new_context(viewport={'width': size[0], 'height': size[1]}, device_scale_factor=1, locale=lang)
                 pg = await ctx.new_page()
                 errs = []
                 pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -22,7 +24,7 @@ async def main():
                 await pg.wait_for_timeout(500)
                 ok = await pg.evaluate(f"() => window.__pk.shot('{scene}')")
                 await pg.wait_for_timeout(6000 if scene == 'menu' else 400)
-                path = os.path.join(OUT, f'{lang}-{fname}.png')
+                path = os.path.join(OUT, fname + '.png' if fname.startswith('art-') else f'{lang}-{fname}.png')
                 await pg.screenshot(path=path, timeout=600000)
                 errs = [e for e in errs if 'Pointer Lock' not in e and 'pointer lock' not in e.lower()]
                 print(path, ok, errs, flush=True)
