@@ -46,7 +46,7 @@ jobs:
           if git diff --cached --quiet; then echo "vendor up to date"; else git commit -m "Add three.js 0.170.0, Rapier 0.19.3 and PeerJS 1.5.4" && git push; fi
 
   deploy:
-    needs: [vendor, desktop]
+    needs: [vendor, desktop, publish-shots]
     if: always() && needs.vendor.result == 'success'
     runs-on: ubuntu-24.04
     environment:
@@ -124,7 +124,7 @@ jobs:
 
   publish-shots:
     needs: shots
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -139,7 +139,12 @@ jobs:
       - name: Publish to store-assets branch
         run: |
           pip install pillow
-          mkdir -p /tmp/all
+          mkdir -p /tmp/all /tmp/fnt
+          # never replace the published screenshots with an empty set
+          if ! ls /tmp/all/en-*.png > /dev/null 2>&1; then echo "no screenshots, keeping store-assets as it is"; exit 0; fi
+          (cd /tmp/fnt && npm pack @fontsource/nunito --silent && tar -xzf fontsource-nunito-*.tgz) || true
+          python .github/store/art.py /tmp/all /tmp/fnt/package/files || true
+          rm -f /tmp/all/art-*-raw.png
           python .github/store/icons.py /tmp/all
           cd /tmp/all
           ls -la
