@@ -419,9 +419,14 @@ export class Gfx {
   focusShadow(p, span = 26) {
     const s = this.sun, c = s.shadow.camera;
     if (c.right !== span) { c.left = -span; c.right = span; c.top = span; c.bottom = -span; c.updateProjectionMatrix(); }
-    const step = span * 2 / s.shadow.mapSize.x * 4;
-    const fx = Math.round(p.x / step) * step, fy = Math.round(p.y / step) * step, fz = Math.round(p.z / step) * step;
-    s.target.position.set(fx, fy, fz); s.position.set(fx + this.sunDir.x * 70, fy + this.sunDir.y * 70, fz + this.sunDir.z * 70);
+    // move the shadow area in whole shadow-map texels as seen from the sun, so shadow edges stay put while you walk
+    // (snapping along the world axes left them crawling and flickering)
+    const L = this.sunDir, tx = span * 2 / s.shadow.mapSize.x;
+    let rx = L.z, rz = -L.x; const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;            // right = up × L
+    const ux = L.y * rz, uy = L.z * rx - L.x * rz, uz = -L.y * rx;                              // up = L × right
+    const a = Math.round((p.x * rx + p.z * rz) / tx) * tx, b = Math.round((p.x * ux + p.y * uy + p.z * uz) / tx) * tx, d = p.x * L.x + p.y * L.y + p.z * L.z;
+    const fx = rx * a + ux * b + L.x * d, fy = uy * b + L.y * d, fz = rz * a + uz * b + L.z * d;
+    s.target.position.set(fx, fy, fz); s.position.set(fx + L.x * 70, fy + L.y * 70, fz + L.z * 70);
   }
   render(views, time) {
     this._cams = views.map(v => v.camera);

@@ -218,7 +218,7 @@ function flagPole(B) {
   const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 4, 8), B.M.get('white')); pole.position.y = 2; g.add(pole);
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1, 10, 1), new THREE.MeshStandardMaterial({ color: '#ff6b57', side: THREE.DoubleSide })); flag.position.set(0.82, 3.4, 0); g.add(flag);
   const pos = flag.geometry.attributes.position, base = pos.array.slice(); let t = 0;
-  flag.onBeforeRender = () => { t += 0.016; for (let i = 0; i < pos.count; i++) { const px = base[i * 3]; pos.array[i * 3 + 2] = Math.sin(t * 6 + px * 4) * 0.12 * (px + 0.8); } pos.needsUpdate = true; };
+  flag.onBeforeRender = () => { const nt = performance.now() / 1000; if (nt === t) return; t = nt; for (let i = 0; i < pos.count; i++) { const px = base[i * 3]; pos.array[i * 3 + 2] = Math.sin(t * 6 + px * 4) * 0.12 * (px + 0.8); } pos.needsUpdate = true; };
   g.userData.noBatch = true; g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
 }
 

@@ -1613,6 +1613,9 @@ export class World {
 
   /* ---------- rendering ---------- */
   render(alpha, dt, cams) {
+    // decorations animate with the time of the drawn frame (between two physics steps), so on a 120 Hz+ screen they turn
+    // as smoothly as everything else instead of in 60 Hz steps
+    this.rtime = this.time - (1 - Math.max(0, Math.min(1, alpha))) * DT;
     for (const o of this.sync) if (o.mesh) { o.mesh.position.lerpVectors(o.prev.p, o.cur.p, alpha); o.mesh.quaternion.slerpQuaternions(o.prev.q, o.cur.q, alpha); }
     for (const p of this.players) { const v = this.views.get(p.id); if (v) v.update(p.state(alpha), dt); }
     for (const v of this.vehicles) v.visual(dt);
@@ -1648,7 +1651,7 @@ export class World {
   visuals(dt) {
     this.cullChunks();
     for (const d of this.devices) if (d.visual) d.visual();
-    for (const f of this.anim) f(this.time, dt);
+    { const at = this.rtime ?? this.time; for (const f of this.anim) f(at, dt); }
     this.updateGuide(dt || 0.016);
     if (this.hooks || this.tetherLen) this.ropeVisuals();
     if (this.surv) this.surv.visual(dt || 0.016, !!this.isClient);
@@ -1688,7 +1691,7 @@ export class World {
     for (const id of [...this.ghosts.keys()]) if (!seen.has(id)) this.ghosts.delete(id);
   }
   renderClient(now, dt, delay = 0.11) {
-    this.isClient = true;
+    this.isClient = true; this.rtime = null;
     const rt = now - delay;
     const pick = (buf) => { if (!buf.length) return null; if (buf.length === 1 || rt <= buf[0].t) return [buf[0], buf[0], 0]; for (let i = buf.length - 1; i > 0; i--) { if (buf[i - 1].t <= rt) { const a = buf[i - 1], b = buf[i]; if (rt >= b.t) return [b, b, 0]; return [a, b, (rt - a.t) / Math.max(1e-4, b.t - a.t)]; } } return [buf[buf.length - 1], buf[buf.length - 1], 0]; };
     for (const o of this.sync) { if (!o.mesh) continue; const r = pick(o.buf); if (!r) continue; const [a, b, k] = r; o.mesh.position.lerpVectors(a.p, b.p, k); o.mesh.quaternion.slerpQuaternions(a.q, b.q, k); o.cur.p.copy(o.mesh.position); o.cur.q.copy(o.mesh.quaternion); }

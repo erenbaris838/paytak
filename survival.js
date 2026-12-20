@@ -318,6 +318,27 @@ export class Survival {
     m.userData.noBatch = true; this.w.root.add(m); this.bvis.set(id, m); b.pop = 0;
     return b;
   }
+  // the island's lights (torch and campfire glow, lanterns, flashlight beams, headlights) all exist from the start, switched
+  // off: adding a light later changes every shader in the scene, which froze the game for a moment the first time
+  ensureLights() {
+    const w = this.w;
+    if (!this.llights) this.llights = [0, 1].map(() => { const L = new THREE.PointLight('#ffcf7a', 0, 16, 1.5); L.castShadow = false; w.root.add(L); return L; });
+    for (let i = 0; i < 4; i++) if (!this.lights[i]) { const L = new THREE.PointLight('#ffae5a', 0, 14, 1.6); L.castShadow = false; w.root.add(L); this.lights[i] = L; }
+    if (!this.spots) this.spots = [0, 1, 2, 3].map(i => { const L = new THREE.SpotLight(i < 2 ? '#fff4d6' : '#fff1c4', 0, i < 2 ? 34 : 46, i < 2 ? 0.42 : 0.55, 0.55, 1.1); L.castShadow = false; w.root.add(L); w.root.add(L.target); return L; });
+  }
+  // one of everything that only shows up later (night zombies of every kind, animals, built pieces, tools): the game draws
+  // them once while the island is still loading, so their shaders and models are ready before they first appear
+  warmSet() {
+    this.ensureLights();
+    const out = [];
+    for (let k = 0; k < ZT.length; k++) for (let s = 0; s < 4; s++) out.push(zombieRig(k, s));
+    { const a = zombieRig(0, 0), b = zombieRig(0, 1); zombieMatState(a, 1); zombieMatState(b, 2); out.push(a, b); }
+    out.push(deerRig(false), deerRig(true), wolfRig(), boarRig(), dogRig(0), dogRig(1));
+    out.push(torchMesh(), campfireMesh(), this.spikeMesh(), this.doorMesh(), this.roofMesh(), new THREE.Mesh(this.geoBlock, this.matWood), new THREE.Mesh(this.geoBlock, this.matStone));
+    for (const n of ['axe', 'pick', 'sword', 'battleaxe', 'bow', 'rifle', 'flashlight', 'rod', 'arrow']) out.push(toolMesh(n));
+    out.push(armorMesh(), lanternMesh());
+    return out;
+  }
   spikeMesh() {
     const g = new THREE.Group(), wood = this.matWood, metal = this.spikeMat || (this.spikeMat = new THREE.MeshStandardMaterial({ color: '#b9c0c7', metalness: 0.85, roughness: 0.3 })), cone = this.spikeGeo || (this.spikeGeo = new THREE.ConeGeometry(0.07, 0.42, 6));
     const base = new THREE.Mesh(this.spikeBase || (this.spikeBase = rbox(1.15, 0.12, 1.15, 0.03)), wood); base.position.y = 0.06; g.add(base);
@@ -912,9 +933,9 @@ export class Survival {
       if (b.t === 3 || b.t === 5) { const f = m.userData.flame; f.scale.set(1, 0.85 + Math.random() * 0.35, 1); torches.push(b); if (b.t === 5) { f.rotation.y += dt * 2; if (Math.random() < dt * 9) g.fx.emit({ p: new V3(b.x + (Math.random() - 0.5) * 0.4, b.y + 0.5, b.z + (Math.random() - 0.5) * 0.4), v: new V3((Math.random() - 0.5) * 0.4, 1.6 + Math.random() * 1.4, (Math.random() - 0.5) * 0.4), life: 1.2, size: 0.03, col: '#ffb347', drag: 0.3 }); } } }
     torches.sort((a, b) => Math.hypot(a.x - cp.x, a.z - cp.z) - Math.hypot(b.x - cp.x, b.z - cp.z));
     const k = this.dayK();
-    if (!this.llights) { this.llights = [0, 1].map(() => { const L = new THREE.PointLight('#ffcf7a', 0, 16, 1.5); L.castShadow = false; w.root.add(L); return L; }); }
+    this.ensureLights();
     for (let i = 0; i < 4; i++) {
-      let L = this.lights[i]; if (!L) { L = new THREE.PointLight('#ffae5a', 0, 14, 1.6); L.castShadow = false; w.root.add(L); this.lights[i] = L; }
+      const L = this.lights[i];
       const b = torches[i]; if (b) { const fire = b.t === 5; L.position.set(b.x, b.y + (fire ? 1.0 : 1.6), b.z); L.distance = fire ? 24 : 14; L.color.set(fire ? '#ff9a48' : '#ffae5a'); L.intensity = (fire ? 13 + Math.random() * 4 : 6 + Math.random() * 1.5) * (0.25 + k); } else L.intensity = 0;
     }
     // fireflies drift about on calm nights
@@ -1024,7 +1045,7 @@ export class Survival {
     const cam = [...w.views.values()][0], cp = cam ? cam.root.position : null; if (cp) lit.sort((a, b) => a.distanceTo(cp) - b.distanceTo(cp));
     (this.llights || []).forEach((L, i) => { const P = lit[i]; if (P) { L.position.set(P.x, P.y + 0.15, P.z); L.intensity = (5 + Math.random() * 0.8) * nightK; } else L.intensity = 0; });
     // spot lights: two flashlight beams (nearest first) and the headlights of the two nearest cars with someone in them
-    if (!this.spots) this.spots = [0, 1, 2, 3].map(i => { const L = new THREE.SpotLight(i < 2 ? '#fff4d6' : '#fff1c4', 0, i < 2 ? 34 : 46, i < 2 ? 0.42 : 0.55, 0.55, 1.1); L.castShadow = false; w.root.add(L); w.root.add(L.target); return L; });
+    this.ensureLights();
     if (cp) beams.sort((a, b) => a.v.root.position.distanceTo(cp) - b.v.root.position.distanceTo(cp));
     const fw = this._fw || (this._fw = new V3());
     for (let i = 0; i < 2; i++) { const L = this.spots[i], B = beams[i]; if (!B) { L.intensity = 0; continue; } B.mesh.updateWorldMatrix(true, false); L.position.set(0, 0.3, 0).applyMatrix4(B.mesh.matrixWorld); fw.set(0, 6, 0).applyMatrix4(B.mesh.matrixWorld); L.target.position.copy(fw); L.target.updateMatrixWorld(); L.intensity = 38 * (0.25 + nightK); }

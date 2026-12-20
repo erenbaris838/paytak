@@ -36,7 +36,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '11.1.0';
+const VERSION = '11.2.0';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {
@@ -158,17 +158,33 @@ function makeWorld(def, client) {
   warmUp();
   return w;
 }
-const warm = { until: 0, frames: 0, then: [] };
+const warm = { until: 0, frames: 0, then: [], extra: [] };
 function warmUp() {
   warm.until = 0; warm.frames = 0;
   if (App.shot || App.freeze) { const fs = warm.then; warm.then = []; fs.forEach(f => f()); return; }   // store screenshots and tests draw by themselves
   warm.until = performance.now() + 2500;
-  const done = () => { if (warm.until) { warm.until = 0; warm.frames = 2; } };
+  // things that only appear later (survival's night zombies, animals, built walls...) join the warm-up for a moment
+  const w = App.world; warm.extra = []; try { if (w && w.surv && w.surv.warmSet) warm.extra = w.surv.warmSet(); } catch (e) { warm.extra = []; }
+  for (const o of warm.extra) { o.position.set(0, -500, 0); gfx.scene.add(o); }
+  const tok = warm.tok = (warm.tok || 0) + 1;   // a slow compile from the previous level must not end this level's warm-up
+  const done = () => { if (warm.until && warm.tok === tok) { warmAll(); warm.until = 0; warm.frames = 2; } };
   try { const r = gfx.renderer; if (r.compileAsync) r.compileAsync(gfx.scene, gfx.camera).then(done, done); else { r.compile(gfx.scene, gfx.camera); done(); } } catch (e) { done(); }
+}
+// draw the whole level once, all of it at the same time, while the screen is still faded out: every model and texture is
+// uploaded and every shadow shader built now, instead of the first time each thing comes into view (a small hitch each time)
+function warmAll() {
+  const sc = gfx.scene, r = gfx.renderer, cam = gfx.camera, off = [];
+  try {
+    sc.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.frustumCulled) { o.frustumCulled = false; off.push(o); } });
+    const mask = cam.layers.mask; cam.layers.enableAll(); r.render(sc, cam); cam.layers.mask = mask;
+  } catch (e) {}
+  for (const o of off) o.frustumCulled = true;
+  for (const o of warm.extra || []) sc.remove(o);
+  warm.extra = [];
 }
 function whenWarm(fn) { if (!warm.until && !warm.frames) fn(); else warm.then.push(fn); }
 function warmTick(rendered) {
-  if (warm.until && performance.now() > warm.until) { warm.until = 0; warm.frames = 2; }
+  if (warm.until && performance.now() > warm.until) { warmAll(); warm.until = 0; warm.frames = 2; }
   if (!warm.until && warm.frames && rendered && --warm.frames === 0) { const fs = warm.then; warm.then = []; fs.forEach(f => { try { f(); } catch (e) {} }); }
 }
 function goMenu() {
@@ -839,8 +855,34 @@ function haptic(L, k) {
 /* ---------------- main loop ---------------- */
 function frame(now) {
   requestAnimationFrame(frame); lastRaf = now;
+  if (!paceFrame(now)) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   tick(now, dt, true);
+}
+// Frame pacing. On a fast screen (120–240 Hz) that the game can't fill every refresh, frames come out unevenly: some stay
+// on screen for one refresh, some for two, and that reads as stutter even at 90 fps. Then the game draws on every second
+// (or third) refresh instead, so each frame is shown equally long (72 even frames on a 144 Hz screen look smoother than
+// 100 uneven ones). It never goes below 50 frames a second, so a 60 Hz screen is never halved, and it keeps checking
+// whether the faster rate would hold again.
+const pace = { raw: [], hz: 0, R: 0, div: 1, k: 0, prev: 0, rend: 0, miss: 0, good: 0, rate: 0, probe: 0, holdT: 0, fails: 0, off: QS.get('pace') === '0' };
+function paceFrame(now) {
+  const P = pace, d = P.prev ? now - P.prev : 0; P.prev = now;
+  if (d > 0 && d < 100) { P.raw.push(d); if (P.raw.length > 180) P.raw.shift(); }
+  if (P.raw.length >= 60 && (++P.k % 60 === 0 || !P.R)) { const s = P.raw.slice().sort((a, b) => a - b); P.R = s[Math.floor(s.length * 0.2)]; P.hz = 1000 / P.R; }
+  if (P.off || !P.R || document.hidden) { P.div = 1; P.rend = now; return true; }
+  // skip refreshes that fall inside the current frame's slot (a little slack: refresh times jitter by a fraction of a millisecond)
+  if (P.div > 1 && P.rend && now - P.rend < (P.div - 0.5) * P.R) return false;
+  if (P.rend) { const gap = now - P.rend; if (gap < 250) { if (gap > (P.div + 0.5) * P.R) P.miss++; else P.good++; } }
+  P.rend = now;
+  if (P.miss + P.good >= Math.max(30, P.hz / P.div)) {   // about one second of frames
+    const rate = P.rate = P.miss / (P.miss + P.good); P.miss = 0; P.good = 0;
+    if (App.screen !== 'game' || App.levelTime < 3 || warm.until) return true;   // loading hitches say nothing about the steady frame rate
+    if (rate > 0.12 && P.hz / (P.div + 1) >= 50) { P.div++; P.probe = 0; P.holdT = now + 8000; }
+    else if (P.probe && rate > 0.12) { P.div++; P.probe = 0; P.fails++; P.holdT = now + Math.min(300000, 20000 * 2 ** P.fails); }   // the faster rate didn't hold: wait longer before trying again
+    else if (P.probe) P.probe = 0;
+    else if (P.div > 1 && rate < 0.02 && now > P.holdT) { P.div--; P.probe = 1; }
+  }
+  return true;
 }
 // ticker keeps a hosted game running when the tab is hidden
 let ticker = null;
@@ -892,7 +934,7 @@ let fpsMax = 0; const fpsDts = [];
 function fpsTick(dt) {
   fpsAcc += dt; fpsN++; fpsMax = Math.max(fpsMax, dt); fpsDts.push(dt);
   if (fpsAcc >= 0.5) {
-    fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality + ' · ' + Math.round(gfx.pr * 100) + '%';
+    fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality + ' · ' + Math.round(gfx.pr * 100) + '%' + (pace.hz ? ' · ' + Math.round(pace.hz) + ' Hz' + (pace.div > 1 ? ' ÷' + pace.div : '') : '');
     // the typical frame of this half second (a single hitch, like a new sound or a shader, says nothing about the graphics card)
     fpsDts.sort((a, b) => a - b); const med = fpsDts[fpsDts.length >> 1] || 1 / 60, typical = 1 / Math.max(med, 1e-3); fpsDts.length = 0;
     // a window behind other windows gets only a frame or two a second from the browser: that says nothing about the
@@ -906,7 +948,9 @@ function fpsTick(dt) {
 let dynLow = 0, dynHigh = 0, dynCD = 0;
 function dynRes(fps) {
   dynCD--;
-  if (fps < 48) { dynLow++; dynHigh = 0; } else if (fps > 57) { dynHigh++; dynLow = 0; } else { dynLow = 0; dynHigh = 0; }
+  // frames that keep missing the refresh even at the slowest even pace count as slow too
+  const late = pace.div > 1 && !pace.probe && pace.rate > 0.2;
+  if (fps < 48 || late) { dynLow++; dynHigh = 0; } else if (fps > 57 && pace.rate < 0.05) { dynHigh++; dynLow = 0; } else { dynLow = 0; dynHigh = 0; }
   if (dynCD > 0) return;
   if (dynLow >= 3 && (gfx.dyn || 1) > 0.56) { gfx.dyn = Math.max(0.55, (gfx.dyn || 1) * 0.85); gfx.updatePR(); dynLow = 0; dynCD = 10; }
   else if (dynHigh >= 20 && (gfx.dyn || 1) < 1) { gfx.dyn = Math.min(1, (gfx.dyn || 1) * 1.1); gfx.updatePR(); dynHigh = 0; dynCD = 12; }
@@ -1474,7 +1518,7 @@ function settingsScreen(back) {
     <div class="field">${esc(t('hints'))}${tg('sHints', !!settings.hints)}</div>
     <div class="field">${esc(t('fps'))}${tg('sFps', settings.fps)}</div>
     <div class="field">${esc(t('rumble'))}${tg('sRum', settings.rumble !== false)}</div>
-    <div class="field">${esc(t('fullscreen'))}${tg('sFull', !!document.fullscreenElement)}</div>
+    <div class="field">${esc(t('fullscreen'))}${tg('sFull', window.pkDesktop ? innerWidth >= screen.width - 1 && innerHeight >= screen.height - 1 : !!document.fullscreenElement)}</div>
     <h3 style="margin:14px 0 6px">🎮 ${esc(t('controls'))}</h3>${controlsHtml()}
     ${btn('bBack', esc(t('back')), 'primary')}`);
   $('#sLang').addEventListener('change', e => { lang = e.target.value; store.set('lang', lang); document.documentElement.lang = lang; if (App.world) App.world.refreshSigns(); settingsScreen(back); });
@@ -1819,6 +1863,7 @@ window.__pk = {
   cam: (yaw, pitch, dist) => { const L = App.locals[0]; if (L) { if (yaw != null) L.yaw = yaw; if (pitch != null) L.pitch = pitch; if (dist != null) { L.dist = dist; L.cd = dist; } } },
   setQuality: q => { settings.quality = q; applyQuality(); }, autoQ: q => setAutoQ(q), warm: () => ({ until: warm.until, frames: warm.frames, waiting: warm.then.length }),
   freeze: on => { App.freeze = on; },
+  tick: (dt = 1 / 60) => { const f = App.freeze; App.freeze = false; tick(performance.now(), dt, true); App.freeze = f; }, pace: () => ({ hz: pace.hz, div: pace.div, R: pace.R }),
   renderNow: (dt = 1 / 60) => { const w = App.world; if (App.mode === 'client') w.renderClient(performance.now() / 1000, dt); else w.render(1, dt); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), performance.now() / 1000); },
   events: [],
   hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot, startWorld, enterStation, mySeat, WORLD_N, progress, saveWorldPos, terrain, DAILY_N, ENDLESS_N, dayNum, dailyNo, menuScreen
