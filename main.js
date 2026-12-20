@@ -36,7 +36,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '11.0.0';
+const VERSION = '11.1.0';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {
@@ -99,6 +99,9 @@ async function boot() {
   $('#cine').addEventListener('pointerdown', () => skipCine());
   initChat();
   resize(); addEventListener('resize', resize);
+  // the starting quality comes from the graphics chip (a laptop's built-in graphics starts lower than a gaming card);
+  // 11.1 also frees players whose old auto settings had slid all the way down to "low" after a few hitches
+  if ((settings.qv || 0) < 2) { settings.autoQ = gpuClass(); settings.qv = 2; saveSettings(); }
   applyQuality();
   await initPhysics();
   initInput(canvas, {
@@ -118,16 +121,31 @@ async function boot() {
   $('#loading').style.opacity = 0; setTimeout(() => $('#loading').remove(), 450);
   requestAnimationFrame(frame);
   if (QS.get('join')) joinRoom(QS.get('join'));
+  else { const go = QS.get('go'); if (go === 'daily') { App.mode = 'solo'; App.roster = [me()]; startLevel(DAILY_N); } else if (go === 'world') { App.mode = 'solo'; App.roster = [me()]; startWorld(); } else if (go === 'online') onlineScreen(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 function resize() { gfx.resize(innerWidth, innerHeight); }
-function applyQuality() { const q = settings.quality === 'auto' ? settings.autoQ : settings.quality; if (gfx.quality !== q || !gfx.pr) gfx.setQuality(q); }
+function applyQuality() { const q = settings.quality === 'auto' ? settings.autoQ : settings.quality; qPending = null; if (gfx.quality !== q || !gfx.pr) gfx.setQuality(q); }
+// what the graphics chip can manage, from its name: software rendering, built-in laptop graphics, or a real graphics card
+function gpuClass() {
+  let s = '';
+  try { const gl = gfx.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); s = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch (e) {}
+  if (/swiftshader|llvmpipe|software|basic render/i.test(s)) return 'low';
+  if (/nvidia|geforce|rtx|gtx|quadro|radeon rx|radeon pro|rx ?\d{3,4}|arc\(tm\) a|arc a\d|apple m\d (pro|max|ultra)/i.test(s)) return 'high';
+  if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 800) return 'low';
+  return 'medium';
+}
+// quality changes rebuild every shader (a freeze of up to a few seconds), so the automatic ones wait for the next level to load
+let qPending = null;
+function setAutoQ(q) { settings.autoQ = q; saveSettings(); if (gfx.quality !== q) qPending = q; }
+function applyPendingQuality() { if (qPending && settings.quality === 'auto') applyQuality(); }
+
 
 /* ---------------- worlds ---------------- */
 function makeWorld(def, client) {
   if (App.world) App.world.destroy();
   clearTfx(); $('#big').hidden = true;
-  gfx.clearLevel(); gfx.setTheme(def.theme);
+  gfx.clearLevel(); applyPendingQuality(); gfx.setTheme(def.theme);
   const w = new World(gfx, { client, hints: !!settings.hints, text: signText, onEvent: e => onWorldEvent(e) });
   w.sfxLocal = (type, pos, k) => sfx(type, pos, -1, k);
   def.build(w);
@@ -135,9 +153,23 @@ function makeWorld(def, client) {
   w.grass(QS.has('nograss') ? 0 : { high: 30, medium: 14, low: 0 }[gfx.quality] ?? 14);
   if (!QS.has('nobatch')) w.batchStatic();
   App.world = w; App.acc = 0; App.netEv = []; App.stepN = 0;
-  // build every shader the level needs now, not the first time something comes into view (that was a hitch while turning around)
-  try { const r = gfx.renderer; if (r.compileAsync) r.compileAsync(gfx.scene, gfx.camera).catch(() => {}); else r.compile(gfx.scene, gfx.camera); } catch (e) {}
+  // build every shader the level needs now, not the first time something comes into view (that was a hitch while turning around).
+  // Until they are ready nothing is drawn (the screen is still faded out), then two frames upload the meshes before it fades in.
+  warmUp();
   return w;
+}
+const warm = { until: 0, frames: 0, then: [] };
+function warmUp() {
+  warm.until = 0; warm.frames = 0;
+  if (App.shot || App.freeze) { const fs = warm.then; warm.then = []; fs.forEach(f => f()); return; }   // store screenshots and tests draw by themselves
+  warm.until = performance.now() + 2500;
+  const done = () => { if (warm.until) { warm.until = 0; warm.frames = 2; } };
+  try { const r = gfx.renderer; if (r.compileAsync) r.compileAsync(gfx.scene, gfx.camera).then(done, done); else { r.compile(gfx.scene, gfx.camera); done(); } } catch (e) { done(); }
+}
+function whenWarm(fn) { if (!warm.until && !warm.frames) fn(); else warm.then.push(fn); }
+function warmTick(rendered) {
+  if (warm.until && performance.now() > warm.until) { warm.until = 0; warm.frames = 2; }
+  if (!warm.until && warm.frames && rendered && --warm.frames === 0) { const fs = warm.then; warm.then = []; fs.forEach(f => { try { f(); } catch (e) {} }); }
 }
 function goMenu() {
   svSave();
@@ -178,7 +210,7 @@ function startLevel(n, o = {}) {
   App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
   if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic(), rs: App.runSeed }); App.forceFull = true; }
   if (!def.world && !def.run) progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
-  if (intro) playIntro(); else { showTitle(n); unfade(); grabMouse(); }
+  if (intro) whenWarm(playIntro); else { showTitle(n); unfade(); grabMouse(); }
 }
 // random weather for a level: storms where the story says so, otherwise mostly fair with a chance of rain, snow or fog
 function chooseWeather(def) {
@@ -203,7 +235,7 @@ function clientStartLevel(n, roster, cp = 0) {
   if (!touch.on) requestLock();
 }
 const grabMouse = () => { if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock(); };
-function unfade() { const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }
+function unfade() { whenWarm(() => { const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }); }
 /* ---------------- story flow: intros, outros, prologue, finale ---------------- */
 function cineStart(k) { App.screen = 'cine'; exitLock(); showTouch(false); $('#guide').hidden = true; if (App.mode === 'host') broadcast({ t: 'cine', k, n: App.level }); }
 function cineEnd() { if (App.mode === 'host') broadcast({ t: 'cineEnd' }); }
@@ -824,6 +856,7 @@ function tick(now, dt, render) {
   menuNav(dt);
   const w = App.world; setSurvMode(!!(w && w.surv));
   App.tabEat = false; if (App.screen === 'craft' && (keyEdge('Tab') || keyEdge('Escape'))) { resume(); App.tabEat = true; }
+  if (w && warm.until) { warmTick(false); App.acc = 0; netTick(dt); endFrame(); return; }
   if (w) {
     const simulate = App.mode !== 'client' && !(App.paused && (App.screen === 'pause' || App.screen === 'craft'));
     gatherInput(dt);
@@ -848,44 +881,48 @@ function tick(now, dt, render) {
       updateTfx(dt);
       { const W = gfx.weather; W.set(App.mode === 'menu' ? 'clear' : (w.wx || 'clear')); const on = App.screen === 'game' || App.screen === 'pause'; { const wv = settings.wxVol ?? 1; ambientSet(on ? W.cur.rain * wv : 0, on ? (W.cur.wind + W.cur.snow * 0.4) * wv : 0); } natureTick(w, on, W, dt); }
       updateFeet(w); footsteps(w); updateCameras(dt); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
+      warmTick(true);
     }
   }
   netTick(dt);
   endFrame();
   if (render) fpsTick(dt);
 }
-let fpsMax = 0;
+let fpsMax = 0; const fpsDts = [];
 function fpsTick(dt) {
-  fpsAcc += dt; fpsN++; fpsMax = Math.max(fpsMax, dt);
+  fpsAcc += dt; fpsN++; fpsMax = Math.max(fpsMax, dt); fpsDts.push(dt);
   if (fpsAcc >= 0.5) {
     fpsShow = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; const el = $('#fps'); el.style.display = settings.fps ? 'block' : 'none'; if (settings.fps) el.textContent = fpsShow + ' FPS · ' + gfx.quality + ' · ' + Math.round(gfx.pr * 100) + '%';
+    // the typical frame of this half second (a single hitch, like a new sound or a shader, says nothing about the graphics card)
+    fpsDts.sort((a, b) => a - b); const med = fpsDts[fpsDts.length >> 1] || 1 / 60, typical = 1 / Math.max(med, 1e-3); fpsDts.length = 0;
     // a window behind other windows gets only a frame or two a second from the browser: that says nothing about the
     // graphics card, so it must not drag the resolution and quality down (and keep them down once you come back)
-    const stalled = fpsMax > 0.2 || fpsShow < 12; fpsMax = 0;
-    if (App.screen === 'game' && !stalled) { dynRes(fpsShow); autoQuality(fpsShow); }
+    const stalled = fpsMax > 0.5 || fpsShow < 5 || document.hidden || App.levelTime < 3; fpsMax = 0;
+    if (App.screen === 'game' && !stalled) { dynRes(typical); autoQuality(typical); }
   }
 }
-// dynamic resolution: a slow stretch lowers the render scale a step at a time, a smooth one raises it again
+// dynamic resolution: a slow stretch lowers the render scale a step at a time, a long smooth one raises it again.
+// Each change reallocates the render targets (a short hitch), so it reacts only to slowness that lasts, then waits.
 let dynLow = 0, dynHigh = 0, dynCD = 0;
 function dynRes(fps) {
-  if (document.hidden) return; dynCD--;
-  if (fps < 50) { dynLow++; dynHigh = 0; } else if (fps > 58) { dynHigh++; dynLow = 0; } else { dynLow = 0; dynHigh = 0; }
+  dynCD--;
+  if (fps < 48) { dynLow++; dynHigh = 0; } else if (fps > 57) { dynHigh++; dynLow = 0; } else { dynLow = 0; dynHigh = 0; }
   if (dynCD > 0) return;
-  if (dynLow >= 2 && (gfx.dyn || 1) > 0.56) { gfx.dyn = Math.max(0.55, (gfx.dyn || 1) * 0.88); gfx.updatePR(); dynLow = 0; dynCD = 3; }
-  else if (dynHigh >= 8 && (gfx.dyn || 1) < 1) { gfx.dyn = Math.min(1, (gfx.dyn || 1) * 1.07); gfx.updatePR(); dynHigh = 0; dynCD = 6; }
+  if (dynLow >= 3 && (gfx.dyn || 1) > 0.56) { gfx.dyn = Math.max(0.55, (gfx.dyn || 1) * 0.85); gfx.updatePR(); dynLow = 0; dynCD = 10; }
+  else if (dynHigh >= 20 && (gfx.dyn || 1) < 1) { gfx.dyn = Math.min(1, (gfx.dyn || 1) * 1.1); gfx.updatePR(); dynHigh = 0; dynCD = 12; }
 }
-// the resolution adapts first; the quality level (a shader rebuild) only drops when that isn't enough, and climbs back
-// after a long smooth stretch at full resolution (but never back to a level it had to leave this session)
+// the resolution adapts first; the quality level (a shader rebuild) only changes when that isn't enough, and only takes
+// effect when the next level loads (never in the middle of a jump); it never climbs back to a level it had to leave
 let qNoUp = null;
 function autoQuality(fps) {
   if (settings.quality !== 'auto') return;
   const dyn = gfx.dyn || 1, full = dyn >= 0.99;
   if (!full && dyn > 0.6) { qSamples = []; return; }
-  qT++; if (qT < 4) return; qSamples.push(fps); if (qSamples.length < (full ? 20 : 6)) return;
+  qT++; if (qT < 4) return; qSamples.push(fps); if (qSamples.length < (full ? 24 : 10)) return;
   const avg = qSamples.reduce((a, b) => a + b, 0) / qSamples.length; qSamples = [];
   const cur = settings.autoQ, LV = ['low', 'medium', 'high'], up = LV[LV.indexOf(cur) + 1];
-  if (!full && avg < 38 && cur !== 'low') { qNoUp = cur; settings.autoQ = cur === 'high' ? 'medium' : 'low'; saveSettings(); applyQuality(); }
-  else if (full && avg >= 57 && up && up !== qNoUp && !(qNoUp === 'medium' && up === 'high')) { settings.autoQ = up; saveSettings(); applyQuality(); }
+  if (!full && avg < 38 && cur !== 'low') { qNoUp = cur; setAutoQ(cur === 'high' ? 'medium' : 'low'); }
+  else if (full && avg >= 57 && up && up !== qNoUp && !(qNoUp === 'medium' && up === 'high')) setAutoQ(up);
 }
 
 /* ---------------- input & cameras ---------------- */
@@ -1276,15 +1313,18 @@ const btn = (id, label, cls = '', attr = '') => `<button class="btn ${cls}" id="
 function menuScreen() {
   App.screen = 'menu'; App.mode = 'menu'; App.camFace = false;
   const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
+  // the Store app asks once for a rating, after a few levels (never in the middle of playing)
+  const askRate = !!window.pkDesktop && (progress.unlocked || 0) >= 4 && !progress.rateAsked && !App.shot;
   const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
   panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>${festive() ? `<div class="small" style="margin:-6px 0 4px;font-size:12px;font-weight:800;color:#d8432f">🎄 ${esc(t('festMenu', { n: GIFTS }))}</div>` : ''}
     <div class="row">${btn('bWorld', (festive() ? '🎄 ' : '🌍 ') + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
     <div class="row">${btn('bDaily', '📅 ' + esc(t('lv_daily')) + ' <small>#' + dailyNo(dayNum()) + ((progress.daily && progress.daily.day === dayNum()) ? ' ✓' : '') + '</small>', 'green')}${btn('bEndless', '🏔️ ' + esc(t('lv_endless')) + (progress.endless ? ' <small>' + (progress.endless | 0) + ' m</small>' : ''))}</div>
     <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
-    ${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}
+    <div class="row">${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}${btn('bInvite', '💌 ' + esc(t('invite')), 'blue')}</div>
     <div class="row">${btn('bCustom', '🎨 ' + esc(t('customize')))}${btn('bSet', '⚙️ ' + esc(t('settings')))}</div>
     <div class="row">${btn('bHow', '❔ ' + esc(t('how')))}${btn('bAbout', 'ℹ️ ' + esc(t('about')))}</div>
+    ${askRate ? `<div class="rate"><div class="small">⭐ ${esc(t('rateQ'))}</div><div class="rate-b"><button id="bRate" class="btn primary">${esc(t('rateBtn'))}</button><button id="bRateLater" class="btn">${esc(t('rateLater'))}</button></div></div>` : ''}
     ${window.pkDesktop ? btn('bQuit', esc(t('quit'))) : ''}
     <div class="small">${esc(t('free'))} · © 2026 Miava · v${VERSION}</div>`, { left: true, dim: false });
   on('#bDaily', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(DAILY_N); });
@@ -1301,6 +1341,16 @@ function menuScreen() {
   on('#bHow', () => howScreen(menuScreen));
   on('#bAbout', () => aboutScreen());
   on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
+  on('#bInvite', () => inviteFriends());
+  on('#bRate', () => { progress.rateAsked = 1; saveProgress(); window.open('ms-windows-store://review/?ProductId=' + STORE_ID); menuScreen(); });
+  on('#bRateLater', () => { progress.rateAsked = 1; saveProgress(); menuScreen(); });
+}
+// invite friends: the Microsoft Store page from the Windows app, the page you are playing on from a browser
+const STORE_ID = '9P7QDRHNJV98';
+function inviteFriends() {
+  const url = window.pkDesktop ? 'https://apps.microsoft.com/detail/' + STORE_ID : location.origin + location.pathname;
+  const text = t('inviteMsg', { url });
+  if (navigator.share && (touch.on || !window.pkDesktop)) navigator.share({ title: 'Paytak', text, url }).catch(() => {}); else shareText(text);
 }
 // world map: the islands are connected by the balloon route; the park floats off to the side
 const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [58, 86], magnet: [82, 84], ropes: [42, 88], gauntlet: [12, 20], sky: [47, 16], lava: [88, 22], moon: [30, 58], pirate: [68, 50], snow: [10, 46], clock: [48, 41] };
@@ -1428,7 +1478,7 @@ function settingsScreen(back) {
     <h3 style="margin:14px 0 6px">🎮 ${esc(t('controls'))}</h3>${controlsHtml()}
     ${btn('bBack', esc(t('back')), 'primary')}`);
   $('#sLang').addEventListener('change', e => { lang = e.target.value; store.set('lang', lang); document.documentElement.lang = lang; if (App.world) App.world.refreshSigns(); settingsScreen(back); });
-  $('#sQ').addEventListener('change', e => { settings.quality = e.target.value; if (settings.quality === 'auto') settings.autoQ = 'high'; saveSettings(); applyQuality(); });
+  $('#sQ').addEventListener('change', e => { settings.quality = e.target.value; if (settings.quality === 'auto') settings.autoQ = gpuClass(); saveSettings(); applyQuality(); });
   $('#sSens').addEventListener('input', e => { settings.sens = +e.target.value; saveSettings(); });
   $('#sFov').addEventListener('input', e => { settings.fov = +e.target.value; saveSettings(); });
   $('#sSfx').addEventListener('input', e => { settings.sfx = +e.target.value; saveSettings(); setVolumes(settings.sfx, settings.music); });
@@ -1659,6 +1709,20 @@ function shot(name) {
       ps.forEach((p, i) => p.teleport(-2.6 + i * 1.7, 1.0, 6 + (i % 2) * 0.9)); hold(ps, 40, w); ps.forEach(p => face(p, 0.3, -4)); ps[1].cheer = 5; ps[3].input.emote = 2; hold(ps, 2, w); ps[3].input.emote = 0; hold(ps, 12, w);
       w.views.get(ps[0].id).say('❄️⛄', 5);
       App.camOverride = { p: [1.2, 2.4, -2.8], t: [-0.2, 1.1, 6.2], fov: 55, span: 24 };
+    } else if (name === 'peak') {
+      // Snowy Peak: one friend flies off the ski jump, the others cheer on the landing island
+      const { w, ps } = shotSetup(LEVELS.findIndex(L => L.id === 'snow'), BOTS); const p = ps[0];
+      [[-2.4, 177.5], [2.2, 178.0], [0.0, 180.5]].forEach(([x, z], i) => ps[i + 1].teleport(x, 3.4, z));
+      p.teleport(0, 11.9, 131.6); hold(ps, 6, w); p.input.mz = 1;
+      let k = 0; while (k++ < 900) { w.step(); if (p.cur.p.z > 166.6) break; }
+      p.input.mz = 0; [1, 2, 3].forEach(i => { face(ps[i], 0, 160); ps[i].cheer = 5; }); hold(ps, 2, w);
+      App.camOverride = { p: [3.2, 9.0, 153.5], t: [0, 4.0, 176], fov: 55, span: 34 };
+    } else if (name === 'clocktower') {
+      // Clock Tower: friends ride the turning brass gears up to the pendulum hall
+      const { w, ps } = shotSetup(LEVELS.findIndex(L => L.id === 'clock'), BOTS);
+      [[1.8, 2.7, 15.6], [-1.6, 3.7, 20.8], [1.4, 4.7, 26.0], [-1.0, 4.7, 32.0]].forEach((q, i) => ps[i].teleport(...q));
+      hold(ps, 50, w); ps.forEach(p => face(p, 0, 40)); ps[3].cheer = 5; ps[0].input.jump = true; hold(ps, 6, w); ps[0].input.jump = false; hold(ps, 3, w);
+      App.camOverride = { p: [9.5, 7.2, 3.5], t: [-0.5, 3.2, 24], fov: 58, span: 34 };
     } else if (name === 'skyroad') {
       const { w, ps } = shotSetup(0, BOTS); const RD = w.road; RD.open = true;
       const cps = w.checkpoints.filter(c => c && c.idx >= RD.cpStart).sort((a, b) => a.idx - b.idx), c0 = cps[0], G = RD.gate;
@@ -1741,7 +1805,7 @@ window.__pk = {
   netStep: (n = 1) => { for (let i = 0; i < n; i++) { applyInputs(); App.world.step(); App.stepN++; if (App.stepN % 2 === 0) sendSnapshot(); } },
   player: (id = 1) => App.world.players.find(q => q.id === id),
   cam: (yaw, pitch, dist) => { const L = App.locals[0]; if (L) { if (yaw != null) L.yaw = yaw; if (pitch != null) L.pitch = pitch; if (dist != null) { L.dist = dist; L.cd = dist; } } },
-  setQuality: q => { settings.quality = q; applyQuality(); },
+  setQuality: q => { settings.quality = q; applyQuality(); }, autoQ: q => setAutoQ(q), warm: () => ({ until: warm.until, frames: warm.frames, waiting: warm.then.length }),
   freeze: on => { App.freeze = on; },
   renderNow: (dt = 1 / 60) => { const w = App.world; if (App.mode === 'client') w.renderClient(performance.now() / 1000, dt); else w.render(1, dt); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), performance.now() / 1000); },
   events: [],
