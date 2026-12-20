@@ -66,6 +66,14 @@ jobs:
           rsync -a --exclude .git --exclude .github --exclude desktop ./ /tmp/site/
           python .github/store/icons.py /tmp/site
           touch /tmp/site/.nojekyll
+      - name: Promo images (link-share card, install screenshots)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/assets /tmp/fnt
+          git fetch --depth 1 origin store-assets
+          git archive FETCH_HEAD en-1-meadow.png en-10-world.png en-5-coop.png en-17-skyroad.png | tar -x -C /tmp/assets
+          (cd /tmp/fnt && npm pack @fontsource/nunito --silent && tar -xzf fontsource-nunito-*.tgz)
+          python .github/store/promo.py /tmp/assets /tmp/site/promo /tmp/fnt/package/files
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -161,7 +169,7 @@ jobs:
         run: |
           pip install pillow
           mkdir -p desktop/web desktop/build
-          cp index.html lang.js lang2.js lang3.js lang4.js lang5.js lang6.js lang7.js lang8.js lang9.js lang10.js lang11.js lang12.js main.js gfx.js world.js levels.js story.js custom.js openworld.js survival.js weather.js skyroad.js wildmap.js wilds.js nature.js fauna.js islandmap.js vehicle.js input.js audio.js net.js hideseek.js manifest.webmanifest icon.svg privacy.html desktop/web/
+          cp index.html lang.js lang2.js lang3.js lang4.js lang5.js lang6.js lang7.js lang8.js lang9.js lang10.js lang11.js lang12.js lang13.js main.js gfx.js world.js levels.js story.js custom.js openworld.js survival.js weather.js skyroad.js wildmap.js wilds.js nature.js fauna.js islandmap.js vehicle.js input.js audio.js net.js hideseek.js manifest.webmanifest icon.svg privacy.html desktop/web/
           cp -r vendor desktop/web/vendor
           python .github/store/icons.py desktop/web
           cp desktop/web/icon-512.png desktop/build/icon.png
