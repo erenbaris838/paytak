@@ -63,7 +63,7 @@ jobs:
         run: |
           pip install pillow
           mkdir -p /tmp/site
-          rsync -a --exclude .git --exclude .github --exclude desktop ./ /tmp/site/
+          rsync -a --exclude .git --exclude .github --exclude desktop --exclude mobile ./ /tmp/site/
           python .github/store/icons.py /tmp/site
           touch /tmp/site/.nojekyll
       - name: Promo images (link-share card, install screenshots)

@@ -1,0 +1,18 @@
+{
+  "appId": "com.miava.paytak",
+  "appName": "Paytak",
+  "webDir": "www",
+  "backgroundColor": "#8fd0f6",
+  "zoomEnabled": false,
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SystemBars": {
+      "hidden": true,
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

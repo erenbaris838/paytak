@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bean of icon.svg on its own; the sky behind it is ic_launcher_background -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.140625" android:scaleY="0.140625" android:translateX="18" android:translateY="18">
+        <path android:pathData="M152,440a104,18 0 1,0 208,0a104,18 0 1,0 -208,0z" android:fillColor="#2E2A4466" />
+        <path android:pathData="M110,318a30,36 0 1,0 60,0a30,36 0 1,0 -60,0z" android:fillColor="#EC6640" />
+        <path android:pathData="M342,318a30,36 0 1,0 60,0a30,36 0 1,0 -60,0z" android:fillColor="#EC6640" />
+        <path android:pathData="M256,96c82,0 118,64 118,160c0,104 -36,178 -118,178S138,360 138,256c0,-96 36,-160 118,-160z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="138" android:startY="96" android:endX="374" android:endY="434" android:startColor="#FFA07A" android:endColor="#F2683F" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M160,170a46,56 0 1,0 92,0a46,56 0 1,0 -92,0z" android:fillColor="#33FFFFFF" />
+        <path android:pathData="M184,350a72,66 0 1,0 144,0a72,66 0 1,0 -144,0z" android:fillColor="#FFD2BD" />
+        <path android:pathData="M186,226a28,34 0 1,0 56,0a28,34 0 1,0 -56,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M270,226a28,34 0 1,0 56,0a28,34 0 1,0 -56,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M203,230a15,19 0 1,0 30,0a15,19 0 1,0 -30,0z" android:fillColor="#1B1F2A" />
+        <path android:pathData="M287,230a15,19 0 1,0 30,0a15,19 0 1,0 -30,0z" android:fillColor="#1B1F2A" />
+        <path android:pathData="M219,222a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M303,222a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M164,272a16,10 0 1,0 32,0a16,10 0 1,0 -32,0z" android:fillColor="#8CFF7F8F" />
+        <path android:pathData="M316,272a16,10 0 1,0 32,0a16,10 0 1,0 -32,0z" android:fillColor="#8CFF7F8F" />
+        <path android:pathData="M232,282q24,22 48,0" android:strokeColor="#1B1F2A" android:strokeWidth="9" android:strokeLineCap="round" />
+    </group>
+</vector>

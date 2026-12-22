@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the top of the game's loading screen: the app opens in this colour -->
+    <color name="sky">#8FD0F6</color>
+</resources>

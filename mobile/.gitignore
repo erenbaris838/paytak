@@ -1,0 +1,6 @@
+node_modules/
+# written by build-web.mjs from the current game
+www/
+app-version.json
+# made by "cap sync ios"
+ios/App/CapApp-SPM/symlinks/

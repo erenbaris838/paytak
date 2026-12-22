@@ -1,0 +1,37 @@
+/* Phone layer for Paytak: added by build-web.mjs, only inside the Android and iPhone apps. */
+.pk-mobile, .pk-mobile body { -webkit-touch-callout: none; overscroll-behavior: none; }
+
+/* the menu button in the corner is enough: the second one in the middle sat under the held item in survival */
+.pk-mobile #tPause { display: none; }
+.pk-mobile #chip .chipb { min-width: 46px; min-height: 42px; }
+/* panels stay clear of the notch */
+.pk-mobile #ui { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+.pk-mobile #ui.left { padding-left: max(4vw, 16px, env(safe-area-inset-left)); }
+/* an app is always full screen */
+.pk-mobile .field:has(#sFull) { display: none; }
+
+/* messages stay at the top edge, clear of the level's name and of the hero */
+.pk-mobile body.touchon #toast { top: max(10px, env(safe-area-inset-top)); bottom: auto; max-width: min(50vw, 460px); font-size: 13px; padding: 7px 12px; text-align: center; }
+/* in survival: between the health bars and the map, below the held items */
+.pk-mobile body.svon.touchon #toast { top: calc(max(8px, env(safe-area-inset-top)) + 48px); left: 54.5%; max-width: min(46vw, 440px); }
+
+/* blurring what is behind them costs a phone a lot on every frame: not for what is on screen while you play */
+.pk-mobile :is(#hud, #touch, #ow, #svHud, #svBar, #photo, #pwHud, #lvPrompt, #hsBar, #toast, #guide),
+.pk-mobile :is(#hud, #svBar, #photo) * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* chat above the stick, where the phone's keyboard cannot cover it (beside the health bars in survival) */
+.pk-mobile #chat { top: calc(max(12px, env(safe-area-inset-top)) + 48px); bottom: auto; width: min(360px, 44vw); display: flex; flex-direction: column-reverse; }
+.pk-mobile body.svon #chat { left: calc(max(14px, env(safe-area-inset-left)) + 232px); }
+
+/* the main menu and the pause menu of version 12 are tall lists: on a phone lying on its side everything fits at once */
+@media (max-height: 520px) and (min-width: 560px) {
+  .pk-mobile .panel:has(> .row > #bStory) { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; width: min(700px, 100%); padding: 12px 18px 10px; align-content: center; }
+  .pk-mobile .panel:has(> .row > #bStory) > :not(.row) { grid-column: 1 / -1; margin: 0 !important; }
+  .pk-mobile .panel:has(> .row > #bStory) > .tag { display: none; }
+  .pk-mobile .panel:has(> .row > #bStory) > h1.logo { font-size: clamp(34px, 12vh, 52px); -webkit-text-stroke-width: 2px; text-shadow: 0 4px 0 #2a4466; }
+  .pk-mobile .panel:has(> .row > #bStory) .btn { margin: 0; padding: 8px; min-height: 46px; font-size: 14px; line-height: 1.15; gap: 6px; border-radius: 15px; }
+  .pk-mobile .panel:has(> #bRes) { display: flex; flex-wrap: wrap; gap: 8px 12px; width: min(600px, 100%); padding: 12px 20px; }
+  .pk-mobile .panel:has(> #bRes) > .row { display: contents; }
+  .pk-mobile .panel:has(> #bRes) > :is(h2, .code, #bRes) { flex: 1 0 100%; margin: 0; padding-block: 4px; }
+  .pk-mobile .panel:has(> #bRes) .btn { flex: 1 1 40%; margin: 0; padding: 7px 12px; min-height: 43px; font-size: 15px; }
+}

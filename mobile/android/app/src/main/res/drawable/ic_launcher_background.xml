@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sky and clouds of icon.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="18" android:endX="54" android:endY="90" android:startColor="#4AA8F0" android:endColor="#BFE6FF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,84.1h108v23.9h-108z" android:fillColor="#FFFFFF" />
+    <group android:scaleX="0.140625" android:scaleY="0.140625" android:translateX="18" android:translateY="18">
+        <path android:pathData="M-180,470a120,50 0 1,0 240,0a120,50 0 1,0 -240,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M10,452a110,46 0 1,0 220,0a110,46 0 1,0 -220,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M120,470a130,50 0 1,0 260,0a130,50 0 1,0 -260,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M280,450a120,48 0 1,0 240,0a120,48 0 1,0 -240,0z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M460,470a120,50 0 1,0 240,0a120,50 0 1,0 -240,0z" android:fillColor="#FFFFFF" />
+    </group>
+</vector>

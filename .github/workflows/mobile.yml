@@ -1,0 +1,141 @@
+name: Android and iPhone apps
+# Every update of the game on main also builds the apps, so they never fall behind.
+on:
+  push:
+    branches: [main, mobil]
+    paths-ignore: ['README.md', 'desktop/**', '.github/store/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      # the game always comes from main, also when only the mobile folder on another branch has changed
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: game
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: mobile/android/**/*.gradle*
+      - name: Collect the game
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund
+          node build-web.mjs --game ../game
+          npx cap sync android
+      - name: Build the test APK
+        working-directory: mobile/android
+        run: |
+          sh ./gradlew assembleDebug --no-daemon --console=plain
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Paytak-Test.apk"
+          ls -la "$GITHUB_WORKSPACE/Paytak-Test.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paytak-android-test
+          path: |
+            Paytak-Test.apk
+            mobile/app-version.json
+      - name: Start it on an Android phone and take a picture
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          IMAGE='system-images;android-35;google_apis;x86_64' BIN="$ANDROID_HOME/cmdline-tools/latest/bin" ADB="$ANDROID_HOME/platform-tools/adb"
+          (yes || true) | "$BIN/sdkmanager" "$IMAGE" emulator platform-tools > /dev/null
+          echo no | "$BIN/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7 > /dev/null
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          "$ADB" wait-for-device
+          until [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          "$ADB" install Paytak-Test.apk
+          "$ADB" shell am start -W -n com.miava.paytak.test/com.miava.paytak.MainActivity
+          sleep 75
+          "$ADB" exec-out screencap -p > android.png
+          "$ADB" logcat -d | grep -E 'Capacitor|chromium|AndroidRuntime' | tail -120 > android-log.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-picture
+          if-no-files-found: ignore
+          path: |
+            android.png
+            android-log.txt
+
+  # the newest test APK always has the same address: releases/download/mobil-test/Paytak-Test.apk
+  publish:
+    needs: android
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: paytak-android-test
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VER=$(jq -r .name mobile/app-version.json)
+          gh release view mobil-test > /dev/null 2>&1 || gh release create mobil-test --prerelease --title "Paytak Test (Android)" --notes "Test build of the Android app, made from the newest game on every update. Download Paytak-Test.apk on the phone and open it."
+          gh release edit mobil-test --prerelease --title "Paytak Test $VER (Android)"
+          gh release upload mobil-test Paytak-Test.apk --clobber
+
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: game
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Collect the game
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund
+          node build-web.mjs --game ../game
+          npx cap sync ios
+      # a real iPhone only takes apps signed by an Apple developer account: until there is one, build for the simulator
+      - name: Build for the iPhone simulator
+        working-directory: mobile
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$(jq -r .name app-version.json)" CURRENT_PROJECT_VERSION="$(jq -r .code app-version.json)" build | tail -60
+      - name: Start it on an iPhone and take a picture
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          PHONE=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcrun simctl boot "$PHONE"
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl install "$PHONE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl launch "$PHONE" com.miava.paytak
+          sleep 60
+          xcrun simctl io "$PHONE" screenshot iphone.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-picture
+          if-no-files-found: ignore
+          path: iphone.png

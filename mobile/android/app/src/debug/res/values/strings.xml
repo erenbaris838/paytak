@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the test app sits next to the store version on the same phone -->
+    <string name="app_name">Paytak Test</string>
+    <string name="title_activity_main">Paytak Test</string>
+</resources>
