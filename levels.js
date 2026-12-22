@@ -603,8 +603,8 @@ function ropes(B) {
   B.tree(-5.8, 0, 26, 1.1); B.bush(5.6, 0, 22, 1.2);
   // C: swinging logs and a high wall: climb the crates, or boost your friend
   B.island(0, 0, 52, 14, 18, { h: 2.6 });
-  B.checkpoint(0, 0, 46, 2, { w: 12, d: 4, flag: [5.6, 44.5] });
-  B.sweeper(0, 0, 49.5, 5.4, 1.2, { arms: 2, h: 0.5 });
+  B.checkpoint(0, 0, 44.7, 2, { w: 12, d: 4, flag: [5.6, 44.5] });
+  B.sweeper(0, 0, 50.2, 4.2, 1.2, { arms: 2, h: 0.5 });
   B.block(0, 1.6, 56, 14, 3.2, 1, { mat: 'stone' });
   B.sign(-5.6, 0, 53.4, PI + 0.4, 'sWall');
   B.crate(-3.6, 0, 54.4, 1.2); B.crate(-5, 0, 54.6, 1.0); B.crate(3.8, 0, 53.8, 1.1);
@@ -722,8 +722,8 @@ function lava(B) {
   [[0.6, 48.4, 12.5], [-0.5, 51.0, 12.95], [0.5, 53.6, 13.4], [-0.4, 56.2, 13.85], [0.3, 58.8, 14.3]].forEach(([x, z, y]) => B.crumble(x, y, z, 2.4, 2.4, { delay: 0.9 }));
   // D: a sweeper on the ledge, then the last pillars
   B.island(0, 14.3, 66, 12, 10, rockMat);                  // z 61..71
-  B.checkpoint(0, 14.3, 63.4, 3, { w: 10, d: 4, flag: [5, 62] });
-  B.sweeper(0, 14.3, 67.6, 4.4, 1.35, { arms: 2, h: 0.5 });
+  B.checkpoint(0, 14.3, 62.6, 3, { w: 10, d: 4, flag: [5, 62] });
+  B.sweeper(0, 14.3, 68.2, 4.0, 1.35, { arms: 2, h: 0.5 });
   [[-1.2, 72.6, 15.2], [1.0, 75.0, 16.1], [-0.6, 77.4, 17.0], [1.2, 79.8, 17.9], [0, 82.2, 18.8]].forEach(([x, z, top]) => pillar(x, top, z));
   // the summit
   B.island(0, 18.8, 90, 14, 12, rockMat);                  // z 84..96
@@ -761,8 +761,8 @@ function moon(B) {
   B.checkpoint(0, 5, 49.6, 1, { w: 10, d: 4, flag: [5, 48] });
   B.trampoline(0, 5, 55, 1.3, 11, 'blue');
   B.island(0, 12, 67, 12, 10, grey);                        // z 62..72
-  B.checkpoint(0, 12, 64.6, 2, { w: 10, d: 4, flag: [-5, 63] });
-  B.sweeper(0, 12, 68.6, 4.6, 1.1, { arms: 2, h: 0.55 });
+  B.checkpoint(0, 12, 63.6, 2, { w: 10, d: 4, flag: [-5, 63] });
+  B.sweeper(0, 12, 69.4, 4.2, 1.1, { arms: 2, h: 0.55 });
   // C: drifting asteroids
   B.mover(0, 12, 77, 3, 0.6, 3, { path: [[-4, 0, 0], [4, 0, 0]], speed: 2.2, wait: 0.4, mat: 'stoneplain' });
   B.mover(0, 13.2, 84.5, 3, 0.6, 3, { path: [[0, 0, 0], [0, 3, 0]], speed: 1.4, wait: 0.6, mat: 'stoneplain' });

@@ -37,7 +37,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '12.0.0';
+const VERSION = '12.0.1';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {

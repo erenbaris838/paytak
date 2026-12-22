@@ -831,7 +831,7 @@ export class World {
         if (d.t > 0) return;
         d.t = every * (0.7 + this.rng() * 0.6);
         if (this.finished || (o.off && this.sig(o.off) >= 0.5)) return;
-        const cand = this.players.filter(p => p.flop <= 0 && !p.grab.some(g => g && g.fixed) && o.zones.some(z => p.cur.p.x > z[0] && p.cur.p.x < z[2] && p.cur.p.z > z[1] && p.cur.p.z < z[3] && p.cur.p.y > (z[4] ?? -9) && p.cur.p.y < (z[5] ?? 99)));
+        const cand = this.players.filter(p => p.flop <= 0 && !p.grab.some(g => g && g.fixed) && !this.checkpoints.some(c => Math.hypot(p.cur.p.x - c.x, p.cur.p.z - c.z) < 3.5 && Math.abs(p.cur.p.y - c.y) < 3) && o.zones.some(z => p.cur.p.x > z[0] && p.cur.p.x < z[2] && p.cur.p.z > z[1] && p.cur.p.z < z[3] && p.cur.p.y > (z[4] ?? -9) && p.cur.p.y < (z[5] ?? 99)));
         if (!cand.length) return;
         const p = cand[Math.floor(this.rng() * cand.length)], v = p.vel;
         const tx = p.cur.p.x + v.x * 0.8 + (this.rng() - 0.5) * 2.4, tz = p.cur.p.z + v.z * 0.8 + (this.rng() - 0.5) * 2.4;
