@@ -140,7 +140,8 @@ export class Player {
     const dx = inp.mx * spd, dz = inp.mz * spd;
     let tx, tz, acc;
     this.onIce = this.ground && this.w.icy.has(this.groundCol);
-    if (this.ground) { tx = dx + this.gvel.x; tz = dz + this.gvel.z; acc = this.onIce ? (mv > 0.05 ? 5.5 : 1.4) : mv > 0.05 ? 36 : 28; }
+    const wx = this.windX || 0, wz = this.windZ || 0;
+    if (this.ground) { tx = dx + this.gvel.x + wx; tz = dz + this.gvel.z + wz; acc = this.onIce ? (mv > 0.05 ? 5.5 : 1.4) : mv > 0.05 ? 36 : 28; }
     else if (this.launched > 0) { tx = v.x; tz = v.z; acc = 0; }
     else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 19; }
     else { tx = v.x; tz = v.z; acc = 0; }
@@ -151,12 +152,14 @@ export class Player {
       if (along > spd * 0.98 && k < 0) { ddx -= ux * k; ddz -= uz * k; }
     }
     if (acc > 0) b.applyImpulse({ x: m * ddx, y: 0, z: m * ddz }, true);
+    // a gust also carries you while you are in the air
+    if (!this.ground && (wx || wz)) b.applyImpulse({ x: m * wx * 1.6 * dt, y: 0, z: m * wz * 1.6 * dt }, true);
     // jump
     if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.2; else this.jumpBuf -= dt;
     if (this.jumpBuf > 0 && (this.ground || this.coyote > 0) && this.jumpCD <= 0 && this.dizzy <= 0) {
       const nv = b.linvel(); b.setLinvel({ x: nv.x, y: PLAYER.jump + Math.max(0, this.gvel.y), z: nv.z }, true);
       this.jumpCD = 0.3; this.coyote = 0; this.jumpBuf = 0; this.ground = false; this.stats.jumps++; this.jumpAt = this.w.time;
-      this.w.ev('jump', this.cur.p, this.slot);
+      this.w.ev('jump', this.cur.p, this.slot); if (this.w.onJump) this.w.onJump(this);
     }
     // letting go of jump early makes a smaller hop (only for your own jumps, never trampolines or launches)
     if (!inp.jump && this.jumpHeld && !this.ground && this.launched <= 0 && this.w.time - (this.jumpAt ?? -9) < 0.45) { const nv = b.linvel(); if (nv.y > 3) b.setLinvel({ x: nv.x, y: nv.y * 0.6, z: nv.z }, true); }
@@ -1236,8 +1239,8 @@ export class World {
     }
     for (const [id, m] of this.thVis) if (!live.has(id)) { this.root.remove(m); m.material.dispose(); this.thVis.delete(id); }
   }
-  extraSnap(s, full) { if (this.open && !this.surv) s.hs = this.hide && this.hide.snap ? this.hide.snap() : 0; if (this.throws.length) s.th = this.throws.map(b => [b.id, r3(b.x), r3(b.y), r3(b.z), r3(b.vx), r3(b.vy), r3(b.vz)]); if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; }
-  applyExtra(s) { if (s.hs !== undefined) { if (s.hs) { if (!this.hide) this.hide = new HideSeekView(); this.hide.apply(s.hs); } else this.hide = null; } { const L = s.th || [], seen = new Set(); for (const [id, x, y, z, vx, vy, vz] of L) { seen.add(id); let b = this.throws.find(o => o.id === id); if (!b) { b = { id, x, y, z, vx, vy, vz }; this.throws.push(b); } Object.assign(b, { tx: x, ty: y, tz: z, vx, vy, vz }); } this.throws = this.throws.filter(b => seen.has(b.id)); } if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; }
+  extraSnap(s, full) { if (this.open && !this.surv) s.hs = this.hide && this.hide.snap ? this.hide.snap() : 0; if (this.throws.length) s.th = this.throws.map(b => [b.id, r3(b.x), r3(b.y), r3(b.z), r3(b.vx), r3(b.vy), r3(b.vz)]); if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; if (this.pzl) s.pz = this.pzl.map(d => d.save()); }
+  applyExtra(s) { if (s.hs !== undefined) { if (s.hs) { if (!this.hide) this.hide = new HideSeekView(); this.hide.apply(s.hs); } else this.hide = null; } { const L = s.th || [], seen = new Set(); for (const [id, x, y, z, vx, vy, vz] of L) { seen.add(id); let b = this.throws.find(o => o.id === id); if (!b) { b = { id, x, y, z, vx, vy, vz }; this.throws.push(b); } Object.assign(b, { tx: x, ty: y, tz: z, vx, vy, vz }); } this.throws = this.throws.filter(b => seen.has(b.id)); } if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; if (s.pz && this.pzl) s.pz.forEach((v, i) => { if (this.pzl[i]) this.pzl[i].load(v); }); }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
@@ -1542,6 +1545,7 @@ export class World {
   step() {
     const dt = DT; this.time += dt;
     this.sigNext = {};
+    for (const p of this.players) p.windX = p.windZ = 0;
     for (const d of this.devices) d.step(dt);
     this.signals = this.sigNext;
     for (const p of this.players) { const u = !!p.input.use, e = u && !p.useHeld; p.useHeld = u; if (e) this.useAction(p); }

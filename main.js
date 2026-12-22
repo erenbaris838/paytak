@@ -1,6 +1,7 @@
 import { THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh } from './gfx.js';
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
+import { PUZZLE_LEVELS } from './levels2.js';
 import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge, setSurvMode } from './input.js';
 import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet, natureSet, audioSuspend } from './audio.js';
 import { RECIPES, HELD, owns } from './survival.js';
@@ -36,7 +37,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '11.2.0';
+const VERSION = '12.0.0';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {
@@ -60,7 +61,7 @@ const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓', jacket: '🧥', knight: '🛡️', lifevest: '🦺' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
 const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', snow: '❄️', clock: '🕰️', world: '🌍' };
+const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', temple: '🛕', chroma: '🎨', laser: '🔦', portals: '🌀', rhythm: '🥁', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', snow: '❄️', clock: '🕰️', world: '🌍' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -149,7 +150,7 @@ function makeWorld(def, client) {
   const w = new World(gfx, { client, hints: !!settings.hints, text: signText, onEvent: e => onWorldEvent(e) });
   w.sfxLocal = (type, pos, k) => sfx(type, pos, -1, k);
   def.build(w);
-  if ((def.story || def.free) && !def.world) buildSkyRoad(w, { id: def.id, next: roadNextKey(def) });
+  if ((def.story || def.free) && !def.world && !def.noRoad) buildSkyRoad(w, { id: def.id, next: roadNextKey(def) });
   w.grass(QS.has('nograss') ? 0 : { high: 30, medium: 14, low: 0 }[gfx.quality] ?? 14);
   if (!QS.has('nobatch')) w.batchStatic();
   App.world = w; App.acc = 0; App.netEv = []; App.stepN = 0;
@@ -225,7 +226,7 @@ function startLevel(n, o = {}) {
   if (intro) progress.intros[def.id] = 1;
   App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
   if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic(), rs: App.runSeed }); App.forceFull = true; }
-  if (!def.world && !def.run) progress.last = n; if (def.story && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
+  if (!def.world && !def.run) progress.last = n; if ((def.story || def.puzzle) && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
   if (intro) whenWarm(playIntro); else { showTitle(n); unfade(); grabMouse(); }
 }
 // random weather for a level: storms where the story says so, otherwise mostly fair with a chance of rain, snow or fog
@@ -306,12 +307,12 @@ function setupLocals() {
   $('#chip').hidden = false; $('#bCode').hidden = App.mode !== 'host'; $('#bCode').textContent = t('invite', { code: App.code });
 }
 function showTitle(n) {
-  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc(L.world ? t('worldTag') : L.free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
+  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc(L.world ? t('worldTag') : L.puzzle ? '🧩 ' + t('puzzleTag') : L.free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
 // the levels form one long journey: each level's sky road ends at a gate into the next one
-const CHAIN = ['meadow', 'windmill', 'castle', 'storm', 'lighthouse', 'park', 'chase', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
+const CHAIN = ['meadow', 'windmill', 'temple', 'castle', 'chroma', 'storm', 'laser', 'lighthouse', 'park', 'portals', 'chase', 'rhythm', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
 function chainNext(i) { const k = CHAIN.indexOf(LEVELS[i] && LEVELS[i].id); if (k < 0 || k + 1 >= CHAIN.length) return -1; return LEVELS.findIndex(L => L.id === CHAIN[k + 1]); }
 function stationOf(id) { return STATIONS.findIndex(s => s.lv === id); }
 function roadNextKey(def) { if (App.fromWorld != null) return 'lv_world'; const i = LEVELS.indexOf(def), nx = chainNext(i); return nx < 0 ? 'lv_world' : 'lv_' + LEVELS[nx].id; }
@@ -319,7 +320,7 @@ function seamlessNext() {
   if (App.done || App.shot) return; App.done = true; App.doneT = 99; sfx('portal');
   if (App.mode === 'client') return;
   const def = LEVELS[App.level], tm = App.levelTime, from = App.fromWorld;
-  progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
+  if (!def.puzzle) progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
   if (!progress.best[def.id] || tm < progress.best[def.id]) progress.best[def.id] = Math.round(tm);
   if (def.id === 'lighthouse') progress.done = true;
   const nx = from != null ? -1 : chainNext(App.level);
@@ -335,7 +336,7 @@ function levelDone(awards) {
   for (const v of w.views.values()) gfx.fx.confetti(v.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 50);
   const tm = App.levelTime;
   if (App.mode !== 'client') {
-    progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
+    if (!LEVELS[App.level].puzzle) progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
     const id = LEVELS[App.level].id; if (!progress.best[id] || tm < progress.best[id]) progress.best[id] = Math.round(tm);
     saveProgress();
   }
@@ -354,6 +355,7 @@ function afterDone() {
   if (App.mode === 'client') return;
   const def = LEVELS[App.level];
   if (App.fromWorld != null && !def.world) { const st = App.fromWorld; if (def.id === 'lighthouse' && !progress.done) { playFinale(); return; } playOutro(() => startWorld({ station: st })); return; }
+  if (def.chain && chainNext(App.level) >= 0) { startLevel(chainNext(App.level)); return; }
   if (def.free) { levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'); return; }
   if (def.id === 'lighthouse') { playFinale(); return; }
   const nx = nextStory(App.level);
@@ -682,7 +684,7 @@ function playEvent(e) {
   const w = App.world; if (!w) return;
   const p = { x: e.x, y: e.y, z: e.z };
   const quiet = App.mode === 'menu';
-  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint', noammo: 'click', hsstart: 'whee', hsgo: 'finish', hsfound: 'boing', hsend: 'finish', hsping: 'tick', tgstart: 'whee', tggo: 'finish', tgtag: 'boing', tgend: 'finish', spstart: 'whee', spgo: 'finish', sphit: 'coin', spend: 'finish', lava: 'zburn', lavaGo: 'rumble' }[e.type] || e.type;
+  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint', noammo: 'click', hsstart: 'whee', hsgo: 'finish', hsfound: 'boing', hsend: 'finish', hsping: 'tick', tgstart: 'whee', tggo: 'finish', tgtag: 'boing', tgend: 'finish', spstart: 'whee', spgo: 'finish', sphit: 'coin', spend: 'finish', lava: 'zburn', lavaGo: 'rumble', flip: 'tick', laser: 'zburn', solved: 'checkpoint', wrong: 'unpress', tele: 'portal' }[e.type] || e.type;
   if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), e.type === 'tame' ? 1 : e.type === 'pet' ? 2 : typeof e.k === 'number' ? e.k : 1);
   const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
@@ -699,9 +701,14 @@ function playEvent(e) {
     case 'boing': fx.dust(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1.2, 0.1); break;
     case 'cannon': fx.puff(v3, 26, '#d8d2c8', 4, 0.3); fx.confetti(v3, 25); shakeAll(0.35); break;
     case 'poof': fx.puff(v3, 12, '#ffffff', 2, 0.2); break;
-    case 'checkpoint': fx.sparkle(v3, 24, '#fff2a8'); if (!quiet && !App.shot) { const sv = App.mode !== 'client' && LEVELS[App.level] && LEVELS[App.level].story; if (sv) { progress.cp = { lv: App.level, cp: e.k | 0 }; saveProgress(); setTimeout(() => sfx('save'), 350); } toast(t('checkpoint') + (sv ? ' · 💾 ' + t('saved') : ''), 1800); } break;
+    case 'checkpoint': fx.sparkle(v3, 24, '#fff2a8'); if (!quiet && !App.shot) { const sv = App.mode !== 'client' && LEVELS[App.level] && (LEVELS[App.level].story || LEVELS[App.level].puzzle); if (sv) { progress.cp = { lv: App.level, cp: e.k | 0 }; saveProgress(); setTimeout(() => sfx('save'), 350); } toast(t('checkpoint') + (sv ? ' · 💾 ' + t('saved') : ''), 1800); } break;
     case 'warn': ringWarn(v3, typeof e.k === 'number' ? e.k : 1.1); break;
     case 'zap': strikeFx(v3); shakeAll(0.35); break;
+    case 'flip': fx.sparkle(v3.clone().setY(e.y + 0.3), 8, e.k ? '#3d8bff' : '#ff5f57'); break;
+    case 'laser': fx.sparkle(v3, 26, '#ff5f57'); fx.puff(v3, 10, '#ffd0cc', 2.2, 0.14); if (isLocalSlot(e.s)) { shake(e.s, 0.8); toast('🔴 ' + t('laserHit'), 1400); } if (view) say(view, 'AAAAA!', 1.1); break;
+    case 'solved': fx.sparkle(v3, 24, '#fff2a8'); if (e.k === 1) { toast('👀 ' + t('memorize'), 2200); break; } fx.confetti(v3.clone().setY(e.y + 1.5), 45); if (!quiet) bigText('✨ ' + t('solved')); break;
+    case 'wrong': if (isLocalSlot(e.s)) { toast('❌ ' + t('wrongOrder'), 1400); shake(e.s, 0.3); } fx.puff(v3, 8, '#ff9d97', 1.4, 0.1); break;
+    case 'tele': fx.sparkle(v3, 26, '#c7a8ff'); fx.puff(v3, 12, '#e9dcff', 2.2, 0.16); break;
     case 'crumble': fx.dust(v3.clone().setY(e.y - 0.3), e.k ? 16 : 5, '#9a8f86', e.k ? 2.4 : 0.9, 0.18); if (e.k) fx.bits(v3.clone().setY(e.y - 0.3), 12, ['#8f8c8a', '#6d6a6c', '#b4aca4']); break;
     case 'rumble': shakeAll(0.7); break;
     case 'roadopen': if (!quiet) { const nk = App.world && App.world.road ? App.world.road.next : ''; bigText('🌈 ' + t('roadOpen')); toast('➡️ ' + t('roadNext', { lv: nk ? t(nk) : '' }), 4200); } fx.confetti(v3.clone().setY(e.y + 2), 50); break;
@@ -1363,6 +1370,7 @@ function menuScreen() {
   panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>${festive() ? `<div class="small" style="margin:-6px 0 4px;font-size:12px;font-weight:800;color:#d8432f">🎄 ${esc(t('festMenu', { n: GIFTS }))}</div>` : ''}
     <div class="row">${btn('bWorld', (festive() ? '🎄 ' : '🌍 ') + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
     <div class="row">${btn('bDaily', '📅 ' + esc(t('lv_daily')) + ' <small>#' + dailyNo(dayNum()) + ((progress.daily && progress.daily.day === dayNum()) ? ' ✓' : '') + '</small>', 'green')}${btn('bEndless', '🏔️ ' + esc(t('lv_endless')) + (progress.endless ? ' <small>' + (progress.endless | 0) + ' m</small>' : ''))}</div>
+    <div class="row">${btn('bPuzzle', '🧩 ' + esc(t('puzzleMenu')) + ' <small>' + PUZZLE_LEVELS.filter(L => progress.best[L.id]).length + '/' + PUZZLE_LEVELS.length + '</small>', 'primary')}</div>
     <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
     <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
     <div class="row">${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}${btn('bInvite', '💌 ' + esc(t('invite')), 'blue')}</div>
@@ -1375,6 +1383,7 @@ function menuScreen() {
   on('#bEndless', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(ENDLESS_N); });
   on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
   on('#bPlay', () => levelsScreen('solo'));
+  on('#bPuzzle', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(LEVELS.indexOf(PUZZLE_LEVELS.find(L => !progress.best[L.id]) || PUZZLE_LEVELS[0])); });
   on('#bWorld', () => { App.mode = 'solo'; App.roster = [me()]; startWorld(); });
   on('#bSurv', () => survScreen('solo', menuScreen));
   on('#bOnline', () => onlineScreen());
@@ -1396,16 +1405,14 @@ function inviteFriends() {
   const text = t('inviteMsg', { url });
   if (navigator.share && (touch.on || !window.pkDesktop)) navigator.share({ title: 'Paytak', text, url }).catch(() => {}); else shareText(text);
 }
-// world map: the islands are connected by the balloon route; the park floats off to the side
-const MAP_POS = { meadow: [11, 72], windmill: [29, 38], castle: [49, 66], storm: [68, 30], lighthouse: [88, 58], park: [24, 82], chase: [58, 86], magnet: [82, 84], ropes: [42, 88], gauntlet: [12, 20], sky: [47, 16], lava: [88, 22], moon: [30, 58], pirate: [68, 50], snow: [10, 46], clock: [48, 41] };
+// world map: every level in the order of the journey, story, bonus and puzzle islands alike
 function levelsScreen(mode) {
   App.screen = 'levels';
   const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
-  const story = LEVELS.map((L, i) => [L, i]).filter(([L]) => L.story);
-  const seg = story.slice(1).map(([L, i], k) => { const a = MAP_POS[story[k][0].id], b = MAP_POS[L.id]; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 12; return `<path d="M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}" class="${i < unlocked ? 'on' : ''}"/>`; }).join('');
-  const node = (L, i) => { const best = progress.best[L.id], lock = i >= unlocked && !L.free, here = progress.cp && progress.cp.lv === i; const [x, y] = MAP_POS[L.id] || [50, 50];
-    return `<button class="node${lock ? ' locked' : ''}${here ? ' here' : ''}" data-i="${i}" style="left:${x}%;top:${y}%;--c:${LV_COLORS[i % LV_COLORS.length]}"><span class="isl">${LV_ICON[L.id] || '🏝️'}</span><b>${L.free ? '★' : LEVELS.slice(0, i + 1).filter(q => q.story).length + '.'} ${esc(t('lv_' + L.id))}</b><small>${best ? esc(t('best', { t: fmtTime(best) })) : L.free ? esc(t('bonus')) : '&nbsp;'}</small>${here ? '<i>📍</i>' : ''}</button>`; };
-  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${seg}</svg>${LEVELS.map((L, i) => L.world || L.run ? '' : node(L, i)).join('')}</div>
+  const node = (L, i, step) => { const best = progress.best[L.id], lock = i >= unlocked && !L.free, here = progress.cp && progress.cp.lv === i;
+    return `<button class="node${lock ? ' locked' : ''}${here ? ' here' : ''}" data-i="${i}" style="--c:${LV_COLORS[i % LV_COLORS.length]}"><span class="isl">${LV_ICON[L.id] || '🏝️'}</span><b>${step}. ${esc(t('lv_' + L.id))}</b><small>${best ? esc(t('best', { t: fmtTime(best) })) : L.puzzle ? '🧩 ' + esc(t('puzzleTag')) : L.free ? '★ ' + esc(t('bonus')) : '&nbsp;'}</small>${here ? '<i>📍</i>' : ''}</button>`; };
+  const journey = CHAIN.map((id, k) => { const i = LEVELS.findIndex(L => L.id === id); return i < 0 ? '' : node(LEVELS[i], i, k + 1); }).join('');
+  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map">${journey}</div>
     <div class="row">${btn('bWorldM', '🌍 ' + esc(t('openWorld')), 'primary')}${mode !== 'local' ? btn('bPro', '🎬 ' + esc(t('prologue'))) : ''}${btn('bBack', esc(t('back')))}</div>`, { wide: true });
   on('#bWorldM', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } startWorld(); });
   on('.node', (e, el) => {
@@ -1416,6 +1423,7 @@ function levelsScreen(mode) {
   });
   on('#bPro', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } playPrologue(() => startLevel(0)); });
   on('#bBack', () => { if (mode === 'local') localLobby(true); else if (mode === 'host') { if (App.level >= 0) openPause(); else lobbyScreen(); } else menuScreen(); });
+  const box = $('.map'), at = box && box.querySelector('.node.here'); if (at) box.scrollTop = at.offsetTop - box.offsetTop - box.clientHeight / 2 + at.offsetHeight / 2;
 }
 function onlineScreen(err) {
   App.screen = 'online'; if (App.mode !== 'menu') { leaveNet(); App.mode = 'menu'; }

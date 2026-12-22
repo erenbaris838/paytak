@@ -6,6 +6,7 @@
 // Built from a seed, so the host and every client build exactly the same road.
 import R from './vendor/rapier.mjs';
 import { THREE, mulberry, rbox, rockGeo } from './gfx.js';
+import './puzzles.js';
 const V3 = THREE.Vector3;
 const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const PORTAL_FS = 'uniform float t, on; varying vec2 vUv; void main(){ vec2 p=vUv-.5; float r=length(p)*2.; float a=atan(p.y,p.x); float s=sin(a*5.+t*3.-r*9.)*.5+.5; vec3 c=mix(vec3(1.,.82,.45),vec3(.55,.85,1.),s); c=mix(vec3(.45,.5,.6)*(.6+s*.4),c,on); float al=(1.-smoothstep(.7,1.,r))*(.35+.45*on)+(s*.2*on); gl_FragColor=vec4(c*(.7+on),al); }';
@@ -41,7 +42,26 @@ const THEME_OF = { meadow: 'garden', park: 'garden', chase: 'garden', windmill: 
 // The road is three stretches, each harder than the last. Every stretch has one big climb (a tower, a cliff, lifts,
 // a wind shaft, trampolines) among smaller pieces; a checkpoint island (where the road may bend) follows every two pieces.
 const CLIMB = [['lifts', 'tower', 'tramps'], ['cliff', 'shaft', 'tower', 'lifts'], ['cliff', 'tower', 'shaft', 'lifts']];
-const FILL = [['stones', 'stairs', 'pillars', 'bridge', 'mover', 'sweeper'], ['carousel', 'gatePuzzle', 'belts', 'ledge', 'beam', 'pillars', 'stones', 'crumbles'], ['crumbles', 'beam', 'hooks', 'pushers', 'carousel', 'belts', 'ledge', 'gatePuzzle', 'stones', 'mover']];
+const FILL = [['stones', 'stairs', 'pillars', 'bridge', 'mover', 'sweeper', 'blinkRun', 'drums'], ['carousel', 'gatePuzzle', 'belts', 'ledge', 'beam', 'blinkRun', 'windBeam', 'crumbles', 'seqGate', 'chromaStairs', 'drums'], ['chromaStairs', 'laserHall', 'hooks', 'pushers', 'memoryBridge', 'mirrorGate', 'windBeam', 'lightsGate', 'blinkRun', 'drums']];
+// every level's road is built around its own ideas, so no two of them play alike
+const PLAN = {
+  meadow: [['stones', 'blinkRun', 'stairs', 'drums'], ['bridge', 'seqGate', 'lifts', 'mover'], ['beam', 'pillars', 'tower', 'windBeam']],
+  windmill: [['windBeam', 'carousel', 'stairs', 'sweeper'], ['lightsGate', 'tramps', 'beam', 'windBeam'], ['carousel', 'lifts', 'mirrorGate', 'cliff']],
+  castle: [['stairs', 'seqGate', 'pillars', 'pushers'], ['memoryBridge', 'ledge', 'tower', 'belts'], ['gatePuzzle', 'drums', 'shaft', 'laserHall']],
+  storm: [['laserHall', 'stones', 'crumbles', 'tower'], ['windBeam', 'hooks', 'laserHall', 'lifts'], ['beam', 'windBeam', 'crumbles', 'cliff']],
+  lighthouse: [['mirrorGate', 'stairs', 'blinkRun', 'tower'], ['pushers', 'memoryBridge', 'hooks', 'shaft'], ['blinkRun', 'lightsGate', 'windBeam', 'cliff']],
+  park: [['drums', 'tramps', 'mover', 'blinkRun'], ['chromaStairs', 'carousel', 'tramps', 'drums'], ['seqGate', 'sweeper', 'chromaStairs', 'lifts']],
+  chase: [['crumbles', 'blinkRun', 'pillars', 'tramps'], ['drums', 'belts', 'laserHall', 'cliff'], ['crumbles', 'chromaStairs', 'windBeam', 'shaft']],
+  magnet: [['lightsGate', 'belts', 'stones', 'lifts'], ['laserHall', 'chromaStairs', 'pushers', 'tower'], ['mirrorGate', 'gatePuzzle', 'beam', 'shaft']],
+  ropes: [['hooks', 'windBeam', 'bridge', 'tramps'], ['blinkRun', 'hooks', 'ledge', 'cliff'], ['drums', 'hooks', 'windBeam', 'tower']],
+  gauntlet: [['drums', 'pushers', 'sweeper', 'lifts'], ['laserHall', 'memoryBridge', 'belts', 'cliff'], ['carousel', 'crumbles', 'chromaStairs', 'shaft']],
+  sky: [['blinkRun', 'stairs', 'mover', 'shaft'], ['windBeam', 'chromaStairs', 'hooks', 'tramps'], ['crumbles', 'blinkRun', 'seqGate', 'tower']],
+  lava: [['chromaStairs', 'stones', 'lifts', 'crumbles'], ['drums', 'blinkRun', 'pushers', 'cliff'], ['memoryBridge', 'windBeam', 'laserHall', 'shaft']],
+  moon: [['memoryBridge', 'blinkRun', 'pillars', 'tramps'], ['laserHall', 'mover', 'tower', 'lightsGate'], ['chromaStairs', 'hooks', 'mirrorGate', 'shaft']],
+  pirate: [['windBeam', 'drums', 'bridge', 'lifts'], ['hooks', 'seqGate', 'sweeper', 'cliff'], ['drums', 'gatePuzzle', 'windBeam', 'tower']],
+  snow: [['seqGate', 'beam', 'stones', 'tramps'], ['windBeam', 'lightsGate', 'ledge', 'tower'], ['belts', 'memoryBridge', 'drums', 'cliff']],
+  clock: [['mirrorGate', 'carousel', 'pushers', 'lifts'], ['chromaStairs', 'sweeper', 'belts', 'shaft'], ['blinkRun', 'lightsGate', 'chromaStairs', 'cliff']]
+};
 
 // o.start {x, y, z, yaw} builds a road on its own (the daily parkour, the endless climb) instead of after a level's finish;
 // o.theme picks the look, o.stretches how many stretches (beyond three they all stay at the hardest level)
@@ -284,6 +304,85 @@ export function buildSkyRoad(B, o = {}) {
       const c = bigIsland(u + 1.0, y, s, { h: 1.6, flowers: 0.3 }); B.sweeper(X(c), y, Z(c), 3.3, [1.15, 1.45, 1.75][d], { arms: d === 2 ? 3 : 2 });
       return { u: leave(c, s, y), y };
     },
+    // platforms that appear and vanish on a beat
+    blinkRun(u, y, d) {
+      const n = 4 + d, s = [2.4, 2.2, 2.05][d], g = [1.0, 1.1, 1.2][d], per = [3.4, 3.0, 2.7][d], rise = [0.3, 0.45, 0.55][d];
+      let e = u;
+      for (let i = 0; i < n; i++) { const c = e + g + ext(s), v = (i % 2 ? 1 : -1) * [0.4, 0.7, 0.85][d]; y += rise; seen(y); B.blink(X(c, v), y, Z(c, v), s, s, { period: per, on: [0.7, 0.64, 0.6][d], phase: (i % 2) * 0.5, color: i % 2 ? '#3d8bff' : '#ffd04d' }); mark(c, v, y); e = c + ext(s); }
+      return { u: pad(e + g + 1.75, y, 3.5), y };
+    },
+    // red and blue steps: every jump swaps which of them is there
+    chromaStairs(u, y, d) {
+      const n = 5 + d, s = 2.05, g = [0.9, 1.1, 1.3][d], rise = [0.45, 0.6, 0.75][d];
+      let e = u;
+      for (let i = 0; i < n; i++) { const c = e + g + ext(s), v = d ? (i % 2 ? 0.8 : -0.8) : 0; y += rise; seen(y); B.chroma(X(c, v), y, Z(c, v), s, s, (i + 1) % 2, { yaw: F.yaw }); mark(c, v, y); e = c + ext(s); }
+      B.sign(X(u - 1.6, 2.4), y - n * rise, Z(u - 1.6, 2.4), F.yaw + PI, 'pzChromaShort', { w: 2.6, h: 1.5 });
+      return { u: pad(e + g + 1.75, y, 3.5), y };
+    },
+    // a corridor of laser beams to hop over and wait out
+    laserHall(u, y, d) {
+      const L = [12, 15, 19][d], hw = 2.4, c = u + L / 2;
+      slab(c, 0, y, hw * 2 + 0.4, L, { h: 0.7 });
+      for (const sd of [-1, 1]) { const wx = X(c, sd * (hw + 0.4)), wz = Z(c, sd * (hw + 0.4)); B.block(wx, y + 0.45, wz, 0.4, 0.9, L, { mat: 'metal', rot: F.yaw }); B.glass(wx, y + 0.9, wz, 0.4, 2.7, L, F.yaw); }
+      const n = 2 + (d > 1 ? 1 : 0), amp = [1.4, 1.7, 2.0][d];
+      for (let i = 0; i < n; i++) { const k = u + L * (i + 0.7) / (n + 0.4); B.laser([X(k, -hw), y + 0.35, Z(k, -hw)], [X(k, hw), y + 0.35, Z(k, hw)], { move: [F.fx * amp, 0, F.fz * amp], period: [3.6, 3.1, 2.7][d], phase: i * 0.37 }); }
+      if (d) { const k = u + L - 1.1; for (const h of [0.6, 1.6]) B.laser([X(k, -hw), y + h, Z(k, -hw)], [X(k, hw), y + h, Z(k, hw)], { blink: { period: 2.8, on: 0.55 } }); }
+      mark(c, 0, y);
+      return { u: pad(u + L + 2, y, 4), y };
+    },
+    // the safe tiles light up once; remember them
+    memoryBridge(u, y, d) {
+      const cols = d ? 4 : 3, rows = 4 + d, ts = 1.7, safe = [];
+      let col = Math.floor(r() * cols);
+      for (let i = 0; i < rows; i++) { safe.push([i, col]); if (i < rows - 1 && r() < [0.4, 0.6, 0.75][d]) { const nc = col === 0 ? 1 : col === cols - 1 ? cols - 2 : col + (r() < 0.5 ? -1 : 1); col = nc; safe.push([i, col]); } }
+      seen(y); B.memoryFloor({ x: X(u + 0.35), y, z: Z(u + 0.35), yaw: F.yaw }, cols, rows, ts, safe, { pad: -1.5 });
+      B.sign(X(u - 1.8, 2.3), y, Z(u - 1.8, 2.3), F.yaw + PI, 'pzMemoryShort', { w: 2.6, h: 1.5 });
+      return { u: pad(u + 0.35 + rows * ts + 0.4 + 1.75, y, 3.5), y };
+    },
+    // a yard whose gate opens when the colours are stepped in the order the orb shows
+    seqGate(u, y, d) {
+      const id = 'road' + (sigN++), uc = u + 1.0 + 5, order = [];
+      for (let i = 0; i < 3 + d; i++) { let c; do c = Math.floor(r() * 4); while (i && c === order[i - 1]); order.push(c); }
+      slab(uc, 0, y, 10, 10);
+      B.sequence({ x: X(uc), y, z: Z(uc), yaw: F.yaw }, [[-2, -3.4, 0], [-2, 3.4, 1], [1.8, -3.4, 2], [1.8, 3.4, 3]], order, id, { show: [3.4, 2.2] });
+      B.sign(X(uc - 3.8, 2), y, Z(uc - 3.8, 2), F.yaw + PI, 'pzOrder', { w: 2.8, h: 1.6 });
+      return gateWall(uc + 5, y, id);
+    },
+    // jump on the tiles until all of them are lit
+    lightsGate(u, y, d) {
+      const id = 'road' + (sigN++), uc = u + 1.0 + 5, cells = [];
+      while (cells.length < 2 + d) { const c = [Math.floor(r() * 3), Math.floor(r() * 3)]; if (!cells.some(k => k[0] === c[0] && k[1] === c[1])) cells.push(c); }
+      slab(uc, 0, y, 10, 10);
+      B.lights({ x: X(uc), y, z: Z(uc), yaw: F.yaw }, 3, 2.0, cells, id, { reset: [-3.6, 3.8] });
+      B.sign(X(uc - 3.6, -3.6), y, Z(uc - 3.6, -3.6), F.yaw + PI - 0.3, 'pzLights', { w: 2.8, h: 1.6 });
+      return gateWall(uc + 5, y, id);
+    },
+    // turn the mirrors until the light finds the crystal
+    mirrorGate(u, y, d) {
+      const id = 'road' + (sigN++), uc = u + 1.0 + 5.5, st = () => Math.floor(r() * 3);
+      slab(uc, 0, y, 12, 11);
+      const M = d > 1 ? [[-3, -1.6, st(), -4.4, -1.6], [1.6, -1.6, st(), 3, -1.6], [1.6, 2.8, 2, 3, 2.8]] : [[-3, -1.6, st(), -4.4, -1.6], [1.6, -1.6, 0, 3, -1.6]];
+      B.mirrors({ x: X(uc), y, z: Z(uc), yaw: F.yaw }, { emitter: [-3, -5], dir: [0, 1], receiver: d > 1 ? [-1.6, 2.8] : [1.6, 4.4], mirrors: M, sig: id });
+      B.sign(X(uc - 4, 2.6), y, Z(uc - 4, 2.6), F.yaw + PI, 'pzMirror', { w: 2.8, h: 1.6 });
+      return gateWall(uc + 5.5, y, id);
+    },
+    // logs that roll under your feet
+    drums(u, y, d) {
+      const n = 2 + (d ? 1 : 0), len = 5, sp = [1.3, 1.75, 2.15][d], side = r() < 0.5 ? 1 : -1;
+      let e = u; seen(y);
+      for (let k = 0; k < n; k++) { const c = e + 1.0 + len / 2; B.drum(X(c), y, Z(c), 0.95, len, sp * side * (k % 2 ? -1 : 1), F.yaw); mark(c, 0, y); e = c + len / 2; }
+      return { u: pad(e + 1.0 + 1.75, y, 3.5), y };
+    },
+    // a narrow beam in a gusting wind, with walls to shelter behind
+    windBeam(u, y, d) {
+      const L = [10, 13, 17][d], w = [1.7, 1.45, 1.2][d], c = u + L / 2, side = r() < 0.5 ? 1 : -1;
+      slab(c, 0, y, w, L, { mat: 'wood', h: 0.6 });
+      B.wind({ x: X(c), y, z: Z(c), yaw: F.yaw }, [-L / 2, L / 2, -5, 5], side, { period: [4.2, 3.8, 3.4][d], on: [0.38, 0.45, 0.5][d] });
+      const gap = [3.6, 4.6, 5.4][d];
+      for (let k = u + 3; k < u + L - 1; k += gap) { B.block(X(k, -side * (w / 2 + 0.55)), y + 1.0, Z(k, -side * (w / 2 + 0.55)), 0.4, 2.0, 1.6, { mat: TH.wall, rot: F.yaw }); post(k, -side * (w / 2 + 0.55), y - 6, y, TH.post, 0.3); }
+      mark(c, 0, y);
+      return { u: pad(u + L + 1.75, y, 3.5), y };
+    },
     // a zipline down to the next stretch (from the island the road is standing on)
     zip(u, y) {
       const c = u + 27, yl = y - 3.5;
@@ -293,6 +392,17 @@ export function buildSkyRoad(B, o = {}) {
       return { u: leave(ic, s, yl), y: yl };
     }
   };
+
+  // a wall across the road with a gate that opens for signal id; returns where the road goes on
+  function gateWall(uw, y, id) {
+    const W = 12, op = 2.8, wh = 7, ww = (W - op) / 2, uwc = uw + 0.4;
+    for (const sd of [-1, 1]) B.block(X(uwc, sd * (op / 2 + ww / 2)), y + wh / 2, Z(uwc, sd * (op / 2 + ww / 2)), ww, wh, 0.8, { mat: TH.wall, rot: F.yaw });
+    B.block(X(uwc), y + 3.2 + (wh - 3.2) / 2, Z(uwc), op + 0.1, wh - 3.2, 0.8, { mat: TH.wall, rot: F.yaw });
+    slab(uwc, 0, y, op, 0.8, { h: 0.4 });
+    B.gate(X(uwc), y + 0.02, Z(uwc), op - 0.1, 3.18, 0.3, { sig: id, yaw: F.yaw, style: 'bars', move: [0, 3.2, 0] });
+    for (let i = -5; i <= 5; i++) deco(rbox(0.6, 0.55, 0.85, 0.05), TH.wall, uwc, i * 1.1, y + wh + 0.27);
+    return { u: pad(uw + 0.8 + 2.0, y, 4), y };
+  }
 
   // a checkpoint island resting on a tall rock; the road may bend here
   const rest = (u, y, s, ang) => {
@@ -306,11 +416,14 @@ export function buildSkyRoad(B, o = {}) {
   };
 
   // pick the pieces: one big climb per stretch, the rest from that stretch's pool, nothing twice
-  const used = new Set(), stretches = [], NS = o.stretches || 3;
-  for (let t = 0; t < NS; t++) {
-    const tr = Math.min(t, 2); if (t >= 3) used.clear();
-    const nf = t ? 4 : 3, cl = shuffle(CLIMB[tr].filter(n => !used.has(n)))[0] || CLIMB[tr][0]; used.add(cl);
-    const fill = shuffle(FILL[tr].filter(n => !used.has(n))).slice(0, nf); fill.forEach(n => used.add(n));
+  const used = new Set(), plan = !st && PLAN[o.id], stretches = plan ? plan.map(l => l.slice()) : [], NS = plan ? plan.length : o.stretches || 3;
+  const easy = o.id === 'meadow' || o.id === 'windmill', level = t => plan ? Math.min(2, easy ? t : t + 1) : Math.min(t, 2);
+  for (let t = 0; t < (plan ? 0 : NS); t++) {
+    // nothing from the last two stretches comes back, so a long climb never feels like a loop
+    const tr = Math.min(t, 2), recent = new Set(stretches.slice(-2).flat()); if (t >= 3) used.clear();
+    const fresh = list => { const f = list.filter(n => !used.has(n) && !recent.has(n)); return shuffle(f.length ? f : list.filter(n => !(stretches[t - 1] || []).includes(n))); };
+    const nf = t ? 4 : 3, cl = fresh(CLIMB[tr])[0] || CLIMB[tr][0]; used.add(cl);
+    let fill = fresh(FILL[tr]).slice(0, nf); if (fill.length < nf) fill = fill.concat(shuffle(FILL[tr].filter(n => !fill.includes(n) && !(stretches[t - 1] || []).includes(n))).slice(0, nf - fill.length)); fill.forEach(n => used.add(n));
     fill.splice(1 + Math.floor(r() * nf), 0, cl); stretches.push(fill);
   }
   const canZip = o.id !== 'lava' && !o.noZip;
@@ -322,10 +435,10 @@ export function buildSkyRoad(B, o = {}) {
   let bend = r() < 0.5 ? 1 : -1;
   stretches.forEach((list, t) => {
     list.forEach((name, i) => {
-      TR = []; mark(u - 1, 0, y); const d0 = B.devices.length, s0 = B.sync.length; const res = P[name](u, y, Math.min(t, 2)); u = res.u; y = res.y; mark(u - 1.5, 0, y); road.pieces.push({ name, d: Math.min(t, 2), pts: TR, devs: B.devices.slice(d0), objs: B.sync.slice(s0) }); TR = null;
+      TR = []; mark(u - 1, 0, y); const d0 = B.devices.length, s0 = B.sync.length; const res = P[name](u, y, level(t)); u = res.u; y = res.y; mark(u - 1.5, 0, y); road.pieces.push({ name, d: level(t), pts: TR, devs: B.devices.slice(d0), objs: B.sync.slice(s0) }); TR = null;
       scenery(u - 6, y);
       const lastOne = i === list.length - 1;
-      if ((i % 2 === 1 && !lastOne) || (lastOne && t < NS - 1)) { bend = -bend; u = rest(u, y, lastOne ? 10 : 8, bend * (0.3 + r() * 0.35)); }
+      if (((plan || i % 2 === 1) && !lastOne) || (lastOne && t < NS - 1)) { bend = -bend; u = rest(u, y, lastOne ? 10 : 8, bend * (0.3 + r() * 0.35)); }
     });
     if (t === 1 && canZip) { const res = P.zip(u, y); u = res.u; y = res.y; }
   });
