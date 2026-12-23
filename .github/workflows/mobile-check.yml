@@ -4,6 +4,7 @@ on:
     branches: [mobil]
 permissions:
   contents: read
+  actions: read
 defaults:
   run:
     shell: bash
@@ -61,12 +62,8 @@ jobs:
               for i in range(0, len(s), 3000): print('IMG ' + f[:-4] + ' ' + s[i:i + 3000])
           PY
   iphone:
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-15-intel]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
@@ -86,22 +83,48 @@ jobs:
           npx cap sync ios > /dev/null
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -3
       - name: Check
-        timeout-minutes: 20
         run: |
+          set +e
+          lim() { local s=$1; shift; "$@" < /dev/null & local p=$!; ( sleep "$s"; kill -9 $p ) > /dev/null 2>&1 & local w=$!; wait $p; local r=$?; kill $w > /dev/null 2>&1; return $r; }
           PHONE=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
-          xcrun simctl list devices available | grep "$PHONE"
-          xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b > /dev/null
-          xcrun simctl install "$PHONE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
-          sleep 20
-          (xcrun simctl launch --console-pty "$PHONE" com.miava.paytak > ios.log 2>&1 &)
-          for i in $(seq 1 420); do
-            for n in $(grep -aoE 'PKCHECK PICTURE [a-z]+' ios.log | awk '{print $3}'); do [ -f "i-$n.png" ] || xcrun simctl io "$PHONE" screenshot "i-$n.png" > /dev/null 2>&1; done
+          { xcodebuild -version; xcrun simctl list devices available | grep "$PHONE"; } | tee about.txt
+          lim 60 xcrun simctl boot "$PHONE"; lim 300 xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          lim 120 xcrun simctl install "$PHONE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          nohup xcrun simctl launch --console-pty "$PHONE" com.miava.paytak > ios.log 2>&1 < /dev/null &
+          END=$((SECONDS + 720))
+          while [ $SECONDS -lt $END ]; do
+            for n in $(grep -aoE 'PKCHECK PICTURE [a-z]+' ios.log | awk '{print $3}'); do [ -f "i-$n.png" ] || lim 40 xcrun simctl io "$PHONE" screenshot "i-$n.png" > /dev/null 2>&1; done
             grep -aq 'PKCHECK END' ios.log && break; sleep 2
           done
-          [ -f i-menu.png ] || xcrun simctl io "$PHONE" screenshot i-last.png
-          xcrun simctl terminate "$PHONE" com.miava.paytak || true; xcrun simctl shutdown all || true; pkill -f 'simctl launch' || true
-          grep -a 'PKCHECK' ios.log | cut -c1-900; echo "--- other log"; grep -av 'PKCHECK' ios.log | head -30 | cut -c1-260
-      - name: Pictures
+          [ -f i-menu.png ] || lim 40 xcrun simctl io "$PHONE" screenshot i-last.png > /dev/null 2>&1
+          for f in i-*.png; do sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "${f%.png}.jpg" > /dev/null; done
+          pkill -9 -f 'simctl launch'; ls -la i-* ios.log
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-check
+          path: |
+            ios.log
+            about.txt
+            i-*.jpg
+      - name: Stop the simulator
         if: always()
         run: |
-          for f in i-*.png; do [ -f "$f" ] || continue; sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "${f%.png}.jpg" > /dev/null; base64 -i "${f%.png}.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/IMG ${f%.png} /"; echo; done
+          (sleep 25; pkill -9 -f simctl) > /dev/null 2>&1 &
+          xcrun simctl shutdown all < /dev/null; pkill -9 -f CoreSimulator; pkill -9 Simulator; true
+
+  # reads the iPhone results from the side: the Mac sometimes needs very long to say goodbye
+  iphone-results:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in $(seq 1 220); do
+            ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[]|select(.name=="iphone-check")|.id'); [ -n "$ID" ] && break; sleep 10
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > r.zip && unzip -o -q r.zip && cat about.txt
+          grep -a 'PKCHECK' ios.log | cut -c1-900; echo "--- other log"; grep -av 'PKCHECK' ios.log | head -40 | cut -c1-260
+          for f in i-*.jpg; do base64 -w 3000 "$f" | sed "s/^/IMG ${f%.jpg} /"; done
