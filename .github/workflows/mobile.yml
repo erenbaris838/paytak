@@ -58,11 +58,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           IMAGE='system-images;android-35;google_apis;x86_64' BIN="$ANDROID_HOME/cmdline-tools/latest/bin" ADB="$ANDROID_HOME/platform-tools/adb"
+          # the tool that makes the phone and the one that runs it look in different folders unless told
+          export ANDROID_AVD_HOME="$HOME/.android/avd" && mkdir -p "$ANDROID_AVD_HOME"
           (yes || true) | "$BIN/sdkmanager" "$IMAGE" emulator platform-tools > /dev/null
           echo no | "$BIN/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7 > /dev/null
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
-          "$ADB" wait-for-device
-          until [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          timeout 420 bash -c '"$0" wait-for-device; until [ "$("$0" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' "$ADB" || { tail -40 emulator.log; exit 1; }
           "$ADB" install Paytak-Test.apk
           "$ADB" shell am start -W -n com.miava.paytak.test/com.miava.paytak.MainActivity
           sleep 75
