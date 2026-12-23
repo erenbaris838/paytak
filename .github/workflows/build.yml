@@ -11,18 +11,47 @@ concurrency:
   group: build
   cancel-in-progress: true
 jobs:
-  vendor:
+  # a whole version can come as one zip next to the code: unpack it, check every file, commit it
+  unpack:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Fetch three.js 0.170.0, Rapier 0.19.3 and PeerJS 1.5.4
+        with:
+          ref: main
+      - name: Unpack a version that came as a zip
         run: |
           set -e
-          npm pack three@0.170.0 @dimforge/rapier3d-compat@0.19.3 peerjs@1.5.4 > /dev/null
-          mkdir -p t/a t/b t/c vendor/addons/postprocessing vendor/addons/shaders vendor/addons/math vendor/addons/geometries vendor/addons/environments vendor/addons/utils
+          f=$(ls *.zip drop/*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$f" ]; then echo "nothing to unpack"; exit 0; fi
+          mkdir /tmp/v && unzip -q "$f" -d /tmp/v
+          (cd /tmp/v && sha256sum -c --quiet SHA256SUMS && echo "all files are complete")
+          cp /tmp/v/MESSAGE /tmp/message && rm /tmp/v/SHA256SUMS /tmp/v/MESSAGE
+          git rm -q --ignore-unmatch '*.zip'
+          rsync -a --exclude .github/workflows /tmp/v/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -F /tmp/message
+          git push
+
+  vendor:
+    needs: unpack
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Fetch three.js 0.170.0, Rapier 0.19.3, PeerJS 1.5.4 and the Nunito font
+        run: |
+          set -e
+          npm pack three@0.170.0 @dimforge/rapier3d-compat@0.19.3 peerjs@1.5.4 @fontsource-variable/nunito@5.3.1 > /dev/null
+          mkdir -p t/a t/b t/c t/d vendor/fonts vendor/addons/postprocessing vendor/addons/shaders vendor/addons/math vendor/addons/geometries vendor/addons/environments vendor/addons/utils
           tar xzf three-0.170.0.tgz -C t/a
           tar xzf dimforge-rapier3d-compat-0.19.3.tgz -C t/b
           tar xzf peerjs-1.5.4.tgz -C t/c
+          tar xzf fontsource-variable-nunito-5.3.1.tgz -C t/d
+          for f in latin latin-ext cyrillic; do cp t/d/package/files/nunito-$f-wght-normal.woff2 vendor/fonts/; done
+          cp t/d/package/LICENSE vendor/LICENSE-nunito.txt
           J=t/a/package/examples/jsm
           cp t/a/package/build/three.module.min.js vendor/
           cp t/b/package/rapier.mjs vendor/
@@ -43,10 +72,38 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add vendor
-          if git diff --cached --quiet; then echo "vendor up to date"; else git commit -m "Add three.js 0.170.0, Rapier 0.19.3 and PeerJS 1.5.4" && git push; fi
+          if git diff --cached --quiet; then echo "vendor up to date"; else git commit -m "Vendor files: three.js, Rapier, PeerJS, Nunito" && git push; fi
+
+  # one picture per level for the cards in the menu, made only when a level has none yet
+  cards:
+    needs: vendor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Take level pictures
+        run: |
+          if python .github/store/cards.py --check; then echo "every level has its picture"; exit 0; fi
+          pip install playwright pillow
+          python -m playwright install --with-deps chromium
+          python -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1 &
+          sleep 2
+          APP=http://localhost:8765/ python .github/store/cards.py
+          ls -la cards
+      - name: Commit level pictures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cards || true
+          if git diff --cached --quiet; then echo "nothing new"; else git commit -m "Pictures for the level cards" && git pull --rebase && git push; fi
 
   deploy:
-    needs: [vendor, desktop, publish-shots]
+    needs: [vendor, cards, desktop]
     if: always() && needs.vendor.result == 'success'
     runs-on: ubuntu-24.04
     environment:
@@ -156,7 +213,8 @@ jobs:
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" store-assets
 
   desktop:
-    needs: vendor
+    needs: [vendor, cards]
+    if: always() && needs.vendor.result == 'success'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -174,7 +232,9 @@ jobs:
         run: |
           pip install pillow
           mkdir -p desktop/web desktop/build
-          cp index.html lang.js lang2.js lang3.js lang4.js lang5.js lang6.js lang7.js lang8.js lang9.js lang10.js lang11.js lang12.js lang13.js lang14.js main.js gfx.js world.js levels.js levels2.js puzzles.js story.js custom.js openworld.js survival.js weather.js skyroad.js wildmap.js wilds.js nature.js fauna.js islandmap.js vehicle.js input.js audio.js net.js hideseek.js manifest.webmanifest icon.svg privacy.html desktop/web/
+          cp index.html ui.css *.js manifest.webmanifest icon.svg privacy.html desktop/web/ && rm -f desktop/web/sw.js
+          if [ -d cards ]; then cp -r cards desktop/web/cards; fi
+          if [ -d voice ]; then cp -r voice desktop/web/voice; fi
           cp -r vendor desktop/web/vendor
           python .github/store/icons.py desktop/web
           cp desktop/web/icon-512.png desktop/build/icon.png
@@ -184,6 +244,9 @@ jobs:
         shell: bash
         run: |
           npm install --no-audit --no-fund
+          # voice chat: the Store package has to say that it can use the microphone
+          sed -i 's#<rescap:Capability Name="runFullTrust"/>#<rescap:Capability Name="runFullTrust"/>\n    <DeviceCapability Name="microphone"/>#' node_modules/app-builder-lib/templates/appx/appxmanifest.xml
+          grep -n microphone node_modules/app-builder-lib/templates/appx/appxmanifest.xml
           npx electron-builder --win --x64 --publish never
           ls -la dist
       - name: Bundle the Store package (appxbundle)
