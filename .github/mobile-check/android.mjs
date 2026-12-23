@@ -21,6 +21,7 @@ const shot = n => writeFileSync(n + '.png', execFileSync(ADB, ['exec-out', 'scre
 const top = () => (adb('shell', 'dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*/) || [''])[0];
 const step = async (n, f) => { try { await f(); } catch (e) { check(n, false, String(e.message || e).slice(0, 300)); } };
 
+adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
 adb('logcat', '-c'); say(adb('shell', 'am', 'start', '-W', '-n', ACT).replace(/\s+/g, ' '));
 let p = await app();
 check('the game starts', await until(p, '!!(window.__pk && __pk.world())', 240000) != null);
@@ -50,10 +51,17 @@ await step('home', async () => {
 });
 await step('share', async () => {
   await p.eval(`(()=>{window.__s=navigator.share({title:'Paytak',text:'Test '+location.origin+location.pathname}).then(()=>'shared',e=>'closed: '+(e&&e.message));return 1})()`); await sleep(5000);
-  const t = top(); check('sharing opens the phone\'s share sheet', /chooser|resolver|sharesheet|intentresolver/i.test(t), t); shot('a4-share'); adb('shell', 'input', 'keyevent', 'BACK'); await sleep(2500);
+  const t = top(); check('sharing opens the phone\'s share sheet', /chooser|resolver|sharesheet|intentresolver/i.test(t), t); shot('a4-share'); adb('shell', 'input', 'keyevent', 'BACK'); await sleep(2500); const u = top(); check('back closes the share sheet and returns to the game', u.includes('com.miava.paytak'), u);
 });
 await step('clipboard', async () => check('copying a link works', await p.eval(`navigator.clipboard.writeText(location.origin+location.pathname+'?join=ABCDE').then(()=>'ok',e=>String(e&&e.message||e))`) === 'ok'));
 await step('camera', async () => { adb('shell', 'pm', 'grant', PKG, 'android.permission.CAMERA'); say('camera for the photo face:', await p.eval(`navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}}).then(s=>{const t=s.getVideoTracks()[0].label;s.getTracks().forEach(x=>x.stop());return 'ok '+t},e=>e.name+' '+e.message)`)); });
+await step('outside link', async () => {
+  await p.eval(`__pk.goMenu()`); await sleep(2000); await p.eval(`document.querySelector('#bAbout').click()`); await sleep(800);
+  const at = await p.eval(`(()=>{const r=document.querySelector('a[href="privacy.html"]').getBoundingClientRect();return [(r.left+r.width/2+(screen.width-innerWidth))*devicePixelRatio,(r.top+r.height/2)*devicePixelRatio].map(Math.round)})()`);
+  adb('shell', 'input', 'tap', String(at[0]), String(at[1])); await sleep(6000); const t = top(); check('the privacy page opens in the browser, not over the game', !t.includes('com.miava.paytak'), t);
+  adb('shell', 'am', 'start', '-n', ACT); await sleep(3000); check('and the game is still there', await p.eval(`__pk.App.screen`) === 'about', await p.eval(`__pk.App.screen`));
+  adb('shell', 'input', 'keyevent', 'BACK'); check('back leaves the about page', await until(p, `__pk.App.screen==='menu'`, 10000) != null);
+});
 await step('online', async () => {
   await p.eval(`__pk.goMenu()`); await sleep(2500); await p.eval(`(__pk.onlineScreen(),__pk.hostRoom({pub:false}),1)`);
   const t = await until(p, `__pk.App.screen==='lobby' && !!__pk.App.code`, 45000), code = t == null ? '' : await p.eval(`__pk.App.code`);

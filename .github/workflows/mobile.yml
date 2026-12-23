@@ -65,6 +65,8 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
           timeout 420 bash -c '"$0" wait-for-device; until [ "$("$0" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' "$ADB" || { tail -40 emulator.log; exit 1; }
           "$ADB" install Paytak-Test.apk
+          # Android explains full screen once, on top of the game: not in the picture
+          "$ADB" shell settings put secure immersive_mode_confirmations confirmed
           "$ADB" shell am start -W -n com.miava.paytak.test/com.miava.paytak.MainActivity
           sleep 75
           "$ADB" exec-out screencap -p > android.png
