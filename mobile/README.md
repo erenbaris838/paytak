@@ -8,7 +8,7 @@ Bu klasör oyunu Android ve iPhone uygulamasına çevirir. Oyunun kodu burada du
 
 ## Derleme
 
-GitHub, `main` dalına her yüklemede iki uygulamayı da derler (`.github/workflows/mobile.yml`). En yeni Android deneme sürümü hep aynı adreste durur:
+`main` dalına her yüklemede, oyunun kendi derlemesi bitince iki uygulama da derlenir (`.github/workflows/mobile.yml`). En yeni Android deneme sürümü hep aynı adreste durur:
 
 https://github.com/erenbaris838/paytak/releases/download/mobil-test/Paytak-Test.apk
 

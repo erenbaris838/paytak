@@ -12,14 +12,14 @@ if (!existsSync(join(game, 'index.html'))) fail('no index.html in ' + game);
 
 // Every file of the game ships, so a new level or language file never has to be listed here. Left out: hidden files and
 // what only the website, the Windows app or GitHub uses. (The apps carry all files themselves, so no service worker.)
-const SKIP = new Set(['mobile', 'desktop', 'node_modules', 'store', 'promo', 'sw.js', 'manifest.webmanifest', 'README.md', 'package.json', 'package-lock.json']);
+const SKIP = new Set(['mobile', 'desktop', 'node_modules', 'store', 'promo', 'drop', 'sw.js', 'manifest.webmanifest', 'README.md', 'package.json', 'package-lock.json']);
 const TEXT = new Set(['.js', '.html', '.css']);
 
 rmSync(www, { recursive: true, force: true });
 let files = 0, bytes = 0;
 (function copy(dir) {
   for (const name of readdirSync(dir)) {
-    if (name.startsWith('.') || (dir === game && SKIP.has(name))) continue;
+    if (name.startsWith('.') || name.endsWith('.zip') || (dir === game && SKIP.has(name))) continue;
     const from = join(dir, name);
     if (statSync(from).isDirectory()) { copy(from); continue; }
     let to = join(www, relative(game, from));

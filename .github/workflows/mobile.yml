@@ -1,9 +1,13 @@
 name: Android and iPhone apps
-# Every update of the game on main also builds the apps, so they never fall behind.
+# Every update of the game on main also builds the apps, so they never fall behind. They start when the game's own build is
+# done: by then a version that came as a zip is unpacked and its level pictures are in place.
 on:
+  workflow_run:
+    workflows: ['Build, deploy, screenshots and desktop']
+    types: [completed]
+    branches: [main]
   push:
-    branches: [main, mobil]
-    paths-ignore: ['README.md', 'desktop/**', '.github/store/**']
+    branches: [mobil]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +19,7 @@ defaults:
     shell: bash
 jobs:
   android:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -100,6 +105,7 @@ jobs:
           gh release upload mobil-test Paytak-Test.apk --clobber
 
   iphone:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
