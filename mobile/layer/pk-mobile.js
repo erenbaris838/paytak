@@ -13,9 +13,10 @@
   document.documentElement.classList.add('pk-mobile');
 
   /* ---------------- links, sharing, vibration ---------------- */
-  // Inside the app the page lives at https://localhost. A link sent to a friend has to open the public game instead.
+  // Inside the app the page lives at https://localhost (capacitor://localhost on an iPhone, with or without a slash at the
+  // end). A link sent to a friend has to open the public game instead.
   const publish = s => String(s == null ? '' : s)
-    .split(location.origin + location.pathname).join(SITE).split(location.origin + '/').join(SITE)
+    .split(location.origin + '/').join(SITE).split(location.origin).join(SITE)
     .replace(/https:\/\/apps\.microsoft\.com\/detail\/\w+/g, SITE);
   if (plug.Share) define('share', (d = {}) => {
     const text = publish(d.text), url = publish(d.url);

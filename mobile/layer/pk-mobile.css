@@ -1,5 +1,7 @@
 /* Phone layer for Paytak: added by build-web.mjs, only inside the Android and iPhone apps. */
 .pk-mobile, .pk-mobile body { -webkit-touch-callout: none; overscroll-behavior: none; }
+/* an iPhone lying on its side enlarges small text by itself, which breaks the panels */
+.pk-mobile { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* the menu button in the corner is enough: the second one in the middle sat under the held item in survival */
 .pk-mobile #tPause { display: none; }
