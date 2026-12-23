@@ -16,12 +16,28 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: game
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: mobile/android/**/*.gradle*
+      - name: Build this commit
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund > /dev/null
+          node build-web.mjs --game ../game && npx cap sync android > /dev/null
+          (cd android && sh ./gradlew assembleDebug --no-daemon --console=plain -q)
+          cp android/app/build/outputs/apk/debug/app-debug.apk ../Paytak-Test.apk
       - name: Phone
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           pip install -q --break-system-packages pillow
-          curl -sSL -o Paytak-Test.apk https://github.com/erenbaris838/paytak/releases/download/mobil-test/Paytak-Test.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner" verify --print-certs Paytak-Test.apk | head -4
           "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2" dump badging Paytak-Test.apk | grep -E "^package|sdkVersion|targetSdk|application-label:|uses-permission|uses-feature|launchable"
           IMAGE='system-images;android-35;google_apis;x86_64' BIN="$ANDROID_HOME/cmdline-tools/latest/bin" ADB="$ANDROID_HOME/platform-tools/adb"
@@ -44,3 +60,47 @@ jobs:
               im = Image.open(f).convert('RGB'); im.thumbnail((1100, 1100)); b = io.BytesIO(); im.save(b, 'JPEG', quality=72); s = base64.b64encode(b.getvalue()).decode()
               for i in range(0, len(s), 3000): print('IMG ' + f[:-4] + ' ' + s[i:i + 3000])
           PY
+  iphone:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: game
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Build
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund > /dev/null
+          node build-web.mjs --game ../game
+          cp ../.github/mobile-check/iphone.js www/check.js
+          perl -0pi -e 's#</body>#<script src="check.js"></script></body>#' www/index.html
+          npx cap sync ios > /dev/null
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -3
+      - name: Check
+        timeout-minutes: 20
+        run: |
+          PHONE=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcrun simctl list devices available | grep "$PHONE"
+          xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          xcrun simctl install "$PHONE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          sleep 20
+          (xcrun simctl launch --console-pty "$PHONE" com.miava.paytak > ios.log 2>&1 &)
+          for i in $(seq 1 420); do
+            for n in $(grep -aoE 'PKCHECK PICTURE [a-z]+' ios.log | awk '{print $3}'); do [ -f "i-$n.png" ] || xcrun simctl io "$PHONE" screenshot "i-$n.png" > /dev/null 2>&1; done
+            grep -aq 'PKCHECK END' ios.log && break; sleep 2
+          done
+          [ -f i-menu.png ] || xcrun simctl io "$PHONE" screenshot i-last.png
+          grep -a 'PKCHECK' ios.log | cut -c1-900; echo "--- other log"; grep -av 'PKCHECK' ios.log | head -30 | cut -c1-260
+      - name: Pictures
+        if: always()
+        run: |
+          for f in i-*.png; do [ -f "$f" ] || continue; sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "${f%.png}.jpg" > /dev/null; base64 -i "${f%.png}.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/IMG ${f%.png} /"; echo; done

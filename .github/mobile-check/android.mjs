@@ -48,7 +48,7 @@ await step('back', async () => {
   adb('shell', 'input', 'keyevent', 'BACK'); check('back button closes it', await until(p, `__pk.App.screen==='game'`, 15000) != null);
 });
 await step('home', async () => {
-  adb('shell', 'input', 'keyevent', 'HOME'); await sleep(3000); adb('shell', 'am', 'start', '-n', ACT); await sleep(4000);
+  adb('shell', 'input', 'keyevent', 'HOME'); await sleep(2500); adb('shell', 'am', 'start', '-n', ACT); await until(p, `__pk.App.screen==='pause'`, 20000);
   check('coming back from the home screen finds the game paused', await p.eval(`__pk.App.screen`) === 'pause', await p.eval(`__pk.App.screen`));
 });
 await step('share', async () => {
@@ -65,7 +65,10 @@ await step('outside link', async () => {
   adb('shell', 'input', 'keyevent', 'BACK'); check('back leaves the about page', await until(p, `__pk.App.screen==='menu'`, 10000) != null);
 });
 await step('online', async () => {
-  await p.eval(`__pk.goMenu()`); await sleep(2500); await p.eval(`(__pk.onlineScreen(),__pk.hostRoom({pub:false}),1)`);
+  await p.eval(`__pk.goMenu()`); await sleep(2500);
+  // the virtual phone draws two pictures a second: draw far fewer pixels, so that it has time to answer a friend
+  await p.eval(`(()=>{const g=__pk.gfx();g.wantPR=()=>0.2;g.updatePR();return 1})()`); await sleep(3000); say('page answers in ms', await (async () => { const t = Date.now(); await p.eval('1'); return Date.now() - t; })());
+  await p.eval(`(__pk.onlineScreen(),__pk.hostRoom({pub:false}),1)`);
   const t = await until(p, `__pk.App.screen==='lobby' && !!__pk.App.code`, 45000), code = t == null ? '' : await p.eval(`__pk.App.code`);
   check('the app opens an online room', !!code, await p.eval(`__pk.App.screen`)); await sleep(1500); shot('a5-room');
   if (!code) return;

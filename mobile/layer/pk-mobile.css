@@ -23,6 +23,32 @@
 .pk-mobile #chat { top: calc(max(12px, env(safe-area-inset-top)) + 48px); bottom: auto; width: min(360px, 44vw); display: flex; flex-direction: column-reverse; }
 .pk-mobile body.svon #chat { left: calc(max(14px, env(safe-area-inset-left)) + 232px); }
 
+/* a phone lying on its side is short: tighter panels need little or no scrolling, buttons stay finger-sized */
+@media (max-height: 520px) {
+  .pk-mobile #ui { padding-top: 10px; padding-bottom: 10px; }
+  .pk-mobile .panel { padding: 15px 20px 13px; max-height: calc(100vh - 20px); }
+  .pk-mobile .panel h2 { margin: 0 0 7px; font-size: 22px; }
+  .pk-mobile .panel h3 { margin: 8px 0 5px; }
+  .pk-mobile .panel .btn { margin: 4px 0; padding: 8px 14px; min-height: 43px; font-size: 15.5px; }
+  .pk-mobile .panel .small { margin-top: 6px; line-height: 1.4; }
+  .pk-mobile .panel .code { margin: 3px 0; padding: 5px; font-size: 30px; }
+  .pk-mobile .panel .plist { gap: 5px; margin: 5px 0 7px; }
+  .pk-mobile .panel .pl { padding: 6px 12px; }
+  .pk-mobile .panel input.codein { margin: 4px 0; padding: 7px; font-size: 27px; }
+}
+
+/* online, rooms and survival: two columns; a room's code and its link share the first line, explanations go last */
+@media (max-height: 520px) and (min-width: 560px) {
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: min(680px, 100%); }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)) > * { flex: 1 0 100%; order: 2; margin: 0 !important; }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)) > :is(.btn, .codein) { flex: 1 1 40%; width: auto; min-width: 0; }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)) .btn { margin: 0; }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)) .plist { grid-template-columns: 1fr 1fr; }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)):has(> .code) > .small { order: 3; }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)):has(> .code) > h2 { flex: 0 0 auto; order: 1; }
+  .pk-mobile .panel:has(> :is(#bCopy, #bQuick, #bSvX)):not(:has(> #bRes)):has(> .code) > :is(.code, #bCopy) { flex: 1 1 30%; order: 1; }
+}
+
 /* the main menu and the pause menu of version 12 are tall lists: on a phone lying on its side everything fits at once */
 @media (max-height: 520px) and (min-width: 560px) {
   .pk-mobile .panel:has(> .row > #bStory) { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; width: min(700px, 100%); padding: 12px 18px 10px; align-content: center; }

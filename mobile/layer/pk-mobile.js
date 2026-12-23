@@ -51,10 +51,13 @@
   }
   if (plug.App) plug.App.addListener('backButton', back);
   // a call or another app: come back to the pause menu, not into the middle of a jump (online games go on)
-  document.addEventListener('visibilitychange', () => {
+  const away = () => {
     const a = app();
-    if (document.hidden && a && a.screen === 'game' && (a.mode === 'solo' || a.mode === 'local') && pk().openPause) pk().openPause();
-  });
+    if (a && a.screen === 'game' && (a.mode === 'solo' || a.mode === 'local') && pk().openPause) pk().openPause();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
+  // Android reports this at once; the page only hears about it when it is fully covered, which a quick switch never does
+  if (plug.App) plug.App.addListener('pause', away);
 
   /* ---------------- touch ---------------- */
   const touch = $('#touch'), stick = $('#stick');
