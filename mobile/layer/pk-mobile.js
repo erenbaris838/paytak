@@ -97,6 +97,11 @@
     chip.prepend(b);
     setInterval(() => { const a = app(); b.hidden = !(a && pk().openChat && (a.mode === 'host' || a.mode === 'client')); }, 400);
   }
+  // and the room screen need not mention the Enter key
+  const ui = $('#ui');
+  if (ui) new MutationObserver(() => {
+    for (const e of ui.querySelectorAll('.panel > .small')) if (e.textContent.startsWith('💬')) e.hidden = true;
+  }).observe(ui, { childList: true });
 
   /* ---------------- sharper picture ---------------- */
   // A phone packs two or three screen pixels into every page pixel. The game's low setting draws only one of them, which

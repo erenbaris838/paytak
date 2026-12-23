@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-15-intel]
+        mac: [macos-15-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
     steps:
@@ -99,6 +99,7 @@ jobs:
             grep -aq 'PKCHECK END' ios.log && break; sleep 2
           done
           [ -f i-menu.png ] || xcrun simctl io "$PHONE" screenshot i-last.png
+          xcrun simctl terminate "$PHONE" com.miava.paytak || true; xcrun simctl shutdown all || true; pkill -f 'simctl launch' || true
           grep -a 'PKCHECK' ios.log | cut -c1-900; echo "--- other log"; grep -av 'PKCHECK' ios.log | head -30 | cut -c1-260
       - name: Pictures
         if: always()

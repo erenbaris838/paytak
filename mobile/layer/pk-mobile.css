@@ -7,6 +7,8 @@
 /* panels stay clear of the notch */
 .pk-mobile #ui { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 .pk-mobile #ui.left { padding-left: max(4vw, 16px, env(safe-area-inset-left)); }
+/* small links are easy to miss with a finger */
+.pk-mobile .small a { display: inline-block; padding: 10px 12px; margin: -10px -8px; }
 /* an app is always full screen */
 .pk-mobile .field:has(#sFull) { display: none; }
 

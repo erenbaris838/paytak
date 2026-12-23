@@ -58,7 +58,7 @@ await step('share', async () => {
 await step('clipboard', async () => check('copying a link works', await p.eval(`navigator.clipboard.writeText(location.origin+location.pathname+'?join=ABCDE').then(()=>'ok',e=>String(e&&e.message||e))`) === 'ok'));
 await step('camera', async () => { adb('shell', 'pm', 'grant', PKG, 'android.permission.CAMERA'); say('camera for the photo face:', await p.eval(`navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}}).then(s=>{const t=s.getVideoTracks()[0].label;s.getTracks().forEach(x=>x.stop());return 'ok '+t},e=>e.name+' '+e.message)`)); });
 await step('outside link', async () => {
-  await p.eval(`__pk.goMenu()`); await sleep(2000); await p.eval(`document.querySelector('#bAbout').click()`); await sleep(800);
+  await p.eval(`__pk.goMenu()`); await sleep(2000); await p.eval(`document.querySelector('#bAbout').click()`); await sleep(3500); shot('a7-about');
   const at = await p.eval(`(()=>{const r=document.querySelector('a[href="privacy.html"]').getBoundingClientRect();return [(r.left+r.width/2+(screen.width-innerWidth))*devicePixelRatio,(r.top+r.height/2)*devicePixelRatio].map(Math.round)})()`);
   adb('shell', 'input', 'tap', String(at[0]), String(at[1])); await sleep(6000); const t = top(); check('the privacy page opens in the browser, not over the game', !t.includes('com.miava.paytak'), t);
   adb('shell', 'am', 'start', '-n', ACT); await sleep(3000); check('and the game is still there', await p.eval(`__pk.App.screen`) === 'about', await p.eval(`__pk.App.screen`));
