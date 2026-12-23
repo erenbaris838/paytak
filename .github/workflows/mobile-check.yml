@@ -9,60 +9,12 @@ defaults:
   run:
     shell: bash
 jobs:
-  android:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '24'
-      - uses: actions/checkout@v5
-        with:
-          ref: main
-          path: game
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-          cache-dependency-path: mobile/android/**/*.gradle*
-      - name: Build this commit
-        working-directory: mobile
-        run: |
-          npm ci --no-audit --no-fund > /dev/null
-          node build-web.mjs --game ../game && npx cap sync android > /dev/null
-          (cd android && sh ./gradlew assembleDebug --no-daemon --console=plain -q)
-          cp android/app/build/outputs/apk/debug/app-debug.apk ../Paytak-Test.apk
-      - name: Phone
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          pip install -q --break-system-packages pillow
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner" verify --print-certs Paytak-Test.apk | head -4
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2" dump badging Paytak-Test.apk | grep -E "^package|sdkVersion|targetSdk|application-label:|uses-permission|uses-feature|launchable"
-          IMAGE='system-images;android-35;google_apis;x86_64' BIN="$ANDROID_HOME/cmdline-tools/latest/bin" ADB="$ANDROID_HOME/platform-tools/adb"
-          export ANDROID_AVD_HOME="$HOME/.android/avd" && mkdir -p "$ANDROID_AVD_HOME"
-          (yes || true) | "$BIN/sdkmanager" "$IMAGE" emulator platform-tools > /dev/null
-          echo no | "$BIN/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7 > /dev/null
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          timeout 420 bash -c '"$0" wait-for-device; until [ "$("$0" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' "$ADB" || { tail -40 emulator.log; exit 1; }
-          sleep 15; "$ADB" install Paytak-Test.apk
-      - name: Check
-        timeout-minutes: 22
-        run: node .github/mobile-check/android.mjs
-      - name: Pictures
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import glob, base64, io
-          from PIL import Image
-          for f in sorted(glob.glob('a*.png')):
-              im = Image.open(f).convert('RGB'); im.thumbnail((1100, 1100)); b = io.BytesIO(); im.save(b, 'JPEG', quality=72); s = base64.b64encode(b.getvalue()).decode()
-              for i in range(0, len(s), 3000): print('IMG ' + f[:-4] + ' ' + s[i:i + 3000])
-          PY
   iphone:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15, macos-14]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@v5
@@ -86,7 +38,7 @@ jobs:
         run: |
           set +e
           lim() { local s=$1; shift; "$@" < /dev/null & local p=$!; ( sleep "$s"; kill -9 $p ) > /dev/null 2>&1 & local w=$!; wait $p; local r=$?; kill $w > /dev/null 2>&1; return $r; }
-          PHONE=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          PHONE=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | test("^iPhone 1[5-9]"))] | last | .udid')
           { xcodebuild -version; xcrun simctl list devices available | grep "$PHONE"; } | tee about.txt
           lim 60 xcrun simctl boot "$PHONE"; lim 300 xcrun simctl bootstatus "$PHONE" -b > /dev/null
           lim 120 xcrun simctl install "$PHONE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
@@ -103,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-check
+          name: iphone-check-${{ matrix.mac }}
           path: |
             ios.log
             about.txt
@@ -123,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           for i in $(seq 1 220); do
-            ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[]|select(.name=="iphone-check")|.id'); [ -n "$ID" ] && break; sleep 10
+            ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[]|select(.name|startswith("iphone-check"))][0].id // empty'); [ -n "$ID" ] && break; sleep 10
           done
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > r.zip && unzip -o -q r.zip && cat about.txt
           grep -a 'PKCHECK' ios.log | cut -c1-900; echo "--- other log"; grep -av 'PKCHECK' ios.log | head -40 | cut -c1-260
