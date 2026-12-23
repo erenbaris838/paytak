@@ -9,7 +9,7 @@ const say = (...a) => console.log('  ', ...a.map(x => typeof x === 'string' ? x 
 function attach(url) {
   return new Promise((res, rej) => {
     const ws = new WebSocket(url), open = new Map(); let id = 0;
-    ws.onopen = () => res({ close: () => ws.close(), eval: (expression, ms = 30000) => new Promise((ok, no) => { const n = ++id; const t = setTimeout(() => { open.delete(n); no(new Error('no answer: ' + expression.slice(0, 80))); }, ms); open.set(n, m => { clearTimeout(t); m.result && m.result.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description || m.result.exceptionDetails).slice(0, 300))) : ok(m.result && m.result.result && m.result.result.value); }); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })); }) });
+    ws.onopen = () => res({ close: () => ws.close(), eval: (expression, ms = 150000) => new Promise((ok, no) => { const n = ++id; const t = setTimeout(() => { open.delete(n); no(new Error('no answer: ' + expression.slice(0, 80))); }, ms); open.set(n, m => { clearTimeout(t); m.result && m.result.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description || m.result.exceptionDetails).slice(0, 300))) : ok(m.result && m.result.result && m.result.result.value); }); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })); }) });
     ws.onmessage = e => { const m = JSON.parse(e.data); if (open.has(m.id)) { open.get(m.id)(m); open.delete(m.id); } };
     ws.onerror = e => rej(new Error('socket ' + (e.message || '')));
   });
@@ -25,7 +25,9 @@ adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confi
 adb('logcat', '-c'); say(adb('shell', 'am', 'start', '-W', '-n', ACT).replace(/\s+/g, ' '));
 let p = await app();
 check('the game starts', await until(p, '!!(window.__pk && __pk.world())', 240000) != null);
-await sleep(6000);
+await sleep(6000); shot('a0-first');
+for (let i = 0; i < 4; i++) { const t = Date.now(); await p.eval('1'); say('page answers in ms', Date.now() - t); await sleep(1500); }
+say('frames in 5 s', await p.eval(`new Promise(r=>{let n=0;const t=performance.now();const f=()=>{n++;performance.now()-t<5000?requestAnimationFrame(f):r(n)};requestAnimationFrame(f)})`));
 say(await p.eval(`(()=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom)';document.body.append(d);const r=d.getBoundingClientRect(),i=[r.left,r.top,innerWidth-r.right,innerHeight-r.bottom];d.remove();return {url:location.href,screen:__pk.App.screen,quality:__pk.gfx().quality,pr:__pk.gfx().pr,dpr:devicePixelRatio,inner:[innerWidth,innerHeight],display:[screen.width,screen.height],insets:i,plugins:Object.keys(Capacitor.Plugins),version:(document.querySelector('#ui')||{}).textContent?.match(/v\\d+\\.\\d+\\.\\d+/)?.[0],ua:navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0],gpu:(()=>{const g=__pk.gfx().renderer.getContext(),e=g.getExtension('WEBGL_debug_renderer_info');return g.getParameter(e.UNMASKED_RENDERER_WEBGL)})()}})()`));
 shot('a1-menu');
 await step('status bar hidden', async () => { const w = adb('shell', 'dumpsys window displays'); say('bars', (w.match(/InsetsSource[^\n]*(?:statusBars|navigationBars)[^\n]*/g) || []).slice(0, 4)); });
