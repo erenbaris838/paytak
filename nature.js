@@ -128,7 +128,7 @@ export function realTerrain(T, theme, o = {}) {
     const x = pos[k * 3], h = pos[k * 3 + 1], z = pos[k * 3 + 2], ny = nrm.getY(k);
     const n1 = h2f(x * 0.021, z * 0.021), n2 = h2f(x * 0.11 + 7, z * 0.11 - 3);
     let rock = Math.max(sst(0.84, 0.66, ny), sst(snowLine - 18, snowLine + 6, h) * 0.55 * sst(0.95, 0.75, ny));
-    let sand = h < 2.4 ? sst(2.4, 1.0, h + (n2 - 0.5) * 0.8) : 0; if (h < -0.2) sand = 1;
+    let sand = h < 2.4 ? sst(2.4, 1.0, h + (n2 - 0.5) * 0.8) : 0; if (h < -0.2) sand = 1; if (T.sand) sand = Math.max(sand, T.sand(x, z, h, n2));
     let snow = sst(snowLine - 4, snowLine + 8, h + (n1 - 0.5) * 8) * sst(0.62, 0.8, ny);
     let dirt = Math.min(1, forest(x, z) * 0.85 + sst(0.68, 0.86, n2) * 0.5) * (1 - sand);
     if (T.paint2) { const p = T.paint2(x, z, h); if (p) { dirt = Math.max(dirt, p[0] || 0); rock = Math.max(rock, p[1] || 0); sand = Math.max(sand, p[2] || 0); } }
@@ -162,10 +162,9 @@ export function grassCarpet(T, densFn, opts = {}) {
     for (const [hh, w] of lv) { const bz = hh * hh * lean; pos.push(ox - ca * w / 2 + sa * bz, hh, oz + sa * w / 2 + ca * bz, ox + ca * w / 2 + sa * bz, hh, oz - sa * w / 2 + ca * bz); uv.push(0, hh, 1, hh); }
     pos.push(ox + sa * lean * 1.1, 1, oz + ca * lean * 1.1); uv.push(0.5, 1);
     for (let i = 0; i < 2; i++) { const q = base + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } idx.push(base + 4, base + 5, base + 6); }
-  const geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => i % 3 === 1 ? 1 : 0), 3)); geo.setIndex(idx);
-  const off = new Float32Array(count * 4), r = mulberry(91), side = Math.sqrt(count), step = R * 2 / side;
-  for (let i = 0; i < count; i++) { const gx = i % side, gz = Math.floor(i / side); off[i * 4] = -R + (gx + r()) * step; off[i * 4 + 1] = -R + (gz + r()) * step; off[i * 4 + 2] = r(); off[i * 4 + 3] = r(); }
-  geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4)); geo.instanceCount = count;
+  // the carpet lies in 6 x 6 squares: only those in front of the camera are drawn, and the farther ones with fewer blades
+  const K = 6, sq = R * 2 / K, per = Math.round(count / (K * K)), r = mulberry(91), base = { position: new THREE.Float32BufferAttribute(pos, 3), uv: new THREE.Float32BufferAttribute(uv, 2), normal: new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => i % 3 === 1 ? 1 : 0), 3) }, index = new THREE.Uint16BufferAttribute(idx, 1), squares = [];
+  for (let c = 0; c < K * K; c++) { const x0 = -R + (c % K) * sq, z0 = -R + Math.floor(c / K) * sq, off = new Float32Array(per * 4); for (let i = 0; i < per; i++) { off[i * 4] = x0 + r() * sq; off[i * 4 + 1] = z0 + r() * sq; off[i * 4 + 2] = r(); off[i * 4 + 3] = r(); } const g = new THREE.InstancedBufferGeometry(); for (const k in base) g.setAttribute(k, base[k]); g.setIndex(index); g.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4)); g.instanceCount = per; squares.push({ g, x: x0 + sq / 2, z: z0 + sq / 2 }); }
   const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide });
   const U = { uCam: { value: new THREE.Vector3() }, uH: { value: hTex }, uD: { value: dTex }, uB: { value: new THREE.Vector4(T.x0, T.z0, T.size, S) }, uR: { value: R }, uC1: { value: new THREE.Color(opts.c1 || '#3f5d22') }, uC2: { value: new THREE.Color(opts.c2 || '#8aa04a') }, uDry: { value: new THREE.Color('#b5a866') } };
   mat.onBeforeCompile = sh => {
@@ -192,9 +191,14 @@ export function grassCarpet(T, densFn, opts = {}) {
   };
   mat.customProgramCacheKey = () => 'grassCarpet';
   weatherize(mat);
-  const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; m.userData.noBatch = true; m.renderOrder = 1;
-  m.userData.follow = cam => { U.uCam.value.copy(cam.position); };
-  return m;
+  const G = new THREE.Group(), fr = new THREE.Frustum(), pm = new THREE.Matrix4(), sp = new THREE.Sphere(new THREE.Vector3(), Math.hypot(sq * 0.71, 3) + 2.4), span = R * 2; G.userData.noBatch = G.userData.noCull = true;
+  for (const q of squares) { const m = q.m = new THREE.Mesh(q.g, mat); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; m.userData.noBatch = true; m.renderOrder = 1; G.add(m); }
+  G.userData.follow = (cam, all) => { const c = cam.position; U.uCam.value.copy(c); if (cam.projectionMatrix) fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse.copy(cam.matrixWorld).invert()));
+    // (a square on the seam, where the carpet wraps round the camera, lies partly on the one side and partly on the other)
+    for (const q of squares) { const wx = q.x + Math.floor((c.x - q.x) / span + 0.5) * span, wz = q.z + Math.floor((c.z - q.z) / span + 0.5) * span, ex = Math.abs(c.x - wx) > R - sq / 2, ez = Math.abs(c.z - wz) > R - sq / 2, sx = wx + Math.sign(c.x - wx) * span, sz = wz + Math.sign(c.z - wz) * span; let see = false, d = 1e9;
+      for (const [x, z] of ex && ez ? [[wx, wz], [sx, wz], [wx, sz], [sx, sz]] : ex ? [[wx, wz], [sx, wz]] : ez ? [[wx, wz], [wx, sz]] : [[wx, wz]]) { const l = Math.hypot(Math.max(0, Math.abs(c.x - x) - sq / 2), Math.max(0, Math.abs(c.z - z) - sq / 2)); if (l > R) continue; sp.center.set(x, T.at(x, z), z); if (all || !cam.projectionMatrix || fr.intersectsSphere(sp)) { see = true; d = Math.min(d, l); } }
+      q.m.visible = see; if (see) q.g.instanceCount = Math.round(per * Math.max(0.42, Math.min(1, 1.1 - d / R * 0.85))); } };
+  return G;
 }
 
 /* ---------------- textures for trees ---------------- */
@@ -300,7 +304,7 @@ function foliageMat(kind) {
         transformed.z += (cos(uWind * 1.1 + wq.x * 0.2 - wq.z * 0.3) * 0.7 + cos(uWind * 3.7 + wq.y * 1.3 + wq.z) * 0.3) * 0.07 * k; }` + FELL_CODE);
     sh.uniforms.uFellTex = FELL.u; sh.uniforms.uFT = FELL.t; sh.uniforms.uHit = FELL.hit;
     // light that passes through leaves: back-lit cards glow a little
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.08;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.05;\n { vec3 am = ambientLightColor;\n #if NUM_HEMI_LIGHTS > 0\n am += mix(hemisphereLights[0].groundColor, hemisphereLights[0].skyColor, .8);\n #endif\n reflectedLight.indirectDiffuse += diffuseColor.rgb * am * RECIPROCAL_PI * .95;\n #if NUM_DIR_LIGHTS > 0\n float thr = pow(saturate(dot(-geometryViewDir, directionalLights[0].direction)), 2.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.2, 1.25, .5) * directionalLights[0].color * RECIPROCAL_PI * (.16 + .42 * thr);\n #endif\n }');
   };
   m.customProgramCacheKey = () => 'foliage' + kind;
   m.shadowSide = THREE.DoubleSide;

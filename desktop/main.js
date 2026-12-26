@@ -15,7 +15,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 let win;
 function create() {
   const st = loadState();
-  win = new BrowserWindow({ width: 1366, height: 800, minWidth: 900, minHeight: 540, backgroundColor: '#9fd3f5', title: 'Paytak', autoHideMenuBar: true, fullscreen: st.fullscreen !== false,
+  win = new BrowserWindow({ width: 1366, height: 800, minWidth: 900, minHeight: 540, backgroundColor: '#2b2463', title: 'Paytak', autoHideMenuBar: true, fullscreen: st.fullscreen !== false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   Menu.setApplicationMenu(null);
   win.on('enter-full-screen', () => saveState({ fullscreen: true }));

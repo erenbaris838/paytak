@@ -1,21 +1,65 @@
-import { THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh } from './gfx.js';
+import { loadHumans, voiceOf, isBeast, furOf, irisOf, THREE, Gfx, HATS, EYES, ACCS, FITS, FEET, normLook, FACE_RE, boltMesh } from './gfx.js';
 import { World, initPhysics, DT } from './world.js';
 import { LEVELS, MENU_LEVEL } from './levels.js';
 import { PUZZLE_LEVELS } from './levels2.js';
-import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge, setSurvMode } from './input.js';
-import { audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, engineSet, ambientSet, natureSet, audioSuspend } from './audio.js';
+import { PHOTO_LEVELS } from './levels3.js';
+import { ADVENTURE_LEVELS } from './levels4.js';
+import { INDOOR } from './levels5.js';
+import { ARENAS } from './arenas.js';
+import { TRACKS } from './tracks.js';
+import { DUOS } from './levels6.js';
+import './taxi.js';
+import './levels7.js';
+import './levels8.js';
+import './levels9.js';
+import './levels10.js'; import './tale1.js'; import './tale2.js'; import { callTick } from './taleui.js'; import { Bond, bondOK } from './bond.js';
+import './levels11.js'; import './levels12.js'; import './levels13.js';
+import { VoiceChat, canVoice } from './voicechat.js';
+import { makeMode, TEAM } from './modes.js';
+import { ModeUI } from './modesui.js';
+import { SCOPE, EYE } from './gaze.js';
+import { eyeStep, eyeTurn } from './eyes.js';
+import { LifeUI } from './life.js';
+import { SagaUI } from './sagaui.js';
+import { MISSIONS } from './sagaplot.js';
+import { targetTime, starTotal, bits, goldCount } from './stars.js';
+import { harden } from './hard.js';
+import { POWERS, POWER_IDS, powerOf } from './powers.js';
+import { titleWorld, titleStage, titleCam, titlePoke, loadRoom } from './title.js';
+import { Booth, TABS, closetBody, closetFill, randomPerson } from './closet.js';
+import { ic, mi, medals, spatial } from './menu.js';
+import { buildSides } from './sides.js';
+import { buildFill } from './fill.js';
+import { pictureOf, pictureBack, cardImage, tidyPictures } from './picgate.js';
+MENU_LEVEL.build = titleWorld; MENU_LEVEL.theme = 'kitchen'; MENU_LEVEL.wind = false; MENU_LEVEL.wx = ['clear'];
+import { PhotoUI } from './photoui.js';
+import { initInput, readDevice, endFrame, requestLock, exitLock, isLocked, padAnyEdge, pads, showTouch, touch, lastInputDevice, keyEdge, keyDown, setSurvMode } from './input.js';
+import { setVoice, heroVoice, airSet, audioInit, sfx, setVolumes, setListener, musicPlay, musicStop, musicRate, musicLoad, engineSet, ambientSet, natureSet, audioSuspend } from './audio.js';
 import { RECIPES, HELD, owns } from './survival.js';
 import { HideSeek, Tag, Splash, hsBot, HS } from './hideseek.js';
 import { fellHit } from './nature.js';
 import { Weather, WX, WX_ICON } from './weather.js';
 import { buildSkyRoad } from './skyroad.js';
+import { buildJourney } from './journey.js';
+import { wipe } from './wipe.js';
+import { path } from './bend.js';
+import { CITY_WORLD } from './city.js';
+import { ISLE_WORLD, SAGA_WORLD } from './isle.js';
 import { OPEN_WORLD, STATIONS, STARS, RACES, MAP, terrain, updateNpcs, festive, festSeason, GIFTS } from './openworld.js';
 import { WILD_WORLD } from './wilds.js';
 import { NET, genCode, PROTO } from './net.js';
 import { openFaceEditor } from './custom.js';
-import { Cine, STORY, PROLOGUE, introShots, outroShots, prologueShots, finaleShots, rollCredits } from './story.js';
+import { Cine, PROLOGUE, rollCredits } from './story.js';
+import { STAGES, SCENES, prologue } from './scenes.js';
+import { voice } from './voice.js';
+import './party.js';
+import './partyview.js';
+import { PartyUI } from './partyui.js';
+import { GunUI, gunName, eyeDots } from './gunview.js';
+import RAPIER from './vendor/rapier.mjs';
 
 LEVELS.push(OPEN_WORLD);
+LEVELS.push(CITY_WORLD); LEVELS.push(SAGA_WORLD); const SAGA_N = LEVELS.length - 1; LEVELS.push(ISLE_WORLD);
 const WORLD_N = LEVELS.length - 1;
 LEVELS.push(WILD_WORLD);
 const SURV_N = LEVELS.length - 1;
@@ -37,7 +81,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '12.0.1';
+const VERSION = '13.0.0';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {
@@ -45,14 +89,18 @@ const store = {
   set(k, v) { try { localStorage.setItem('paytak:' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const settings = Object.assign({ quality: 'auto', autoQ: 'high', sens: 1, invertY: false, fov: 72, sfx: 0.8, music: 0.5, fps: false }, store.get('settings', {}));
-const profile = Object.assign({ name: '', color: '#ff8a5b', hat: 'none', eyes: 'round', acc: 'none', fit: 'none', shoe: '#2d3445' }, store.get('profile', {}));
+const profile = Object.assign({ name: '', color: '#ff7f50', hat: 'none', eyes: 'round', acc: 'none', fit: 'overalls', shoe: '#2d3445', power: 'hop', kind: 'human', stuff: 'soft', head: 'real', fs: 'oval', gait: 'normal', build: 'mid', skin: '#eab58a', hair: 'short', hairc: '#6b3f22', iris: '#5a3a22', pants: 'jeans', pantc: '#3d5a8c', shoek: 'sneaker' }, store.get('profile', null) || Object.assign(randomPerson('human', 0), { hat: 'none', acc: 'none', build: 'mid', gait: 'normal' }));
 const progress = Object.assign({ unlocked: 1, best: {}, last: 0, cp: null, seen: false, done: false, ver: 1, stars: [], races: {}, wpos: null }, store.get('progress', {}));
 let myFace = store.get('face', null); if (myFace && !FACE_RE.test(myFace)) myFace = null;
 if (QS.get('quality')) settings.quality = QS.get('quality');
 const saveSettings = () => store.set('settings', settings), saveProfile = () => store.set('profile', profile), saveProgress = () => store.set('progress', progress);
 // 2.0 inserted Storm Pass before the lighthouse: shift saved progress past it
 if (progress.ver !== 2) { if (progress.unlocked >= 4) progress.unlocked++; if (progress.last >= 3) progress.last++; progress.ver = 2; saveProgress(); }
-const myLook = () => normLook({ c: profile.color, hat: profile.hat, eyes: profile.eyes, acc: profile.acc, fit: profile.fit, shoe: profile.shoe });
+const PERSON = ['stuff', 'head', 'fs', 'gait', 'build', 'skin', 'hair', 'hairc', 'iris', 'pants', 'pantc', 'shoek'];
+const myLook = (P = profile) => normLook({ c: P.color, hat: P.hat, eyes: P.eyes, acc: P.acc, fit: P.fit, shoe: P.shoe, k: P.kind, ...Object.fromEntries(PERSON.map(q => [q, P[q]])), p: ownsPower(profile.power) ? profile.power : 'hop' });
+const ownsPower = id => POWER_IDS.includes(id) && (powerOf(id).need <= starTotal(progress) || QS.has('allpowers'));
+// everybody sounds the way they look
+const voices = () => { for (const r of App.roster) setVoice(r.slot | 0, voiceOf(r.look || { c: r.color, hat: r.hat })); heroVoice(voiceOf(myLook())); };
 const lookPublic = l => { const n = normLook(l); delete n.face; return n; };
 const COLORS = ['#ff8a5b', '#4f9dff', '#ffd04d', '#3fcf86', '#b57bff', '#ff6fae', '#2fd6d0', '#f45b69', '#8bd450', '#f4f1ea'];
 const HAT_ICON = { none: '🙂', beanie: '🧶', cap: '🧢', party: '🎉', crown: '👑', flower: '🌼', bow: '🎀', viking: '⚔️', cowboy: '🤠', tophat: '🎩', chef: '🧑‍🍳', headphones: '🎧', bunny: '🐰', cat: '🐱', pirate: '🏴‍☠️', halo: '😇', santa: '🎅', wizard: '🧙', helmet: '⛑️', antlers: '🦌', mushroom: '🍄' };
@@ -60,8 +108,8 @@ const EYE_ICON = { round: '👀', big: '😳', sleepy: '😪', angry: '😠', ha
 const ACC_ICON = { none: '🚫', glasses: '👓', shades: '🕶️', mustache: '🥸', beard: '🧔', bandaid: '🩹' };
 const FIT_ICON = { none: '🫘', overalls: '👖', suit: '🤵', cape: '🦸', scarf: '🧣', backpack: '🎒', stripes: '🦓', jacket: '🧥', knight: '🛡️', lifevest: '🦺' };
 const SHOES = ['#2d3445', '#ff5f57', '#4f9dff', '#ffd04d', '#3fcf86', '#f4f1ea', '#a67cff', '#8a5c3b'];
-const LV_COLORS = ['linear-gradient(135deg,#7fd36b,#3fb6e8)', 'linear-gradient(135deg,#ffc35a,#ff8a4c)', 'linear-gradient(135deg,#ff8f6b,#8a5ad8)', 'linear-gradient(135deg,#59647a,#232a3d)', 'linear-gradient(135deg,#5d6fd8,#2a2f6b)', 'linear-gradient(135deg,#ff6fae,#ffc93c)'];
-const LV_ICON = { meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', temple: '🛕', chroma: '🎨', laser: '🔦', portals: '🌀', rhythm: '🥁', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', snow: '❄️', clock: '🕰️', world: '🌍' };
+const LV_COLORS = ['#4fb4dd', '#ff9a52', '#9a63d8', '#46526e', '#4a57b8', '#ff7fae'];
+const LV_ICON = { t1: '🛼', t2: '🧊', cook: '🍪', attic: '🎩', shade: '🔦', tube: '📺', home: '🔥', house: '👁️', meadow: '🌼', windmill: '🌬️', castle: '🏰', storm: '⛈️', lighthouse: '🗼', temple: '🛕', chroma: '🎨', laser: '🔦', portals: '🌀', rhythm: '🥁', park: '🎈', chase: '👹', magnet: '🧲', ropes: '🪢', gauntlet: '🤸', sky: '☁️', lava: '🌋', moon: '🚀', pirate: '🏴‍☠️', snow: '❄️', clock: '🕰️', world: '🌍', drop: '🪂', toys: '🧸', train: '🚂', frame: '🖼️', sideways: '🙃', copies: '💡', scissors: '✂️', nested: '🪆', selfie: '🤳', gallery: '🏛️' };
 const AW_ICON = { falls: '🤕', flops: '🥴', air: '🦅', hugs: '🤗', dance: '💃', shouts: '📣', jumps: '🦘', dist: '🏃', zaps: '⚡' };
 const MAXP = 4;
 
@@ -71,7 +119,7 @@ let lang = (() => {
   const s = store.get('lang'); if (s && LANGS[s]) return s;
   for (const l of (navigator.languages || [navigator.language || 'en'])) { const b = String(l).toLowerCase().split('-')[0]; if (LANGS[b]) return b; }
   return 'en';
-})();
+})(); document.documentElement.lang = lang;
 function t(k, p) { let s = (LANGS[lang] && LANGS[lang][k]) ?? LANGS.en[k] ?? k; if (p) s = s.replace(/\{(\w+)\}/g, (m, x) => (p[x] == null ? m : p[x])); return s; }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function devKind() { const d = lastInputDevice(); return d === 'gp' ? 'gp' : d === 'touch' ? 'touch' : 'km'; }
@@ -84,19 +132,27 @@ const fmtTime = s => { s = Math.max(0, s); const m = Math.floor(s / 60), r = Mat
 const App = { screen: 'loading', mode: 'menu', world: null, level: -1, locals: [], roster: [], net: null, conns: new Map(), hostConn: null, code: '', myId: null, remoteIn: {}, levelTime: 0, done: false, doneT: 0, nextId: 1, acc: 0, netEv: [], stepN: 0, forceFull: false, paused: false, sendT: 0, lastSent: '', faces: {}, tfx: [], pub: false, rtt: 0 };
 const me = (dev = 'any') => ({ id: 1, name: myName(), color: profile.color, hat: profile.hat, look: myLook(), slot: 0, kind: 'local', dev });
 const infoOf = (r, many) => ({ id: r.id, name: r.name, color: r.color, hat: r.hat, look: r.look, face: App.faces[r.id] || null, showName: many });
-let cine = null; const env = { gfx: null, t: (k, p) => t(k, p), sfx: (a, b, c, d) => sfx(a, b, c, d), roster: () => App.roster.filter(r => !r.away), faces: () => App.faces, get cine() { return cine; } };
+let cine = null; const env = { gfx: null, t: (k, p) => t(k, p), sfx: (a, b, c, d) => sfx(a, b, c, d), roster: () => App.roster.filter(r => !r.away), faces: () => App.faces, name: w => { if (/^p\d$/.test(w) && sagaUI) return sagaUI.nameOf(w); const s = t('sgn_' + w); return s === 'sgn_' + w ? t('nm_' + w) : s; }, color: () => { const r = App.roster.find(q => q.kind === 'local') || App.roster[0]; return (r && r.color) || '#ff8a5b'; }, music: n => musicPlay(n), rate: (r, s) => musicRate(r, s), get cine() { return cine; } };
+let partyUI = null, modeUI = null, gunUI = null, lifeUI = null, sagaUI = null;
 if (!sessionStorage.getItem('pk-tok')) sessionStorage.setItem('pk-tok', Math.random().toString(36).slice(2, 12));
 const myTok = sessionStorage.getItem('pk-tok');
 let gfx, canvas, last = performance.now(), lastRaf = 0, fpsAcc = 0, fpsN = 0, fpsShow = 0, qT = 0, qSamples = [];
 const ui = $('#ui');
 
 /* ---------------- boot ---------------- */
+loadHumans();
 async function boot() {
   canvas = $('#view');
   $('#loadTxt').textContent = t('loading');
-  try { gfx = new Gfx(canvas); } catch (e) { $('#loadTxt').textContent = 'WebGL is not available on this device.'; return; }
+  try { gfx = new Gfx(canvas); gfx.heads = cam => { const w = App.world; if (w) for (const L of App.locals) { const v = w.views.get(L.id); if (v && v.mask) v.mask(!!cam && cam === L.cam && (L.fpk || 0) > 0.5); } }; } catch (e) { $('#loadTxt').textContent = 'WebGL is not available on this device.'; return; }
   gfx.weather = new Weather(gfx); gfx.weather.capture(); gfx.weather.onThunder = d => setTimeout(() => { if ((settings.wxVol ?? 1) > 0.05) sfx('thunder'); }, d);
   env.gfx = gfx; cine = new Cine(env);
+  partyUI = new PartyUI({ gfx, t, esc, dev: devKind, pick, say, shake, shakeAll, toast, viewOf: viewOfSlot, isLocal: isLocalSlot, sfx: (a, p, s, k) => sfx(a, p, s, k), nameOf: slotName, colorOf: s => { const r = App.roster.find(q => q.slot === s); return r ? r.color : '#ffffff'; }, big: s => bigText(s), near: v => Math.min(...App.locals.map(L => { const q = App.world && App.world.views.get(L.id); return q ? q.root.position.distanceTo(v) : 1e9; })), closet: () => newClothes(), hair: () => newClothes(1), night: () => { if (cine && !cine.active) cine.fade('#05060c', 1, 0.35).then(() => cine.fade('#05060c', 0, 0.9)); } });
+  sagaUI = new SagaUI({ t, esc, sfx: (a, p, s, k) => sfx(a, p, s, k), music: n => musicPlay(n), rate: (r, s) => musicRate(r, s), get cine() { return cine; }, get booth() { return sagaBooth(); }, fmt: fmtTime, dev: devKind, client: () => App.mode === 'client', shake: (id, k) => { const r = App.roster.find(q => q.id === id); if (r) shake(r.slot, k); }, say, roster: () => App.roster.slice().sort((a, b) => a.slot - b.slot), face: id => App.faces[id] || null, toast, slotOf: id => (App.roster.find(q => q.id === id) || {}).slot, shot: () => !!App.shot, solo: () => App.roster.some(r => r.mate), flash: k => { App.flashK = Math.max(App.flashK || 0, k); } });
+  lifeUI = new LifeUI({ t, esc, sfx: (a, p, s, k) => sfx(a, p, s, k), toast, big: bigText, shake, dev: devKind, nameOf: slotName, slotOf: i => { const r = App.roster.find(q => q.id === i); return r ? r.slot : -1; }, feed: (by, who, k) => { if (by >= 0 && partyUI) partyUI.feed(by, k, who); } });
+  gunUI = new GunUI({ sfx: (a, p, s, k) => sfx(a, p, s, k), shake, t, pick, say, toast, big: bigText, dev: devKind, client: () => App.mode === 'client', fov: () => (App.locals[0] ? App.locals[0].cam.fov : settings.fov), slot: i => { const r = App.roster.find(q => q.id === i); return r ? r.slot : -1; } });
+  modeUI = new ModeUI({ t, esc, fmt: fmtTime, sfx: (a, p, s, k) => sfx(a, p, s, k), known: i => App.roster.some(r => r.id === i), nameOf: i => { const r = App.roster.find(q => q.id === i); return r ? r.name || t('player', { n: r.slot + 1 }) : '?'; }, colorOf: i => { const r = App.roster.find(q => q.id === i); return r ? r.color : '#fff'; }, isMe: i => App.locals.some(l => l.id === i), isLocal: isLocalSlot, feed: (by, who, me) => { if (by >= 0) partyUI.feed(by, 'hurl', who); else toast((me ? '😵 ' + t('mOutMe') : '👋 ' + t('mOut', { name: slotName(who) })), 1500); if (by >= 0 && me) toast('🍅 ' + t('mTomato'), 3200); } });
+  $('#tEmo').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); const L = App.locals[0]; if (L && App.screen === 'game') partyUI.tapWheel(L, m => { L.emQ = { m, t: 0.25 }; }); });
   $('#cine').addEventListener('pointerdown', () => skipCine());
   initChat();
   resize(); addEventListener('resize', resize);
@@ -104,25 +160,32 @@ async function boot() {
   // 11.1 also frees players whose old auto settings had slid all the way down to "low" after a few hitches
   if ((settings.qv || 0) < 2) { settings.autoQ = gpuClass(); settings.qv = 2; saveSettings(); }
   applyQuality();
-  await initPhysics();
+  await Promise.all([initPhysics(), loadHumans(), loadRoom()]);
   initInput(canvas, {
     onPause: () => { if (App.screen === 'game' && !App.chatting) openPause(); },
     onDevice: () => { if (App.world) App.world.refreshSigns(); },
     inGame: () => App.screen === 'game',
     wantLock: () => App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on
   });
-  setVolumes(settings.sfx, settings.music);
+  setVolumes(settings.sfx, settings.music); voice.loud = settings.sfx; voice.mode = settings.talk === 'off' ? 'off' : 'real';
   addEventListener('pointerdown', () => audioInit(), { capture: true });
   addEventListener('keydown', e => { audioInit(); onKey(e); }, { capture: true });
+  { const el = $('#bVc'); el.addEventListener('pointerdown', e => { e.preventDefault(); if (vc.on && settings.vcMode === 'ptt') vc.touch = true; vcPress(true); }); for (const k of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(k, () => { if (vc.touch) { vc.touch = false; vcPress(false); } }); addEventListener('pointerdown', () => vc.poke()); addEventListener('keydown', () => vc.poke()); }
   $('#bPause').addEventListener('click', () => { audioInit(); sfx('click'); if (App.screen === 'game') openPause(); else if (App.screen === 'pause') resume(); });
   $('#bCode').addEventListener('click', () => copyInvite());
+  $('#tView').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); App.viewToggle = true; });
   $('#tSelfie').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); App.selfieToggle = true; });
   $('#mini').addEventListener('pointerdown', e => { e.preventDefault(); App.mapToggle = true; });
+  // the title scene looks where your mouse is, and answers when you poke it
+  addEventListener('pointermove', e => { const T = App.world && App.world.title; if (T && e.pointerType !== 'touch') { T.m.x = e.clientX / innerWidth * 2 - 1; T.m.y = e.clientY / innerHeight * 2 - 1; } });
+  // in the dressing room a drag turns your friend round
+  { let d = null; canvas.addEventListener('pointerdown', e => { const h = App.screen === 'custom' && App.world && App.world.title && App.world.title.hero; if (h) d = { h, x: e.clientX, k: h.turn, id: e.pointerId, far: 0 }; }); addEventListener('pointermove', e => { if (!d || e.pointerId !== d.id) return; const q = e.clientX - d.x; d.far = Math.max(d.far, Math.abs(q)); if (d.far > 6) { d.h.turn = d.k + q * 0.0115; App.turned = performance.now(); } }); const up = () => { d = null; }; addEventListener('pointerup', up); addEventListener('pointercancel', up); }
+  canvas.addEventListener('pointerdown', e => { if (App.mode !== 'menu' || !App.world || !App.world.title || App.screen === 'title') return; const k = titlePoke(App.world, gfx.camera, e.clientX / innerWidth, e.clientY / innerHeight); if (k) { audioInit(); sfx(k === 'bean' ? 'whee' : 'boing', null, Math.floor(Math.random() * 4), 0.6); } });
   goMenu();
   $('#loading').style.opacity = 0; setTimeout(() => $('#loading').remove(), 450);
   requestAnimationFrame(frame);
   if (QS.get('join')) joinRoom(QS.get('join'));
-  else { const go = QS.get('go'); if (go === 'daily') { App.mode = 'solo'; App.roster = [me()]; startLevel(DAILY_N); } else if (go === 'world') { App.mode = 'solo'; App.roster = [me()]; startWorld(); } else if (go === 'online') onlineScreen(); }
+  else { const go = QS.get('go'); if (go === 'daily') { App.mode = 'solo'; App.roster = [me()]; startLevel(DAILY_N); } else if (go === 'world' && !SOON) { App.mode = 'solo'; App.roster = [me()]; startWorld(); } else if (go === 'online') onlineScreen(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 function resize() { gfx.resize(innerWidth, innerHeight); }
@@ -143,17 +206,24 @@ function applyPendingQuality() { if (qPending && settings.quality === 'auto') ap
 
 
 /* ---------------- worlds ---------------- */
+// where powers would spoil the game: riddles, photographs, survival, the daily run (everybody must have the same chances)
+const canPower = def => !(def.puzzle || def.photo || def.survival || def.run || def.party || def === MENU_LEVEL || def === PROLOGUE);
 function makeWorld(def, client) {
   if (App.world) App.world.destroy();
   clearTfx(); $('#big').hidden = true;
   gfx.clearLevel(); applyPendingQuality(); gfx.setTheme(def.theme);
   const w = new World(gfx, { client, hints: !!settings.hints, text: signText, onEvent: e => onWorldEvent(e) });
   w.sfxLocal = (type, pos, k) => sfx(type, pos, -1, k);
-  def.build(w);
-  if ((def.story || def.free) && !def.world && !def.noRoad) buildSkyRoad(w, { id: def.id, next: roadNextKey(def) });
-  w.grass(QS.has('nograss') ? 0 : { high: 30, medium: 14, low: 0 }[gfx.quality] ?? 14);
+  const cl = chainOf(def.id), ck = def.run || App.fromWorld != null ? -1 : cl.indexOf(def.id); w.nextId = ck >= 0 ? cl[ck + 1] || null : null; w.prevId = ck > 0 && !def.tale ? cl[ck - 1] : null;
+  if (def.party === 'duo') w.seed = (App.runSeed | 0) || 7; def.build(w); if (w.photo) w.photo.start(); w.initPowers(canPower(def));
+  if (!QS.has('nohard')) harden(w, def.id);
+  if ((def.story || def.free) && !def.world && !def.noRoad) { const o = { id: def.id, next: roadNextKey(def) }; if (!buildJourney(w, o)) buildSkyRoad(w, o); if (!def.puzzle) { buildSides(w, def.id); if (!QS.has('nofill')) buildFill(w, def.id); } }
+  if (!QS.has('nohard')) harden(w, def.id);   // (where the last step came with the road)
+  if (w.nextId) pictureOf(w, def.id, w.nextId); if (w.prevId && def.begin !== 'fall') pictureBack(w, w.prevId); tidyPictures([w.nextId + '.big', w.prevId]);
+  if (def.wind !== false && !def.world && !def.photo && !QS.has('straight') && def !== MENU_LEVEL && def !== PROLOGUE) w.windUp(def.id, def.wind);
+  w.grass(QS.has('nograss') ? 0 : { high: 13, medium: 8, low: 3 }[gfx.quality] ?? 8);
   if (!QS.has('nobatch')) w.batchStatic();
-  App.world = w; App.acc = 0; App.netEv = []; App.stepN = 0;
+  App.world = w; if (sagaUI) sagaUI.attach(w); if (w.saga && !w.tale) voice.load(); if (w.saga) Object.assign(w.saga.env, { time: (k, a, who) => voice.time(k, t(k, sagaUI.args(a || [])), who) / 1000, save: (m, p) => { if (App.mode === 'client') return; if (w.tale) { progress.cp = { lv: App.level, cp: p }; saveProgress(); return; } progress.saga = { m, p, top: Math.max(m, (progress.saga || {}).top | 0) }; saveProgress(); } }); App.acc = 0; App.netEv = []; App.stepN = 0; photoAttach(w); App.trip = App.trip && App.trip.st === 'in' ? { st: 'out', t: 0, id: def.id } : null;
   // build every shader the level needs now, not the first time something comes into view (that was a hitch while turning around).
   // Until they are ready nothing is drawn (the screen is still faded out), then two frames upload the meshes before it fades in.
   warmUp();
@@ -169,15 +239,15 @@ function warmUp() {
   for (const o of warm.extra) { o.position.set(0, -500, 0); gfx.scene.add(o); }
   const tok = warm.tok = (warm.tok || 0) + 1;   // a slow compile from the previous level must not end this level's warm-up
   const done = () => { if (warm.until && warm.tok === tok) { warmAll(); warm.until = 0; warm.frames = 2; } };
-  try { const r = gfx.renderer; if (r.compileAsync) r.compileAsync(gfx.scene, gfx.camera).then(done, done); else { r.compile(gfx.scene, gfx.camera); done(); } } catch (e) { done(); }
+  try { gfx.compile().then(done, done); } catch (e) { done(); }
 }
 // draw the whole level once, all of it at the same time, while the screen is still faded out: every model and texture is
 // uploaded and every shadow shader built now, instead of the first time each thing comes into view (a small hitch each time)
 function warmAll() {
-  const sc = gfx.scene, r = gfx.renderer, cam = gfx.camera, off = [];
+  const sc = gfx.scene, cam = gfx.camera, off = [];
   try {
     sc.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.frustumCulled) { o.frustumCulled = false; off.push(o); } });
-    const mask = cam.layers.mask; cam.layers.enableAll(); r.render(sc, cam); cam.layers.mask = mask;
+    const mask = cam.layers.mask; cam.layers.enableAll(); gfx.drawAll(); cam.layers.mask = mask;
   } catch (e) {}
   for (const o of off) o.frustumCulled = true;
   for (const o of warm.extra || []) sc.remove(o);
@@ -189,18 +259,16 @@ function warmTick(rendered) {
   if (!warm.until && warm.frames && rendered && --warm.frames === 0) { const fs = warm.then; warm.then = []; fs.forEach(f => { try { f(); } catch (e) {} }); }
 }
 function goMenu() {
-  svSave();
+  svSave(); wipe.end();
   if (cine && cine.active) cine.finish(true);
   const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; $('#credits').hidden = true; if (App.chatting) closeChat();
   leaveNet(); App.mode = 'menu'; App.level = -1; App.done = false; App.paused = false; $('#done').hidden = true;
   App.roster = []; App.locals = []; showTouch(false); $('#chip').hidden = true; exitLock();
   const w = makeWorld(MENU_LEVEL, false);
   App.faces = { 1: myFace };
-  const bots = [{ id: 1, color: profile.color, look: myLook() }, { id: 2, color: '#4f9dff', look: { hat: 'cap', eyes: 'big', acc: 'glasses', fit: 'overalls' } }, { id: 3, color: '#ffd04d', look: { hat: 'party', eyes: 'happy', fit: 'cape' } }, { id: 4, color: '#3fcf86', look: { hat: 'cowboy', eyes: 'sleepy', acc: 'mustache', fit: 'scarf', shoe: '#8a5c3b' } }];
-  bots.forEach((b, i) => { const p = w.addPlayer(i, { id: b.id, name: '', color: b.color, look: b.look, face: i === 0 ? myFace : null }); p.bot = true; p.teleport(-2 + i * 1.4, 1.2, -0.5 + (i % 2)); });
-  App.menuCam = { a: 0.6 };
+  titleStage(w, myLook(), myFace); App.menuCam = { from: App.started ? 'title' : null };
   musicPlay(4);
-  menuScreen();
+  if (App.started || App.shot || QS.get('join') || QS.get('go')) menuScreen(); else titleScreen();
 }
 
 /* ---------------- level flow ---------------- */
@@ -208,27 +276,29 @@ function rosterPublic() { return App.roster.map(r => ({ id: r.id, name: r.name, 
 function startLevel(n, o = {}) {
   n = Math.max(0, Math.min(LEVELS.length - 1, n));
   if (LEVELS[n].run) { App.runSeed = o.seed != null ? o.seed : LEVELS[n].run === 'daily' ? dayNum() : 1 + Math.floor(Math.random() * 999999); LEVELS[n].theme = runTheme(App.runSeed)[0]; App.runBest = 0; App.runSaveT = 0; }
+  if (LEVELS[n].party === 'duo') App.runSeed = 1 + Math.floor(Math.random() * 99999);
   if (cine && cine.active) cine.finish(true);
   App.fromWorld = o.fromWorld ?? null; App.race = null; engineSet(null);
   App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
   if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
-  const def = LEVELS[n], w = makeWorld(def, false);
-  w.wx = o.wx || chooseWeather(def); w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = w.festive ? ['snow', 'snow', 'snow', 'cloudy', 'clear', 'snow', 'cloudy'] : null; gfx.weather.set(w.wx, true);
-  const cp = Math.max(0, o.cp | 0); if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); if (w.road && cp >= w.road.cpStart) w.road.open = true; }
-  const many = App.roster.length > 1;
-  for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.away) p.input.mx = p.input.mz = 0; }
-  if (def.world) { w.setStars(progress.stars || []); if (w.gifts) { w.setGifts(giftList()); if (!App.festTold && !App.shot) { App.festTold = 1; setTimeout(() => { if (App.world === w) toast('🎄 ' + t('festIntro', { n: GIFTS }), 6500); }, 2600); } } if (!def.survival) placeInWorld(w, o.at); else { if (w.surv) { w.surv.diff = o.svDiff ?? settings.svDiff ?? 1; w.surv.endless = !!o.svEndless; if (o.sv && w.surv.restore(o.sv)) setTimeout(() => { if (App.world === w) toast('💾 ' + t('svLoaded', { n: w.surv.night + (w.surv.isNight ? 0 : 1) }), 3000); }, 900); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); } App.svSaveT = 30; } }
-  else { w.guide = !!settings.hints && !App.shot; w.placeCoins(); }
-  setupLocals();
+  const def = LEVELS[n], w = makeWorld(def, false); if (!def.survival) w.initParty();
+  w.wx = o.wx || chooseWeather(def); if (App.trip && !def.world && w.wx !== 'storm') { w.wxLater = w.wx; w.wx = 'clear'; } else if (def.wxThen && w.wx === 'rain') [w.wxLater, w.wxAt] = def.wxThen; w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = w.festive ? ['snow', 'snow', 'snow', 'cloudy', 'clear', 'snow', 'cloudy'] : null; gfx.weather.set(w.wx, true);
+  const cp = Math.max(0, o.cp | 0); w.startCp = cp; if (cp && w.checkpoints[cp]) { w.cp = cp; if (w.sparkObj) w.resetObj(w.sparkObj); if (w.road && cp >= w.road.cpStart) w.road.open = true; }
+  partyRoster(def); voices(); const many = App.roster.length > 1; tieUp(w, def);
+  for (const r of App.roster) { const p = w.addPlayer(r.slot, infoOf(r, many)); if (r.pbot && !r.mate) p.bot = true; p.mate = !!r.mate; if (r.away) { p.away = true; p.input.mx = p.input.mz = 0; } }
+  if (def.world) { w.setStars(progress.stars || []); if (w.gifts) { w.setGifts(giftList()); if (!App.festTold && !App.shot) { App.festTold = 1; setTimeout(() => { if (App.world === w) toast('🎄 ' + t('festIntro', { n: GIFTS }), 6500); }, 2600); } } if (def.saga) App.worldYaw = null; else if (!def.survival) placeInWorld(w, o.at); else { if (w.surv) { w.surv.diff = o.svDiff ?? settings.svDiff ?? 1; w.surv.endless = !!o.svEndless; if (o.sv && w.surv.restore(o.sv)) setTimeout(() => { if (App.world === w) toast('💾 ' + t('svLoaded', { n: w.surv.night + (w.surv.isNight ? 0 : 1) }), 3000); }, 900); else setTimeout(() => { if (App.world === w && !App.shot) toast(t(w.wild ? 'svIntro6' : 'svIntro'), 9000); }, 1200); } App.svSaveT = 30; } }
+  else { w.guide = !!settings.hints && !App.shot; if (!def.photo && !def.adventure && !def.party) w.placeCoins(); if (w.hadGolds) w.hadGolds((progress.gold || {})[def.id] || []); }
+  setupLocals(); if (def.begin === 'fall' && !cp) beginFall(); partyBegin(w, def);
   if (def.world && App.worldYaw != null) for (const L of App.locals) L.yaw = App.worldYaw;
-  progress.intros = progress.intros || {};
-  const intro = o.intro !== false && !o.seamless && !cp && def.story && !App.shot && !QS.has('nocine') && !progress.intros[def.id];
-  if (intro) progress.intros[def.id] = 1;
   App.levelTime = 0; App.screen = 'game'; hideUI(); musicPlay(def.music); qT = 0; qSamples = []; App.guide = { cp: 0, t: 0, on: false }; $('#awards').hidden = true;
   if (App.mode === 'host') { broadcast({ t: 'lv', n, cp, roster: rosterPublic(), rs: App.runSeed }); App.forceFull = true; }
-  if (!def.world && !def.run) progress.last = n; if ((def.story || def.puzzle) && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
-  if (intro) whenWarm(playIntro); else { showTitle(n); unfade(); grabMouse(); }
+  if (!def.world && !def.run && !def.party) progress.last = n; if ((def.story || def.puzzle) && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
+  if (def.tale) { const pw = def.pow || 'hop'; w.powersFix = pw; for (const p of w.players) p.pwid = pw; for (const L of App.locals) L.selfie = false; w.saga.start(0, (o.ph ?? o.cp) | 0); }
+  if (def.saga) { const q = o.saga || progress.saga || { m: 0, p: 0 }; for (const L of App.locals) L.selfie = false; w.saga.start(Math.min(q.m | 0, MISSIONS.length - 1), q.m < MISSIONS.length ? q.p | 0 : 0); }
+  { if (App.trip) App.trip.title = n; else if (!def.saga) showTitle(n); unfade(); grabMouse(); }
 }
+// friends in the giant house hang on one rope
+function tieUp(w, def) { if (bondOK(def) && !w.tetherLen) new Bond(w, () => settings.bond !== false); }
 // random weather for a level: storms where the story says so, otherwise mostly fair with a chance of rain, snow or fog
 function chooseWeather(def) {
   const q = QS.get('wx'); if (q && WX.includes(q)) return q;
@@ -244,48 +314,35 @@ function clientStartLevel(n, roster, cp = 0) {
   App.level = n; App.done = false; $('#done').hidden = true; $('#awards').hidden = true; App.guide = { cp: 0, t: 0, on: false };
   App.roster = roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote' }));
   const def = LEVELS[n]; if (def.run) { def.theme = runTheme(App.runSeed)[0]; App.runBest = 0; }
-  const w = makeWorld(def, true); if (cp) w.cp = cp;
+  const w = makeWorld(def, true); voices(); tieUp(w, def); if (!def.survival) w.initParty(); if (cp) w.cp = cp;
   for (const r of App.roster) w.addView(infoOf(r, true));
-  if (!def.world) { w.guide = !!settings.hints; w.placeCoins(); }
-  setupLocals();
-  App.levelTime = 0; App.screen = 'game'; hideUI(); showTitle(n); musicPlay(def.music); unfade();
+  if (def.party && def.party !== 'duo') makeMode(w, def, {}); else if (def.party) duoHello(w); if (!def.world) { w.guide = !!settings.hints; if (!def.photo && !def.adventure && !def.party) w.placeCoins(); if (w.hadGolds) w.hadGolds((progress.gold || {})[def.id] || []); }
+  setupLocals(); if (def.begin === 'fall' && !cp) beginFall();
+  App.levelTime = 0; App.screen = 'game'; hideUI(); if (App.trip) App.trip.title = n; else if (!def.saga) showTitle(n); musicPlay(def.music); if (def.tunes) musicLoad(def.tunes); unfade();
   if (!touch.on) requestLock();
 }
+/* ---------------- once per frame: whoever is talking, and weather that comes later ---------------- */
+function sceneTick(dt) { voice.update(App.paused && App.screen === 'pause' ? 0 : dt); const w = App.world; if (w && w.wxLater && App.levelTime > (w.wxAt || 26)) { w.wx = w.wxLater; w.wxLater = null; w.ev('wx', null, -1, WX.indexOf(w.wx)); } }
 const grabMouse = () => { if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock(); };
-function unfade() { whenWarm(() => { const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }); }
+function unfade() { whenWarm(() => { if (wipe.busy) { const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; wipe.reveal(); return; } const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }); }
 /* ---------------- story flow: intros, outros, prologue, finale ---------------- */
-function cineStart(k) { App.screen = 'cine'; exitLock(); showTouch(false); $('#guide').hidden = true; if (App.mode === 'host') broadcast({ t: 'cine', k, n: App.level }); }
+function cineStart(k) { App.screen = 'cine'; voice.load(); exitLock(); showTouch(false); $('#guide').hidden = true; if (App.mode === 'host') broadcast({ t: 'cine', k, n: App.level }); }
 function cineEnd() { if (App.mode === 'host') broadcast({ t: 'cineEnd' }); }
-function playIntro() {
-  const w = App.world, id = LEVELS[App.level].id, shots = introShots(env, w, id);
-  if (!shots.length) { showTitle(App.level); unfade(); return; }
-  cineStart('intro'); unfade(); musicPlay(6);
-  const lv = App.level;
-  cine.play(shots, {
-    onSkip: () => { for (const p of w.players) if (p.flop > 0) p.getUp(); },
-    onEnd: () => { shots.cleanup && shots.cleanup(); if (App.world !== w) return; cineEnd(); App.screen = 'game'; showTitle(lv); musicPlay(LEVELS[lv].music); showTouch(App.locals.length === 1 && touch.available); grabMouse(); }
-  });
+// the scenes: the stage is built behind a white (or already covered) screen, then everybody walks on
+function playScene(list, k, then) {
+  const [stage, make] = list[0], w = (() => { App.level = -2; App.locals = []; App.done = false; hideUI(); $('#chip').hidden = true; voices(); return makeWorld(STAGES[stage], App.mode === 'client'); })();
+  cineStart(k); musicPlay(STAGES[stage].music); const go = () => { if (App.world !== w) return; const P = make(env, w), rest = list.slice(1); unfade(); const fin = () => { P.cleanup(); if (App.world !== w) return; if (P.end) P.end(); if (rest.length) { playScene(rest, k, then); return; } cineEnd(); if (then) then(); }; cine.play(P.shots, { S: P.S, onEnd: sk => { if (sk && !rest.length) cine.fade('#ffffff', 1, 0.2); fin(); } }); };
+  whenWarm(go);
 }
-function playOutro(then) {
-  const w = App.world, shots = outroShots(env, w, LEVELS[App.level].id);
-  if (!shots.length) { then(); return; }
-  cineStart('outro');
-  cine.play(shots, { onEnd: (skipped) => { shots.cleanup && shots.cleanup(); if (App.world !== w) return; if (skipped) cine.fade('#ffffff', 1, 0.3); then(); } });
-}
+// Paytak is a game about climbing: nothing is told between the levels (the scenes can still be seen with ?story=1)
+const STORY = QS.has('story');
 function playPrologue(then) {
-  if (cine.active) cine.finish(true);
-  App.level = -2; App.locals = []; App.done = false; hideUI(); $('#chip').hidden = true;
-  const w = makeWorld(PROLOGUE, App.mode === 'client');
-  cineStart('prologue'); musicPlay(6); unfade();
-  if (App.mode !== 'client') { progress.seen = true; saveProgress(); }
-  cine.play(prologueShots(env, w), { onEnd: () => { if (App.world !== w) return; cineEnd(); if (then) then(); } });
+  if (cine.active) cine.finish(true); if (App.mode !== 'client') { progress.seen = true; saveProgress(); } if (!STORY || QS.has('nocine')) { if (then) then(); return; }
+  playScene([['dusk', prologue]], 'prologue', then);
 }
-function playFinale() {
-  const w = App.world, shots = finaleShots(env, w);
-  cineStart('finale'); musicPlay(6);
-  if (App.mode !== 'client') { progress.done = true; progress.cp = null; saveProgress(); }
-  cine.play(shots, { onEnd: () => { if (App.world !== w) return; cineEnd(); credits(); } });
-}
+// what happens between a level and the next one (only the first time, unless the story is started again)
+const sceneAfter = id => { const S = SCENES[id]; if (!S || !STORY || QS.has('nocine') || App.fromWorld != null) return null; return (progress.sc || {})[id] ? null : S; };
+function playAfter(id, then) { const S = SCENES[id]; if (App.mode !== 'client') { (progress.sc || (progress.sc = {}))[id] = 1; if (id === 'gallery') { progress.done = true; progress.cp = null; } saveProgress(); } playScene(S, 'after:' + id, then); }
 async function credits() {
   App.screen = 'credits';
   await rollCredits(env, App.roster.filter(r => !r.away).map(r => r.name || t('player', { n: r.slot + 1 })));
@@ -306,37 +363,78 @@ function setupLocals() {
   showTouch(App.locals.length === 1 && touch.available);
   $('#chip').hidden = false; $('#bCode').hidden = App.mode !== 'host'; $('#bCode').textContent = t('invite', { code: App.code });
 }
+// a level that starts in the sky: the camera looks down until you have landed
+function beginFall() { for (const L of App.locals) { L.dive = 1; L.pitch = -0.86; L.dist = L.cd = 7.4; } }
 function showTitle(n) {
-  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc(L.world ? t('worldTag') : L.puzzle ? '🧩 ' + t('puzzleTag') : L.free ? t('bonus') : t('level', { n: n + 1 }))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
+  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc([CHAIN.includes(L.id) ? t('level', { n: CHAIN.indexOf(L.id) + 1 }) : '', L.party ? t('partyTag') : L.world ? t('worldTag') : L.photo ? '📸 ' + t('photoTag') : L.puzzle ? '🧩 ' + t('puzzleTag') : ''].filter(Boolean).join(' · ') || t('bonus'))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
 // the levels form one long journey: each level's sky road ends at a gate into the next one
-const CHAIN = ['meadow', 'windmill', 'temple', 'castle', 'chroma', 'storm', 'laser', 'lighthouse', 'park', 'portals', 'chase', 'rhythm', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
-function chainNext(i) { const k = CHAIN.indexOf(LEVELS[i] && LEVELS[i].id); if (k < 0 || k + 1 >= CHAIN.length) return -1; return LEVELS.findIndex(L => L.id === CHAIN[k + 1]); }
+// the way through the game: first the giant house, then the pictures one walks into. The islands of the older versions are still there, on a page of their own
+const HOUSE = ['t1', 't2', 'shade', 'tube', 'cook', 'attic', 'home', 'toys', 'house'], PICS = ['frame', 'sideways', 'copies', 'scissors', 'portals', 'nested', 'selfie', 'gallery'], CHAIN = [...HOUSE, ...PICS], OLD = ['drop', 'meadow', 'windmill', 'train', 'temple', 'castle', 'chroma', 'storm', 'laser', 'lighthouse', 'park', 'chase', 'rhythm', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
+const chainOf = id => OLD.includes(id) ? OLD : CHAIN;
+function chainNext(i) { const id = LEVELS[i] && LEVELS[i].id, c = chainOf(id), k = c.indexOf(id); if (k < 0) return -1; const to = k + 1 < c.length ? c[k + 1] : c === OLD ? CHAIN[0] : null; return to ? LEVELS.findIndex(L => L.id === to) : -1; }
 function stationOf(id) { return STATIONS.findIndex(s => s.lv === id); }
-function roadNextKey(def) { if (App.fromWorld != null) return 'lv_world'; const i = LEVELS.indexOf(def), nx = chainNext(i); return nx < 0 ? 'lv_world' : 'lv_' + LEVELS[nx].id; }
+function roadNextKey(def) { if (App.fromWorld != null) return 'lv_world'; const i = LEVELS.indexOf(def), nx = chainNext(i); return nx < 0 ? 'lv_end' : 'lv_' + LEVELS[nx].id; }
+// what you won in the level you have just finished. Every player counts for themselves, only the stars are shared
+function award() {
+  const def = LEVELS[App.level], w = App.world; if (!def || def.world || def.run) return null; const id = def.id, tm = App.levelTime, tt = targetTime(id, w), fell = myFalls2(), n = w.golds ? w.golds.length : 0, G = (progress.gold || {})[id] || [], P = progress.medals || (progress.medals = {}), was = P[id] | 0; let m = 0;
+  if (!w.startCp && tm <= tt) m |= 1; if (!w.startCp && fell === 0) m |= 2; if (n && G.length >= n) m |= 4; P[id] = was | m; const fresh = P[id] & ~was; if (P[id] !== was) { saveProgress(); powerNews(); }
+  return [['clock', !!(P[id] & 1), fmtTime(tm), !!(fresh & 1)], ['feather', !!(P[id] & 2), t('fallsNow', { n: fell }), !!(fresh & 2)]].concat(n ? [['star', !!(P[id] & 4), Math.min(n, G.length) + ' / ' + n, !!(fresh & 4)]] : []);
+}
+const myFalls2 = () => { const w = App.world, L = App.locals[0]; if (!w || !L) return 0; return App.mode === 'client' ? w.myFalls | 0 : myFalls(); };
 function seamlessNext() {
-  if (App.done || App.shot) return; App.done = true; App.doneT = 99; sfx('portal');
-  if (App.mode === 'client') return;
+  if (App.done || App.shot) return; App.done = true; App.doneT = 99; sfx('portal'); App.res = award();
+  if (App.mode === 'client') { coverFor(App.fromWorld != null ? -1 : chainNext(App.level), () => {}); return; }
   const def = LEVELS[App.level], tm = App.levelTime, from = App.fromWorld;
-  if (!def.puzzle) progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
+  if (def.story) progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
   if (!progress.best[def.id] || tm < progress.best[def.id]) progress.best[def.id] = Math.round(tm);
   if (def.id === 'lighthouse') progress.done = true;
   const nx = from != null ? -1 : chainNext(App.level);
-  if (nx >= 0) { progress.cp = { lv: nx, cp: 0 }; } saveProgress();
-  cine.fade('#ffffff', 1, 0.35);
-  setTimeout(() => { if (App.world === null || App.screen === 'menu') return; if (nx >= 0) startLevel(nx, { intro: false, seamless: true }); else startWorld({ station: from != null ? from : stationOf(def.id) }); App.passTime = tm; }, 380);
+  if (nx >= 0) { progress.cp = { lv: nx, cp: 0 }; } else if (def.id === 'gallery') { progress.done = true; progress.cp = null; } saveProgress();
+  const on = () => { if (App.world === null || App.screen === 'menu') { wipe.end(); return; } if (nx >= 0) startLevel(nx, { intro: false, seamless: true }); else if (def.id === 'gallery') { wipe.end(); credits(); } else startWorld({ station: from != null ? from : stationOf(def.id) }); App.passTime = tm; };
+  if (sceneAfter(def.id)) { App.res = null; toScene(def.id, () => coverNext(def, nx, on)); return; } coverFor(nx, on);
+}
+// a scene comes first: white, the scene, and then the picture of the next level opens by itself
+function toScene(id, then) { cine.fade('#ffffff', 1, 0.7).then(() => { if (App.screen === 'menu') return; playAfter(id, then); }); }
+function coverNext(def, nx, on) { const to = nx >= 0 ? LEVELS[nx].id : '', e = to && cardImage(to, true); if (!e || !e.img) { on(); return; } App.trip = { st: 'in', k: 0 }; wipe.cover(WIPE_OF[def.id] || (LEVEL_WIPE[def.id]) || 'fade', { name: t('lv_' + to), icon: '', img: e.img, dur: 0.6 }, on); }
+const LEVEL_WIPE = { castle: 'launch', lighthouse: 'rays', pirate: 'bubbles' };
+// every level leaves the screen in a way of its own (the roads bring theirs along, the puzzle and photo levels have these)
+const WIPE_OF = { house: 'flip', temple: 'doors', chroma: 'drip', laser: 'scan', portals: 'swirl', rhythm: 'bars', frame: 'sketch', sideways: 'flip', copies: 'flash', scissors: 'cut', nested: 'frames', selfie: 'shutter', gallery: 'confetti' };
+function coverFor(nx, then) { const def = LEVELS[App.level], w = App.world, to = nx >= 0 ? LEVELS[nx].id : App.fromWorld != null ? 'world' : 'end'; const res = App.res || award(); App.res = null; const kind = (w && w.road && w.road.wipe) || WIPE_OF[def.id] || 'fade', G = w && w.picGate, e = G && G.id === to && App.locals.length === 1 ? cardImage(to, true) : null;
+  App.trip = null; if (!e || !e.img) { wipe.cover(kind, { name: t('lv_' + to), icon: LV_ICON[to] || '', res }, then); return; }
+  const far = G.g.position.distanceTo(App.locals[0].tgt || G.g.position); App.trip = { st: 'in', G, k: 0 }; sfx('intoPic');
+  wipe.cover(kind, { name: t('lv_' + to), icon: '', res, img: e.img, dur: Math.min(1.5, 0.8 + far * 0.014), step: k => { if (App.trip) App.trip.k = k; } }, then); }
+// the view on a level's picture: the same place the picture was taken from (see card())
+function cardCam(id, w) { const C = CARD[id]; if (C) return { p: C[0], t: C[1], fov: C[2] }; const c = w.checkpoints[0], s = Math.sin(c.yaw || 0), k = Math.cos(c.yaw || 0), at = (r, u, f) => [c.x + r * k + f * s, c.y + u, c.z - r * s + f * k]; return { p: at(8.5, 7.6, -9.5), t: at(-1.5, 1.4, 13), fov: 58 }; }
+// the camera on its way into a picture, and out of it again on the other side
+const _q0 = new THREE.Quaternion(), _m0 = new THREE.Matrix4(), _p1 = new THREE.Vector3(), _t1 = new THREE.Vector3();
+function tripCam(dt) {
+  const T = App.trip, w = App.world, L = App.locals[0]; if (!T || !L || !L.tgt) return; const cam = L.cam, ez = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2, show = on => { for (const v of w.views.values()) { v.root.visible = on; v.limbs.visible = on; } };
+  if (T.st === 'in') {
+    if (!T.G) return; const G = T.G, g = G.g, e = ez(T.k); if (G.sweep) G.sweep(e); const f = Math.tan(cam.fov * Math.PI / 360), D = Math.min(G.h / 2 / f, G.w / 2 / (f * cam.aspect)) * 0.985; if (!T.p) { T.p = cam.position.clone(); T.q = cam.quaternion.clone(); }
+    _p1.copy(G.n).multiplyScalar(D + 0.05).add(g.position); cam.position.lerpVectors(T.p, _p1, e); cam.quaternion.slerpQuaternions(T.q, g.quaternion, Math.min(1, e * 1.15)); L.tripT = (L.tripT || new THREE.Vector3()).lerpVectors(w.eye && w.eye.k > 0 ? L.eyeT : L.tgt, g.position, e);
+    if (T.k > 0.3 && !T.gone) { T.gone = true; show(false); gfx.fx.sparkle(L.tgt.clone(), 30, '#fff2a8'); }
+    return;
+  }
+  // the other side: first exactly the picture, then the camera goes to its place behind the hero, who jumps out of the frame
+  if (!(wipe.busy && wipe.st !== 'out')) T.t += dt; const C = cardCam(T.id, w), a = innerWidth / Math.max(1, innerHeight), f0 = Math.tan(C.fov * Math.PI / 360), fov = 2 * Math.atan(a > 1.6 ? f0 * 1.6 / a : f0) * 180 / Math.PI, k = ez(Math.max(0, Math.min(1, (T.t - 0.35) / 1.55))), fall = LEVELS[App.level] && LEVELS[App.level].begin === 'fall', B = w.picBack;
+  _p1.set(...C.p); _t1.set(...C.t); _m0.lookAt(_p1, _t1, _up.set(0, 1, 0)); _q0.setFromRotationMatrix(_m0); const cf = cam.fov; cam.position.lerpVectors(_p1, cam.position, k); _vp.copy(cam.position); cam.quaternion.slerpQuaternions(_q0, cam.quaternion, k); cam.fov = fov + (cf - fov) * k; L.tripT = (L.tripT || new THREE.Vector3()).lerpVectors(_t1, L.tgt, k);
+  // everybody waits inside until the picture has come to life
+  const go = fall ? 1.15 : 0.5; if (T.t < go) { if (!T.hid) { T.hid = true; show(false); } if (App.mode !== 'client') w.players.forEach((p, i) => { const s = w.spawnPoint(w.cp, p.slot), q = B && !fall ? { x: B.c.x + B.n.x * 0.6 + (i % 2 ? 0.5 : -0.5) * (i ? 1 : 0), y: B.c.y - 0.2, z: B.c.z + B.n.z * 0.6 } : s; p.body.setTranslation({ x: q.x, y: q.y + (B && !fall ? 0 : 0), z: q.z }, true); p.body.setLinvel({ x: 0, y: 0, z: 0 }, true); p.hands.forEach((h, j) => { h.setTranslation({ x: q.x + (j ? 0.4 : -0.4), y: q.y, z: q.z }, true); h.setLinvel({ x: 0, y: 0, z: 0 }, true); }); p.readCur(); p.savePrev(); }); }
+  else if (T.hid) { T.hid = false; show(true); if (B && !fall) { sfx('outPic', B.c); gfx.fx.sparkle(B.c.clone().addScaledVector(B.n, 0.5), 26, '#fff2a8'); if (App.mode !== 'client') for (const p of w.players) { const s = w.spawnPoint(w.cp, p.slot), c = p.body.translation(), T1 = B.high ? 0.78 : 0.58, v = { x: (s.x - c.x) / T1, y: (s.y - 0.5 - c.y) / T1 + 9 * T1, z: (s.z - c.z) / T1 }; p.body.setLinvel(v, true); p.hands.forEach(h => h.setLinvel(v, true)); p.vel.set(v.x, v.y, v.z); p.launched = 0.5; p.facing = Math.atan2(v.x, v.z); } } }
+  if (T.title != null && T.t > 0.55) { showTitle(T.title); T.title = null; } if (T.t > 1.95) { App.trip = null; L.tripT = null; }
 }
 function levelDone(awards) {
   if (LEVELS[App.level] && LEVELS[App.level].run) { runDone(); return; }
-  if (App.world && App.world.road) { seamlessNext(); return; }
+  if (App.world && (App.world.road || App.world.picGate)) { seamlessNext(); return; }
   if (App.done || App.shot) return; App.done = true; App.doneT = awards && awards.length ? 9 : 6;
   const w = App.world; sfx('finish');
   for (const v of w.views.values()) gfx.fx.confetti(v.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 50);
   const tm = App.levelTime;
   if (App.mode !== 'client') {
-    if (!LEVELS[App.level].puzzle) progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
+    if (LEVELS[App.level].story) progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, App.level + 2));
     const id = LEVELS[App.level].id; if (!progress.best[id] || tm < progress.best[id]) progress.best[id] = Math.round(tm);
     saveProgress();
   }
@@ -354,14 +452,14 @@ function afterDone() {
   $('#done').hidden = true; $('#awards').hidden = true; $('#done').style.top = '';
   if (App.mode === 'client') return;
   const def = LEVELS[App.level];
-  if (App.fromWorld != null && !def.world) { const st = App.fromWorld; if (def.id === 'lighthouse' && !progress.done) { playFinale(); return; } playOutro(() => startWorld({ station: st })); return; }
-  if (def.chain && chainNext(App.level) >= 0) { startLevel(chainNext(App.level)); return; }
+  if (App.fromWorld != null && !def.world) { const st = App.fromWorld; cine.fade('#ffffff', 1, 0.5).then(() => startWorld({ station: st })); return; }
+  if (def.chain) { const nx = chainNext(App.level), id = def.id; if (id === 'gallery') { progress.done = true; progress.cp = null; saveProgress(); if (sceneAfter(id)) toScene(id, credits); else credits(); return; } coverFor(nx, () => { if (App.world === null || App.screen === 'menu') { wipe.end(); return; } if (nx >= 0) startLevel(nx, { intro: false }); else startWorld({ station: stationOf(id) }); }); return; }
+  if (def.party === 'duo') { const i = DUOS.findIndex(q => q.id === def.id), nx = DUOS[i + 1]; if (nx) startLevel(LEVELS.findIndex(q => q.id === nx.id)); else { exitLock(); duoScreen(App.mode === 'host' ? lobbyScreen : App.mode === 'local' ? () => localLobby(true) : goMenu); } return; }
   if (def.free) { levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'); return; }
-  if (def.id === 'lighthouse') { playFinale(); return; }
   const nx = nextStory(App.level);
   if (nx < 0) { finaleScreen(); return; }
   progress.cp = { lv: nx, cp: 0 }; saveProgress();
-  playOutro(() => startLevel(nx));
+  startLevel(nx);
 }
 
 /* ---------------- daily parkour, endless climb, full version ---------------- */
@@ -418,11 +516,14 @@ function runHud(dt) {
 }
 
 /* ---------------- open world ---------------- */
-function startWorld(o = {}) { startLevel(WORLD_N, { at: o.station }); }
+// the island and survival are being rebuilt: their doors stay shut until they are as good as the rest
+const SOON = !QS.get('all'); const soonSay = () => { sfx('click'); toast('🔧 ' + t('soon') + ': ' + t('soonTxt')); };
+function startWorld(o = {}) { if (SOON && !App.shot) { goMenu(); soonSay(); return; } startLevel(WORLD_N, { at: o.station }); }
 function placeInWorld(w, at) {
   let base = null; App.worldYaw = null;
   const st = at != null ? w.stations[at] : null;
   if (st) { const x = st.x - Math.sin(st.yaw) * 7.5, z = st.z - Math.cos(st.yaw) * 7.5; base = { x, y: terrain().at(x, z) + 1.3, z }; App.worldYaw = st.yaw; }
+  else if (w.city) { const q = progress.ipos; if (Array.isArray(q) && App.mode !== 'client' && q.every(isFinite) && Math.abs(q[0]) < 380 && Math.abs(q[2]) < 380) { base = { x: q[0], y: Math.max(q[1], w.T.at(q[0], q[2]) + 0.7), z: q[2] }; App.worldYaw = typeof progress.iyaw === 'number' ? progress.iyaw : null; } }
   else if (Array.isArray(progress.wpos) && App.mode !== 'client') { const [x, y, z] = progress.wpos; if (isFinite(x) && isFinite(y) && isFinite(z) && Math.abs(x) < 600 && Math.abs(z) < 600) { base = { x, y: Math.max(y, terrain().at(x, z), 0) + 1.2, z }; App.worldYaw = typeof progress.wyaw === 'number' ? progress.wyaw : null; } }
   if (!base) return;
   w.players.forEach((p, i) => p.teleport(base.x + (i % 2) * 1.5 - 0.75, base.y + 0.3, base.z + Math.floor(i / 2) * 1.5));
@@ -433,11 +534,13 @@ function enterStation(si) {
   cine.fade('#ffffff', 1, 0.55).then(() => { App.entering = false; if (App.world === w) startLevel(st.lv, { fromWorld: si }); });
 }
 function worldGoal(w) {
+  if (w.city) return null;
   if (w.surv) { const S = w.surv; if (S.radioFixed) return null; if (S.parts >= 3) return S.radio; const L = App.locals[0], v = L && w.views.get(L.id); if (!v) return null; const p = v.root.position; let best = null, bd = 1e9; for (const c of S.crates) if (c.kind === 1 && !c.open && c.h <= 0) { const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < bd) { bd = d; best = c; } } return best; }
   const want = Math.max(0, Math.min(progress.unlocked - 1, WORLD_N - 1)); const st = w.stations.find(s => s.lv === want) || w.stations[0]; return st ? { x: st.x, y: st.y, z: st.z } : null; }
-function saveWorldPos() {
+function saveWorldPos() { if (App.world && App.world.saga) return;
   const w = App.world; if (!w || !w.open || w.surv || App.mode === 'client' || App.shot) return;
   const L = App.locals[0], p = L && w.players.find(q => q.id === L.id); if (!p) return;
+  const at = [p.cur.p.x, p.cur.p.y, p.cur.p.z].map(q => Math.round(q * 10) / 10); if (w.city) { if (w.safeSpot && !w.safeSpot(p.cur.p)) return; progress.ipos = at; progress.iyaw = Math.round(L.yaw * 100) / 100; saveProgress(); return; }
   progress.wpos = [Math.round(p.cur.p.x * 10) / 10, Math.round(p.cur.p.y * 10) / 10, Math.round(p.cur.p.z * 10) / 10]; progress.wyaw = Math.round(L.yaw * 100) / 100; saveProgress();
 }
 function nearVehicleAt(w, p) { for (const v of w.vehicles) { const c = v.tr.cur.p; if (Math.hypot(c.x - p.x, c.z - p.z) < (v.kind === 'boat' ? 3.7 : v.kind === 'heli' ? 3.6 : 3.3) && Math.abs(c.y - p.y) < 2.6 && v.seats.some(q => !q)) return v; } return null; }
@@ -593,24 +696,29 @@ function survEnd(win, n) {
 }
 function coinHud(w) {
   let el = $('#coinHud'); if (!el) { el = document.createElement('div'); el.id = 'coinHud'; el.style.cssText = 'position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));z-index:6;background:rgba(255,255,255,.9);border-radius:14px;padding:6px 12px;font:900 16px system-ui,sans-serif;color:#26324a;box-shadow:0 4px 14px rgba(0,0,0,.15);pointer-events:none'; document.body.appendChild(el); }
-  const on = !!(w && w.coins && w.coins.length && !w.open && App.screen === 'game' && !App.shot); if (el.hidden !== !on) el.hidden = !on;
-  if (on) { const txt = '🪙 ' + w.coinGot + ' / ' + w.coins.length; if (el.textContent !== txt) el.textContent = txt; }
+  const nc = w && w.coins ? w.coins.length : 0, ng = w && w.golds ? w.golds.length : 0, on = !!((nc || ng) && !w.open && App.screen === 'game' && !App.shot); if (el.hidden !== !on) el.hidden = !on;
+  if (on) { const txt = (ng ? '⭐ ' + w.golds.filter(q => q.got || q.had).length + ' / ' + ng : '') + (nc && ng ? '   ' : '') + (nc ? '🪙 ' + w.coinGot + ' / ' + nc : ''); if (el.textContent !== txt) el.textContent = txt; }
 }
 function updateWorldHud(dt) {
-  runHud(dt); coinHud(App.world); survHud(App.world, dt); survPreview(App.world); hsHud(App.world);
+  runHud(dt); powerHud(App.world); coinHud(App.world); survHud(App.world, dt); survPreview(App.world); hsHud(App.world);
   const w = App.world, el = $('#ow'), on = !!(w && w.open && App.locals.length && (App.screen === 'game' || App.screen === 'pause') && !App.shot);
   if (el.hidden !== !on) el.hidden = !on;
   const svT = !!(w && w.surv && App.screen === 'game' && touch.on && !App.shot); for (const id of ['#tWood', '#tStone', '#tTorch', '#tSpike', '#tCraft', '#tFire']) { const b = $(id); if (b && b.hidden === svT) b.hidden = !svT; }
-  if (!on) { $('#bigmap').hidden = true; if (App.engOn) { engineSet(null); App.engOn = false; } const mg = !!(w && (w.magnetic || w.hooks) && App.screen === 'game' && touch.on && !App.shot), tu = $('#tUse'); if (tu.hidden === mg) { tu.hidden = !mg; tu.textContent = mg ? (w.hooks ? '🪝' : '🧲') : '🚗'; } $('#touch').classList.remove('drive'); return; }
+  if (!on) {
+    $('#bigmap').hidden = true; const game = App.screen === 'game' && !App.shot, L = App.locals[0], v = w && L && w.views.get(L.id), seat = game && v && w.vehicles.length && !w.open ? mySeat(L) : null, nv = game && v && !seat && w.vehicles.length && !w.open && App.locals.length === 1 ? nearVehicleAt(w, v.root.position) : null;
+    if (seat && seat.i === 0) { engineSet({ kind: seat.v.kind, speed: vehSpeed(seat.v, dt), thr: L.input ? L.input.dy : 0, rotor: seat.v.steer }); App.engOn = true; } else if (App.engOn) { engineSet(null); App.engOn = false; }
+    const tsp = game && v && w.tale && w.spots && !w.saga.frozen ? w.nearSpot(v.root.position) : null, bd = !!(w && w.bond && game && App.locals[0] && w.bond.linked(App.locals[0].id)), mg = !!(w && (w.magnetic || w.hooks || tsp || bd) && game && touch.on), car = !!(touch.on && (seat || nv)), tu = $('#tUse'), show = mg || car, ic = mg ? (tsp ? '✋' : bd ? '🪢' : w.hooks ? '🪝' : '🧲') : '🚗'; if (tu.hidden === show) tu.hidden = !show; if (show && tu.textContent !== ic) tu.textContent = ic; $('#touch').classList.toggle('drive', !!seat);
+    const k = devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🚗' : 'R', pr = seat ? t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k }) : nv ? t('enterCar', { k }) : tsp ? (k === '🚗' ? '✋' : k) + ' · ' + t(tsp.t) : ''; let pe = $('#lvPrompt'); if (!pe && pr) { pe = document.createElement('div'); pe.id = 'lvPrompt'; document.body.appendChild(pe); } if (pe) { if (pr && pe.textContent !== pr) pe.textContent = pr; if (pe.hidden === !!pr) pe.hidden = !pr; } return; }
+  { const pe = $('#lvPrompt'); if (pe && !pe.hidden) pe.hidden = true; }
   const L = App.locals[0], v = w.views.get(L.id); if (!v) return;
   const me = v.root.position, seat = mySeat(L);
-  if (w.npcs) updateNpcs(w, dt, me, view => say(view, pick('npc', 6), 2.4));
-  hudT -= dt; if (hudT <= 0) { hudT = 0.25; $('#starc').textContent = '⭐ ' + w.stars.filter(q => q.got).length + ' / ' + w.stars.length + (w.gifts ? '  🎁 ' + w.gifts.filter(q => q.got).length + ' / ' + w.gifts.length : ''); }
+  if (w.npcs) updateNpcs(w, dt, me, view => say(view, pick('npc', 6), 2.4)); if (w.folkView) w.folkView.update(dt, App.locals.map(q => q.cam), (view, s) => say(view, s, 2));
+  hudT -= dt; if (hudT <= 0) { hudT = 0.25; $('#starc').hidden = !w.stars.length; if (w.stars.length) $('#starc').textContent = (w.starIcon || '⭐') + ' ' + w.stars.filter(q => q.got).length + ' / ' + w.stars.length + (w.gifts ? '  🎁 ' + w.gifts.filter(q => q.got).length + ' / ' + w.gifts.length : ''); }
   const k = devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🚗' : 'R';
   let pr = '';
   if (seat) pr = t(seat.i === 0 ? 'exitDrive' : 'exitRide', { k });
   else if (w.surv && (pr = survPrompt(w, me, L.id, k === '🚗' ? '🪓' : k))) { /* survival hint */ }
-  else { const nv = nearVehicleAt(w, me); if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : nv.kind === 'heli' ? 'enterHeli' : 'enterCar', { k }); else { const st = w.stations.find(q => Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
+  else { const ly = w.lyingNear && L && !(w.deadOf(L.id)) ? w.lyingNear(L.id, me) : null, nv = nearVehicleAt(w, me), sp = w.spots && w.nearSpot(me), gn = w.gunNear && L.gk && w.gunNear(me, L.gk); if (ly != null) { const r = App.roster.find(q => q.id === ly); pr = t('lfHelp', { k, n: r ? r.name : '' }); } else if (gn) pr = t('gnSwap', { k, n: t('gn_' + gunName(gn.k)) }); else if (sp) pr = k + ' · ' + (sp.say ? sp.say(t) : t(sp.t)); else if (nv) pr = t(nv.kind === 'boat' ? 'enterBoat' : nv.kind === 'heli' ? 'enterHeli' : 'enterCar', { k }); else { const st = w.stations.find(q => !q.small && Math.hypot(q.x - me.x, q.z - me.z) < 7.5); if (st) pr = t('portalHint', { lv: t('lv_' + LEVELS[st.lv].id) }); } }
   const pe = $('#prompt'); if (pe.textContent !== pr) pe.textContent = pr; pe.hidden = !pr || App.screen !== 'game';
   const sd = $('#speedo');
   if (seat && seat.i === 0 && App.screen === 'game') { const sp = vehSpeed(seat.v, dt), kmh = Math.round(Math.abs(sp) * 3.6); sd.hidden = false; const en = engineSet({ kind: seat.v.kind, speed: sp, thr: L.input ? L.input.dy : 0, rotor: seat.v.steer }); App.engOn = true;
@@ -631,6 +739,7 @@ function updateWorldHud(dt) {
 const mapT = () => (App.world && App.world.T) || terrain();
 function miniBaseImg() {
   const T = mapT(); if (miniBase && miniBase.T === T) return miniBase;
+  if (T.mapPaint) { const c = document.createElement('canvas'); c.width = c.height = 1024; T.mapPaint(c.getContext('2d'), 1024); c.T = T; return (miniBase = c); }
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S);
   for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) { const h = T.at(T.x0 + (px + 0.5) / S * T.size, T.z0 + (py + 0.5) / S * T.size); let r, gg, b; if (h < 0) { const q = Math.min(1, -h / 9); r = 72 - 42 * q; gg = 205 - 98 * q; b = 214 - 46 * q; } else if (h < 1.3) { r = 238; gg = 218; b = 166; } else if (h < 16) { r = 118 + h * 2; gg = 188 - h * 2.5; b = 90; } else if (T.wild && h > 58) { r = 236; gg = 240; b = 246; } else if (T.wild && h < 34) { r = 104 + h; gg = 150 - h; b = 84; } else { r = 172; gg = 158; b = 138; } if (T.forest && h > 1.3) { const f = T.forest(T.x0 + (px + 0.5) / S * T.size, T.z0 + (py + 0.5) / S * T.size); r *= 1 - f * 0.42; gg *= 1 - f * 0.25; b *= 1 - f * 0.45; } const i = (py * S + px) * 4; im.data[i] = r; im.data[i + 1] = gg; im.data[i + 2] = b; im.data[i + 3] = 255; }
   g.putImageData(im, 0, 0); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#5b5f66';
@@ -643,18 +752,20 @@ function mapMarks(w, g, tp, me, sc, big) {
   if (w.gifts) for (const o of w.gifts) if (!o.got) dot(o.x, o.z, big ? 5 : 3.6, '#ff5a4d', 1.4);
   if (w.hide) { const H = w.hide, my = App.locals[0] ? App.locals[0].id : 1, seek = H.isSeeker(my), ping = performance.now() < (App.hsPingT || 0); for (const [id, v] of w.views) { if (id === my) continue; const P = v.root.position, out = Math.hypot(P.x + 15, P.z - 18) > HS.ZONE; if (H.kind === 'tag' || H.kind === 'splash' || (H.isSeeker(id) ? !seek : seek && (ping || out))) dot(P.x, P.z, big ? 6 : 4.5, H.isSeeker(id) ? '#ff9f43' : '#ff4d6d', 1.6); } }
   if (w.ferryObj) { const p = w.ferryObj.tr.cur.p; dot(p.x, p.z, big ? 6 : 5, '#ffffff', 0); }
-  for (const v of w.vehicles) { const p = v.tr.cur.p; dot(p.x, p.z, big ? (v.kind === 'heli' ? 4.5 : 3.5) : 3, v.kind === 'boat' ? '#e8f6ff' : v.kind === 'heli' ? '#ffb347' : '#3a3f4a', 0); }
+  for (const v of w.vehicles) { if (v.parked) continue; const p = v.tr.cur.p; dot(p.x, p.z, big ? (v.kind === 'heli' ? 4.5 : 3.5) : 3, v.kind === 'boat' ? '#e8f6ff' : v.kind === 'heli' ? '#ffb347' : '#3a3f4a', 0); }
   g.font = `${big ? 22 : 18}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (w.T && w.T.poi) { const P = w.T.poi; for (const W of P.wrecks) { const [X, Y] = tp(W.x, W.z); g.fillText('⚓', X, Y + 1); } if (big) for (const R0 of P.ruins) { const [X, Y] = tp(R0.x, R0.z); g.fillText('🏛️', X, Y + 1); } }
   if (w.surv) { const S = w.surv; for (const wl of S.wells) { const [X, Y] = tp(wl.x, wl.z); if (big) g.fillText('💧', X, Y + 1); else { g.beginPath(); g.arc(X, Y, 3.4, 0, 6.29); g.fillStyle = '#4fb3ff'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = '#fff'; g.stroke(); } }
     for (const a of S.animals) if (a.type === 3 && !a.dead) { if (big && a.pet == null) { const [X, Y] = tp(a.x, a.z); g.fillText('🐕', X, Y + 1); } else dot(a.x, a.z, big ? 4.5 : 3.4, a.pet == null ? '#b9773a' : '#ff9f43', 1.2); }
     for (const c of S.crates) if (!c.open && c.kind === 3) { const [X, Y] = tp(c.x, c.z); if (big) { g.fillText('🧰', X, Y + 1); } else { g.beginPath(); g.arc(X, Y, 3.2, 0, 6.29); g.fillStyle = '#c9a26a'; g.fill(); } }
     for (const c of S.crates) if (!c.open && c.kind !== 3) { const [X, Y] = dot(c.x, c.z, big ? 11 : 9, c.kind === 1 ? 'rgba(255,211,90,.95)' : c.kind === 2 ? 'rgba(198,155,255,.95)' : 'rgba(255,255,255,.85)', 0); g.fillText(c.kind === 1 ? '📻' : '📦', X, Y + 1); } const [RX, RY] = dot(S.radio.x, S.radio.z, big ? 13 : 11, S.radioFixed ? 'rgba(125,255,154,.95)' : 'rgba(255,120,100,.9)', 0); g.fillText('📡', RX, RY + 1); }
-  for (const st of w.stations) { const [X, Y] = dot(st.x, st.z, big ? 13 : 11, 'rgba(255,255,255,.85)', 0); g.fillText(LV_ICON[LEVELS[st.lv].id] || '🎈', X, Y + 1); if (big) { g.font = '800 15px system-ui,sans-serif'; g.fillStyle = '#16243a'; g.fillText(t('lv_' + LEVELS[st.lv].id), X, Y + 24); g.font = '22px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; } }
-  for (const [id, vv] of w.views) { if (vv === w.views.get(App.locals[0].id)) continue; const r = App.roster.find(q => q.id === id); dot(vv.root.position.x, vv.root.position.z, big ? 6 : 5, r ? r.color : '#ff8a5b', 2); }
+  if (w.city && w.T.spots) for (const [x, z, i] of w.T.spots) { const [X, Y] = dot(x, z, big ? 13 : 11, 'rgba(255,255,255,.9)', 0); g.fillText(i, X, Y + 1); }
+  for (const st of w.stations) { if (st.small) continue; const [X, Y] = dot(st.x, st.z, big ? 13 : 11, 'rgba(255,255,255,.85)', 0); g.fillText(LV_ICON[LEVELS[st.lv].id] || '🎈', X, Y + 1); if (big) { g.font = '800 15px system-ui,sans-serif'; g.fillStyle = '#16243a'; g.fillText(t('lv_' + LEVELS[st.lv].id), X, Y + 24); g.font = '22px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; } }
+  if (w.sagaui) w.sagaui.map(g, tp, big);
+  for (const [id, vv] of w.views) { if (id >= 200 || vv === w.views.get(App.locals[0].id)) continue; const r = App.roster.find(q => q.id === id); dot(vv.root.position.x, vv.root.position.z, big ? 6 : 5, r ? r.color : '#ff8a5b', 2); }
 }
 function drawMini(w, me, L, v) {
-  const c = $('#mini'), g = c.getContext('2d'), S = c.width, T = mapT(), R = 190, sc = S / 2 / R, th = L.yaw + Math.PI, cs = Math.cos(th), sn = Math.sin(th);
+  const c = $('#mini'), g = c.getContext('2d'), S = c.width, T = mapT(), R = w.city ? 105 : 190, sc = S / 2 / R, th = L.yaw + Math.PI, cs = Math.cos(th), sn = Math.sin(th);
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.save(); g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, 6.29); g.clip(); g.fillStyle = '#1e649c'; g.fillRect(0, 0, S, S);
   g.setTransform(sc * cs, sc * sn, -sc * sn, sc * cs, S / 2 - (me.x * cs - me.z * sn) * sc, S / 2 - (me.x * sn + me.z * cs) * sc); g.drawImage(miniBaseImg(), T.x0, T.z0, T.size, T.size);
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -671,7 +782,7 @@ function drawBig(w, me, v) {
   const tp = (x, z) => [(x - T.x0) * sc, (z - T.z0) * sc];
   mapMarks(w, g, tp, me, sc, true);
   const [X, Y] = tp(me.x, me.z); g.translate(X, Y); g.rotate(-v.yaw + Math.PI); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = '#ff5f57'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
-  g.setTransform(1, 0, 0, 1, 0, 0); g.font = '900 28px system-ui,sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(w.surv ? '🧟 ' + t('survival') : '🌍 ' + t('lv_world'), 22, 42);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.font = '900 28px system-ui,sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(w.surv ? '🧟 ' + t('survival') : w.city ? '🌴 ' + t('lv_' + LEVELS[App.level].id) : '🌍 ' + t('lv_world'), 22, 42);
 }
 
 /* ---------------- events ---------------- */
@@ -684,8 +795,9 @@ function playEvent(e) {
   const w = App.world; if (!w) return;
   const p = { x: e.x, y: e.y, z: e.z };
   const quiet = App.mode === 'menu';
-  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint', noammo: 'click', hsstart: 'whee', hsgo: 'finish', hsfound: 'boing', hsend: 'finish', hsping: 'tick', tgstart: 'whee', tggo: 'finish', tgtag: 'boing', tgend: 'finish', spstart: 'whee', spgo: 'finish', sphit: 'coin', spend: 'finish', lava: 'zburn', lavaGo: 'rumble', flip: 'tick', laser: 'zburn', solved: 'checkpoint', wrong: 'unpress', tele: 'portal' }[e.type] || e.type;
-  if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), e.type === 'tame' ? 1 : e.type === 'pet' ? 2 : typeof e.k === 'number' ? e.k : 1);
+  const snd = { charge: 'arm', blast: 'cannon', berry: 'fruit', meat: 'eat', deerhit: 'zpunch', dogbite: 'wbite', tame: 'bark', dogup: 'bark', pet: 'bark', dogko: 'whine', dognear: 'whine', gift: 'star', lifeup: 'checkpoint', noammo: 'click', hsstart: 'whee', hsgo: 'finish', hsfound: 'boing', hsend: 'finish', hsping: 'tick', tgstart: 'whee', tggo: 'finish', tgtag: 'boing', tgend: 'finish', spstart: 'whee', spgo: 'finish', sphit: 'coin', spend: 'finish', lava: 'zburn', lavaGo: 'rumble', flip: 'tick', laser: 'zburn', solved: 'checkpoint', spout: 'splash', wrong: 'unpress', tele: 'portal' }[e.type] || e.type;
+  if (e.type === 'photo') { if (e.k === 'pick' || e.k === 'timer' || !isLocalSlot(e.s)) sfx({ pick: 'photo', shoot: 'shutter', timer: 'shutter', place: 'place', undo: 'rewind', riddle: 'checkpoint' }[e.k], p); }
+  else if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), e.type === 'tame' ? 1 : e.type === 'pet' ? 2 : typeof e.k === 'number' ? e.k : 1);
   const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
     case 'jump': fx.puff(v3.clone().setY(e.y - 0.65), 4, '#ffffff', 1.0, 0.09); fx.dust(v3.clone().setY(e.y - 0.66), 3, dustCol(), 0.8, 0.09); break;
@@ -697,7 +809,7 @@ function playEvent(e) {
     case 'emote': say(view, ['', '👋', '🎶', '😂'][e.k | 0] || '', 1.2); if (e.k === 2) fx.sparkle(v3, 10, '#ffd6f0'); break;
     case 'scream': say(view, 'AAAAA!', 1.3); break;
     case 'whee': say(view, pick('wheeTxt', 3), 1.4); break;
-    case 'hug': if (!quiet) say(view, pick('hugTxt', 3), 1.2); fx.sparkle(v3, 6, '#ffb3d1'); break;
+    case 'hug': if (!quiet && !(App.world && App.world.mode)) say(view, pick('hugTxt', 3), 1.2); fx.sparkle(v3, 6, '#ffb3d1'); break;
     case 'boing': fx.dust(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1.2, 0.1); break;
     case 'cannon': fx.puff(v3, 26, '#d8d2c8', 4, 0.3); fx.confetti(v3, 25); shakeAll(0.35); break;
     case 'poof': fx.puff(v3, 12, '#ffffff', 2, 0.2); break;
@@ -760,7 +872,6 @@ function playEvent(e) {
     case 'down': if (isLocalSlot(e.s)) toast(t('svDown', { n: e.k }), 3000); break;
     case 'nores': if (isLocalSlot(e.s)) { const R0 = RECIPES[e.k - 10]; toast(R0 ? t('svNoTool', { c: [R0.cost[0] ? R0.cost[0] + '🪵' : '', R0.cost[1] ? R0.cost[1] + '🪨' : '', R0.cost[2] ? R0.cost[2] + '🟫' : ''].filter(Boolean).join(' ') }) : t('svNoRes'), 1800); renderCraft(); } break;
     case 'nobuild': if (isLocalSlot(e.s)) toast(t('svNoBuild'), 1200); break;
-    case 'swing': break;
     case 'eat': if (isLocalSlot(e.s)) toast('🍎 ' + t('svEat'), 1400); break;
     case 'fruit': fx.sparkle(v3, 6, '#ff6b5a'); break;
     case 'berry': fx.sparkle(v3, 8, '#c2184b'); if (isLocalSlot(e.s)) toast('🫐 ' + t('svBerryGot'), 1400); break;
@@ -807,12 +918,18 @@ function playEvent(e) {
     case 'wind': fx.puff(v3, 40, '#e8f4ff', 7, 0.4); break;
     case 'splash': { const k = typeof e.k === 'number' ? e.k : 0.4; fx.puff(v3, 8 + k * 16, '#ffffff', 1.6 + k * 2.5, 0.15); for (let i = 0; i < 10 + k * 20; i++) { const a = Math.random() * 6.28, sp = 1 + Math.random() * 3 * (0.4 + k); fx.emit({ p: v3.clone(), v: new THREE.Vector3(Math.cos(a) * sp, 3 + Math.random() * 4 * (0.4 + k), Math.sin(a) * sp), life: 0.9, size: 0.07, col: '#d8f4ff', g: -14, drag: 0.4 }); } break; }
     case 'enter': if (view && Math.random() < 0.6) say(view, pick('vroom', 4), 1.6); if (settings.hints && isLocalSlot(e.s) && !App.carTip) { App.carTip = 1; setTimeout(() => toast('🎈 ' + t('carTip', { k: devKind() === 'gp' ? 'RT' : devKind() === 'touch' ? '✋' : '🖱️' }), 4200), 900); } break;
+    case 'spout': for (let i = 0; i < 34; i++) fx.emit({ p: v3.clone(), v: new THREE.Vector3((Math.random() - 0.5) * 3, 7 + Math.random() * 6, (Math.random() - 0.5) * 3), life: 1.2, size: 0.14 + Math.random() * 0.12, col: Math.random() < 0.5 ? '#ffffff' : '#bfe8ff', g: 12, drag: 0.2 }); break;
+    default: if (sagaUI && sagaUI.event(e, v3, view, fx, App.locals)) break; if (lifeUI && lifeUI.event(e, v3, view, fx, w, App.locals)) break; if (gunUI && gunUI.event(e, v3, view, fx, w, App.locals)) break; if (modeUI && modeUI.event(e, w)) break; if (partyUI && partyUI.event(e, v3, view, fx, w)) break; break;
+    case 'thlift': fx.sparkle(v3, 12, '#bfe8ff'); break; case 'thput': fx.puff(v3, 8, '#ffffff', 1.6, 0.1 + Math.min(0.5, (e.k || 1) * 0.12)); break;
+    case 'indoor': if (isLocalSlot(e.s)) for (const L of App.locals) { const r = App.roster.find(q => q.id === L.id); if (r && r.slot === e.s) L.yaw = e.k; } break;
+    case 'photo': if (e.k === 'pick') fx.sparkle(v3, 22, '#fff2a8'); else if (e.k === 'riddle') { fx.confetti(v3.clone().setY(e.y + 1.5), 40); if (!quiet) bigText('✨ ' + t('solved')); } else if (e.k === 'timer') { const k = w.photo && w.photo.tripods[0]; if (k) fx.sparkle(new THREE.Vector3(...k.pose.slice(0, 3)), 12, '#ffffff'); } break;
+    case 'selfie': if (w.photo && w.photo.tripods[e.k]) w.photo.tripods[e.k].t = 3.2; fx.sparkle(v3, 10, '#ff8a7a'); break;
     case 'gift': { const o = w.gifts && w.gifts.find(q => q.idx === e.k); if (o) { o.got = true; o.m.visible = false; } fx.sparkle(v3, 30, '#ff8a7a'); fx.confetti(v3, 26);
       if (progress.giftSeason !== festSeason()) { progress.giftSeason = festSeason(); progress.gifts = []; } if (!progress.gifts.includes(e.k)) { progress.gifts.push(e.k); saveProgress(); }
       const n = w.gifts ? w.gifts.filter(q => q.got).length : 0; if (n >= GIFTS) { bigText('🎄 ' + t('giftAll')); fx.confetti(v3.clone().setY(e.y + 2), 90); achGrant('gifts'); } else toast('🎁 ' + t('giftGot', { n, m: GIFTS }), 2400); if (isLocalSlot(e.s)) say(view, '🎁', 1.2); break; }
     case 'star': { const o = w.stars && w.stars.find(q => q.idx === e.k); if (o) { o.got = true; o.m.visible = false; } fx.sparkle(v3, 34, '#ffe066'); fx.stars(v3, 8); if (!progress.stars.includes(e.k)) { progress.stars.push(e.k); saveProgress(); } const n = w.stars ? w.stars.filter(q => q.got).length : 0; toast(t('starGot', { n, m: STARS.length }), 2200); if (isLocalSlot(e.s)) say(view, '⭐', 1.2); break; }
     case 'race': if (isLocalSlot(e.s)) { App.race = { r: e.k.r, next: 1, t0: performance.now(), n: e.k.n }; bigText(t('raceGo')); } break;
-    case 'gate': if (isLocalSlot(e.s) && App.race) App.race.next = e.k.i + 1; break;
+    case 'racegate': if (isLocalSlot(e.s) && App.race) App.race.next = e.k.i + 1; break;
     case 'raceEnd': if (isLocalSlot(e.s)) { const R = RACES[e.k.r], best = progress.races[R.id]; const nb = !best || e.k.t < best; if (nb) { progress.races[R.id] = e.k.t; saveProgress(); } bigText(t('raceTime', { t: fmtRace(e.k.t) })); toast(nb ? t('raceBest') : t('raceRec', { t: fmtRace(best) }), 3000); fx.confetti(v3.clone().setY(e.y + 2), 70); App.race = null; } break;
     case 'goal': fx.confetti(v3.clone().setY(e.y + 2), 80); bigText(t('goalTxt')); shakeAll(0.2); break;
     case 'ptick': if (isLocalSlot(e.s)) toast(t('portalGo'), 900); fx.sparkle(v3.clone().setY(e.y + 0.5), 10, '#fff2a8'); break;
@@ -820,9 +937,53 @@ function playEvent(e) {
     case 'press': fx.sparkle(v3, 8, '#9cffc8'); break;
     case 'launch': fx.puff(v3, 16, '#e8d9b0', 3, 0.2); break;
     case 'lit': fx.confetti(v3, 120); break;
+    case 'crash': { const k = e.k || 3; fx.dust(v3, 8 + k * 3, '#cbb392', 2 + k * 0.3, 0.22); fx.bits(v3, 8 + k * 3, ['#c98a55', '#e0b080', '#9a6238']); for (const L of App.locals) { const v = w.views.get(L.id), d = v ? v.root.position.distanceTo(v3) : 99; if (d < 26) L.shake = Math.max(L.shake || 0, (0.25 + k * 0.08) * (1 - d / 28)); } break; }
+    case 'unlock': { const o = w.golds && w.golds.find(q => q.idx === e.k); if (o) o.lock = false; fx.confetti(v3, 40); fx.sparkle(v3, 30, '#ffe066'); toast('🔓 ⭐ ' + t('starFree'), 3200); break; }
+    case 'note': if (w.noteBars && w.noteBars[e.k]) w.noteBars[e.k].k = 1; fx.sparkle(v3.clone().setY(e.y - 0.4), 7, ['#ff5a4d', '#ff9a3c', '#ffd23d', '#7dd34f', '#38c8b0', '#3f9dff', '#8a6bff', '#ff6fc0'][e.k & 7]); break;
+    case 'clack': fx.dust(v3, 3, '#ffffff', 0.9, 0.1); break;
+    case 'uncouple': fx.sparkle(v3, 20, '#ffb347'); fx.puff(v3, 10, '#ffffff', 2, 0.2); shakeAll(0.22); break;
+    case 'clang': shake(e.s, 0.5); break;
+    case 'brake': bigText('🛑'); shakeAll(0.9); for (let i = 0; i < 8; i++) setTimeout(() => { if (App.world === w) for (const q of [-1.6, 1.6]) for (let k = 0; k < 6; k++) fx.emit({ p: new THREE.Vector3(q, 0.1, e.z - 20 + Math.random() * 18), v: new THREE.Vector3(q * (1 + Math.random() * 2), 1 + Math.random() * 3, -8 - Math.random() * 8), life: 0.5, size: 0.14, col: '#ffcf5a', g: -9, k: 2, al: 1 }); }, i * 330); break;
+    case 'trainjump': bigText('😱'); shakeAll(1.1); break;
+    case 'boost': fx.sparkle(v3, 18, '#7fe9ff'); shakeAll(0.18); break;
+    case 'baa': if (e.k) fx.bits(v3, 5, ['#ffffff', '#f4eee2']); break;
+    case 'pen': if (Array.isArray(e.k)) { fx.sparkle(v3, 14, '#bfffc8'); toast('🐑 ' + e.k[0] + ' / ' + e.k[1], 1600); } break;
+    case 'respawn': if (isLocalSlot(e.s)) w.myFalls = (w.myFalls | 0) + 1; break;
+    case 'hop': fx.puff(v3.clone().setY(e.y - 0.6), 12, '#ffffff', 2.4, 0.13); fx.sparkle(v3.clone().setY(e.y - 0.5), 8, '#ffe9a8'); break;
+    case 'dash': { const a = +e.k || 0; for (let i = 0; i < 16; i++) fx.emit({ p: v3.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.7)), v: new THREE.Vector3(-Math.sin(a) * (2 + Math.random() * 5), Math.random() * 0.8, -Math.cos(a) * (2 + Math.random() * 5)), life: 0.35 + Math.random() * 0.3, size: 0.2 + Math.random() * 0.2, col: i % 3 ? '#ffffff' : '#bfe4ff', drag: 1.5, k: 1, al: 0.6 }); shake(e.s, 0.16); break; }
+    case 'cloud': cloudFx(v3, +e.k || 4.4); fx.puff(v3, 10, '#ffffff', 1.8, 0.2); break;
+    case 'titan': fx.dust(v3.clone().setY(e.y - 0.6), 22, dustCol(), 3.2, 0.24); fx.stars(v3.clone().setY(e.y + 1), 8); shake(e.s, 0.6); break;
+    case 'grow': case 'shrink': fx.sparkle(v3, 20, '#d9c2ff'); fx.puff(v3, 10, '#efe6ff', 1.8, 0.14); break;
+    case 'quake': { const k = +e.k || 0.5; fx.dust(v3, 20 + k * 16, dustCol(), 3.4 + k * 2, 0.28); fx.bits(v3.clone().setY(e.y + 0.1), 12, grassCols()); for (const L of App.locals) { const v = w.views.get(L.id), d = v ? v.root.position.distanceTo(v3) : 99; if (d < 18) L.shake = Math.max(L.shake || 0, (0.35 + k * 0.5) * (1 - d / 20)); } break; }
+    case 'grip': fx.puff(v3, 8, '#ffffff', 1.4, 0.1); fx.stars(v3, 3); break;
+    case 'twin': fx.dust(v3.clone().setY(e.y - 0.6), 16, '#b9b2a6', 2.2, 0.2); fx.bits(v3, 8, ['#b9b2a6', '#d6d0c4']); break;
+    case 'nopw': if (isLocalSlot(e.s)) { const q = $('#pwHud'); if (q) { q.classList.remove('no'); void q.offsetWidth; q.classList.add('no'); } } break;
+    case 'gold': { w.gotGold(e.k); fx.sparkle(v3, 44, '#ffe066'); fx.stars(v3, 12); fx.confetti(v3.clone().setY(e.y + 0.6), 24); const id = LEVELS[App.level] && LEVELS[App.level].id, G = progress.gold || (progress.gold = {}), had = G[id] || (G[id] = []), nw = !had.includes(e.k); if (nw) { had.push(e.k); saveProgress(); powerNews(); } const n = w.golds.filter(q => q.got || q.had).length; bigText('⭐ ' + n + ' / ' + w.golds.length); if (n === w.golds.length && nw) setTimeout(() => { if (App.world === w) { sfx('finish'); toast('🌟 ' + t('goldAll'), 3200); } }, 700); break; }
+    case 'ring': { fx.sparkle(v3, 30, '#ffe27a'); fx.confetti(v3, 16); const R = w.ringSet, n = R ? R.filter((q, i) => { if (i === e.k) q.got = 1; return q.got; }).length : 0; if (R && App.screen === 'game') toast('⭕ ' + n + ' / ' + R.length, 1200); break; }
     case 'finish': if (!quiet) levelDone(Array.isArray(e.k) ? e.k : null); break;
   }
 }
+// the cloud power: a soft puff you can stand on for a few seconds
+function cloudFx(p, life) {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.94, emissive: '#dfe9ff', emissiveIntensity: 0.25 }), r = [[0, 0, 0, 0.62], [0.55, -0.02, 0.1, 0.46], [-0.56, -0.02, -0.06, 0.48], [0.1, -0.02, 0.56, 0.44], [-0.08, -0.02, -0.58, 0.45], [0.42, -0.05, -0.42, 0.36], [-0.42, -0.05, 0.42, 0.37]];
+  for (const [x, y, z, s] of r) { const q = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), m); q.scale.set(s, s * 0.42, s); q.position.set(x, y - 0.03, z); q.castShadow = true; q.receiveShadow = true; g.add(q); }
+  g.position.copy(p); addTfx(g, life, k => { const a = Math.min(1, k * 14), z = k > 0.8 ? (1 - k) / 0.2 : 1, w = k > 0.72 ? 1 + Math.sin(k * 90) * 0.05 : 1; g.scale.setScalar(Math.max(0.01, a * (0.35 + 0.65 * z)) * w); m.opacity = 0.94 * Math.min(1, z * 1.6); });
+}
+// a small round badge with your power: greyed out while it recharges
+function powerHud(w) {
+  let el = $('#pwHud'); if (!el) { el = document.createElement('div'); el.id = 'pwHud'; el.innerHTML = '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19.5"/><circle class="r" cx="22" cy="22" r="19.5"/></svg><b></b><i></i>'; document.body.appendChild(el); }
+  const L = App.locals[0], id = L && w && w.powers ? w.powersFix || powerId(L.id) : 'none', on = !!(w && w.powers && id !== 'none' && App.screen === 'game' && !App.shot && App.locals.length === 1 && !mySeat(L)); if (el.hidden !== !on) el.hidden = !on; const tb = $('#tPower'); if (tb) { const show = on && touch.on && !powerOf(id).auto; if (tb.hidden === show) tb.hidden = !show; if (show && tb.textContent !== powerOf(id).icon) tb.textContent = powerOf(id).icon; }
+  if (!on) return; const q = powerOf(id), p = w.players.find(o => o.id === L.id); if (p) el._cd = p.titanT > 0 ? [p.titanT / 9, 1] : [q.cd ? 1 - Math.min(1, p.pcd / q.cd) : 1, 0]; const [k, act] = el._cd || [1, 0], kk = Math.round(k * 50) / 50, dk = devKind(), key = q.auto ? (dk === 'gp' ? 'A' : dk === 'touch' ? '⤒' : 'Space') + (id === 'hop' ? ' ×2' : '') : dk === 'gp' ? 'RB' : dk === 'touch' ? '' : 'G', sg = id + kk + act + key;
+  if (el._s === sg) return; el._s = sg; el.children[1].textContent = q.icon; el.children[2].textContent = key; el.children[2].hidden = !key; el.querySelector('.r').style.strokeDashoffset = String(122.5 * (1 - kk)); el.classList.toggle('wait', kk < 1 && !act); el.classList.toggle('act', !!act);
+}
+const powerId = pid => { const r = App.roster.find(q => q.id === pid); return (r && r.look && r.look.p) || 'hop'; };
+// change your power at any time; a friend's computer tells the host
+function setPower(id) {
+  if (!ownsPower(id)) return false; profile.power = id; saveProfile(); const my = App.locals[0] ? App.locals[0].id : 1, r = App.roster.find(q => q.id === my); if (r) r.look = Object.assign({}, r.look, { p: id });
+  if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'pw', p: id }); } else if (App.world) { const p = App.world.players.find(q => q.id === my); if (p) { p.resetPower(); p.pwid = id; p.pcd = 0; } } return true;
+}
+// a new power is ready: say so once
+function powerNews() { const n = starTotal(progress), was = progress.pwSeen | 0; const fresh = POWERS.filter(p => p.need > was && p.need <= n); if (n > was) { progress.pwSeen = n; saveProgress(); } if (fresh.length) setTimeout(() => { sfx('checkpoint'); bigText(fresh[0].icon + ' ' + t('pwNew', { n: t('pw_' + fresh[0].id) })); toast('⚡ ' + t('pwPick'), 5200); }, 1500); }
 // temporary effects (warning rings, lightning bolts) that live for a moment
 function addTfx(obj, life, upd) { gfx.scene.add(obj); App.tfx.push({ obj, t: 0, life, upd }); }
 function updateTfx(dt) { for (let i = App.tfx.length - 1; i >= 0; i--) { const f = App.tfx[i]; f.t += dt; if (f.upd) f.upd(f.t / f.life, f.obj); if (f.t >= f.life) { gfx.scene.remove(f.obj); f.obj.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); App.tfx.splice(i, 1); } } }
@@ -844,7 +1005,8 @@ let bigT = 0;
 function bigText(s) { const el = $('#big'); el.textContent = s; el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); clearTimeout(bigT); bigT = setTimeout(() => { el.hidden = true; }, 2200); }
 function isLocalSlot(slot) { const r = App.roster.find(x => x.slot === slot); return !!(r && App.locals.some(L => L.id === r.id)); }
 const fmtRace = s => { const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + r.toFixed(1).padStart(4, '0'); };
-function viewOfSlot(slot) { const w = App.world; if (!w || slot == null) return null; const r = App.roster.find(x => x.slot === slot); if (r) return w.views.get(r.id) || null; const p = w.players.find(q => q.slot === slot); return p ? w.views.get(p.id) : null; }
+function viewOfSlot(slot) { const w = App.world; if (!w || slot == null) return null; const r = App.roster.find(x => x.slot === slot); if (r) return w.views.get(r.id) || null; if (slot >= 20) return w.views.get(180 + slot) || null; const p = w.players.find(q => q.slot === slot); return p ? w.views.get(p.id) : null; }
+function slotName(s) { const r = App.roster.find(q => q.slot === s); return r ? r.name || t('player', { n: r.slot + 1 }) : '?'; }
 function say(view, text, dur) { if (view && text && !App.shot) view.say(text, dur); }
 function pick(key, n) { return t(key + Math.floor(Math.random() * n)); }
 function dustCol() { const th = gfx.themeName; return th === 'dusk' ? '#b7a9c9' : th === 'sunset' ? '#e2b99a' : '#d9c8a8'; }
@@ -863,7 +1025,7 @@ function haptic(L, k) {
 function frame(now) {
   requestAnimationFrame(frame); lastRaf = now;
   if (!paceFrame(now)) return;
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const dt = Math.max(0.001, Math.min(0.1, (now - last) / 1000)); last = Math.max(last, now);   // a host's second clock may be a little ahead of the screen's: time never runs backwards
   tick(now, dt, true);
 }
 // Frame pacing. On a fast screen (120–240 Hz) that the game can't fill every refresh, frames come out unevenly: some stay
@@ -895,7 +1057,7 @@ function paceFrame(now) {
 let ticker = null;
 function ensureTicker() {
   const need = App.mode === 'host';
-  if (need && !ticker) { ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},33)'], { type: 'text/javascript' }))); ticker.onmessage = () => { const n = performance.now(); if (n - lastRaf > 150) { const dt = Math.min(0.1, (n - last) / 1000); last = n; tick(n, dt, false); } }; }
+  if (need && !ticker) { ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},33)'], { type: 'text/javascript' }))); ticker.onmessage = () => { const n = performance.now(); if (n - lastRaf > 150) { const dt = Math.max(0.001, Math.min(0.1, (n - last) / 1000)); last = Math.max(last, n); tick(n, dt, false); } }; }
   else if (!need && ticker) { ticker.terminate(); ticker = null; }
 }
 function tick(now, dt, render) {
@@ -926,10 +1088,10 @@ function tick(now, dt, render) {
     } else if (render) w.render(1, dt);
     if (App.done) { App.doneT -= dt; if (App.doneT <= 0) { App.done = false; afterDone(); } }
     if (render) {
-      if (cine.active) cine.update(dt);
+      sceneTick(dt); if (cine.active) cine.update(dt);
       updateTfx(dt);
       { const W = gfx.weather; W.set(App.mode === 'menu' ? 'clear' : (w.wx || 'clear')); const on = App.screen === 'game' || App.screen === 'pause'; { const wv = settings.wxVol ?? 1; ambientSet(on ? W.cur.rain * wv : 0, on ? (W.cur.wind + W.cur.snow * 0.4) * wv : 0); } natureTick(w, on, W, dt); }
-      updateFeet(w); footsteps(w); updateCameras(dt); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
+      updateFeet(w); footsteps(w); updateCameras(dt); if (booth && App.screen === 'custom') booth.tick(); vcFrame(w, dt); { const R = views(); App.locals.forEach((L, i) => { const q = R[i]; L.rect = q && q.camera === L.cam ? [q.x, q.y, q.w, q.h] : [0, 0, 1, 1]; }); eyeDots(App.locals, App.screen === 'game' && !App.shot && !App.done); } if (gunUI) gunUI.tick(dt, w, App.locals, App.screen === 'game'); if (lifeUI) lifeUI.tick(dt, w, App.locals, App.screen === 'game' && !App.shot); if (sagaUI && w.saga) { sagaUI.tick(dt, App.locals, App.screen === 'game' && !App.shot); if (booth) booth.tick(4); } if (partyUI) partyUI.tick(dt, w, App.locals[0], App.screen === 'game' && !App.shot); if (modeUI) { modeUI.tick(w, (App.screen === 'game' || App.screen === 'pause') && !App.shot); teamLook(w); } if (photoUI) photoUI.hud(App.screen === 'game' && !App.shot); updateWorldHud(dt); gfx.fx.update(dt); gfx.render(views(), now / 1000);
       warmTick(true);
     }
   }
@@ -980,57 +1142,77 @@ function autoQuality(fps) {
 function readMerged(dev, dt) {
   if (dev !== 'any') return readDevice(dev, dt, settings);
   const a = readDevice('km', dt, settings);
-  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.selCycle = a.selCycle || b.selCycle; a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; a.bk |= b.bk; break; }
+  for (const p of pads()) { const b = readDevice('gp' + p.index, dt, settings); a.selCycle = a.selCycle || b.selCycle; a.item = a.item || b.item; a.mx += b.mx; a.my += b.my; a.lookX += b.lookX; a.lookY += b.lookY; a.jump = a.jump || b.jump; a.gl = a.gl || b.gl; a.gr = a.gr || b.gr; a.zoom += b.zoom; a.flop = a.flop || b.flop; a.shout = a.shout || b.shout; a.emote = a.emote || b.emote; a.use = a.use || b.use; a.bk |= b.bk; a.wheel = a.wheel || b.wheel; a.dcyc = a.dcyc || b.dcyc; if (b.stick && Math.hypot(...b.stick) > 0.4) a.stick = b.stick; break; }
   return a;
 }
+/* ---------------- photographs you can walk into ---------------- */
+let photoUI = null;
+function photoAttach(w) {
+  if (!photoUI) photoUI = new PhotoUI({ gfx, t, sfx: (a, k) => sfx(a, null, 0, k), dev: devKind, got: () => { sfx('pick', null); toast('📸 ' + t('phGot'), 2200); }, locals: () => App.locals, ask: (id, op) => { const P = App.world && App.world.photo; if (!P) return; if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'ph', op }); } else P.act(id, op); }, askPx: (id, op) => { const X = App.world && App.world.persp; if (!X) return; if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'px', op }); } else X.act(id, op); } });
+  if (w.photo && !w.photo.plain) w.photo.tell = op => { if (App.mode === 'host') broadcast({ t: 'pho', op }); photoUI.develop(w.photo.fresh); w.photo.fresh = null; };
+  if (w.persp) { w.persp.tell = op => { if (App.mode === 'host') broadcast({ t: 'pxo', op }); }; w.mine = id => App.locals.some(l => l.id === id); w.slotOf = id => { const r = App.roster.find(q => q.id === id); return r ? r.slot : -1; }; }
+  photoUI.attach(w);
+}
+const photoLog = () => { const P = App.world && App.world.photo; return P && P.log.length ? P.joinInfo() : null; };
 function gatherInput(dt) {
   const w = App.world; if (!w) return;
   const active = App.screen === 'game';
   for (const L of App.locals) {
     const o = active ? readMerged(L.dev, dt) : { mx: 0, my: 0, lookX: 0, lookY: 0, jump: false, gl: false, gr: false, zoom: 0, flop: false, shout: false, emote: 0, use: false };
-    L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.lookT = Math.abs(o.lookX) + Math.abs(o.lookY) > 0.002 ? 0 : (L.lookT || 0) + dt; L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
+    if (active && w.photo && !w.photo.plain) photoUI.input(L, o, dt);
+    // the wheel with the dances: while it is open the mouse (or the stick) points at one of them instead of turning the camera
+    if (active && !w.surv && partyUI && (o.wheel || partyUI.whl.has(L.id) && !partyUI.whl.get(L.id).e.classList.contains('tap'))) { const st = o.stick, inv = settings.invertY ? -1 : 1, W = partyUI.whl.get(L.id); if (st && W && Math.hypot(...st) > 0.4) { W.x = st[0]; W.y = st[1]; } const m = partyUI.wheel(L, !!o.wheel, st ? 0 : o.lookX * 5, st ? 0 : o.lookY * inv * 5, dt); if (m) L.emQ = { m, t: 0.2 }; o.lookX = o.lookY = 0; o.zoom = 0; }
+    if (active && L.idx === 0 && w.tale) { if (callTick(App, L, w, dt, keyEdge('Tab'), keyDown('Tab'), () => swapMate(L))) continue; } else if (active && L.idx === 0 && (keyEdge('Tab') || App.swapReq)) { App.swapReq = false; if (swapMate(L)) continue; }
+    let gb = 0; if (active && gunUI && !w.surv) gb = gunUI.buttons(w, L, o, dt); else { L.gk = 0; L.aim = false; }
+    if (L.emQ) { o.emote = L.emQ.m; if ((L.emQ.t -= dt) <= 0) L.emQ = null; }
+    if (o.dcyc && !L.dcyc) { if (L.fp) { eyesOn(L, false); L.dist = 3.4; } else if (L.dist >= 6.6) eyesOn(L, true); else L.dist = L.dist < 4.4 ? 5.6 : 8; } L.dcyc = !!o.dcyc;
+    L.yaw -= o.lookX; L.pitch = Math.max(-1.2, Math.min(1.1, L.pitch - o.lookY)); L.lookT = Math.abs(o.lookX) + Math.abs(o.lookY) > 0.002 ? 0 : (L.lookT || 0) + dt; if (L.fp == null) L.fp = L.idx === 0 && !!settings.eyes; if (o.zoom < 0 && L.dist <= 2.6 && !L.fp) { if ((L.zmQ = (L.zmQ || 0) + 1) > 1) eyesOn(L, true); } else if (o.zoom > 0 && L.fp) { eyesOn(L, false); L.dist = 2.6; } else if (o.zoom) L.zmQ = 0; if (!L.fp) L.dist = Math.max(2.6, Math.min(9, L.dist + o.zoom * 0.5));
     const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw);
     let mx = fx * o.my + rx * o.mx, mz = fz * o.my + rz * o.mx; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    if (active && (keyEdge('KeyV') || (L.dev !== 'km' && !w.surv && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
+    if (active && ((L.dev === 'km' || L.dev === 'any') && keyEdge('KeyV') || (L.idx === 0 && App.viewToggle))) { App.viewToggle = false; L.selfie = false; eyesOn(L, !L.fp); }
+    if (active && ((L.dev === 'km' || L.dev === 'any') && keyEdge('KeyP') || (L.dev !== 'km' && !w.surv && padSelfie(L)) || (L.idx === 0 && App.selfieToggle))) { L.selfie = !L.selfie; if (L.idx === 0) App.selfieToggle = false; }
     if (!active) L.selfie = false;
     const v = L.selfie && w.views.get(L.id);
-    let bk = o.bk | 0;
+    let bk = o.bk | gb;
     if (w.surv && active) { const cb = bk & 32; if (cb && !L.craftHeld && L.idx === 0) craftScreen(); L.craftHeld = !!cb; bk &= ~32; if (L.dev === 'km' || L.dev === 'any') { [['Digit7', 3], ['Digit8', 4], ['Digit9', 5], ['Digit0', 6]].forEach(([c, i]) => { if (keyEdge(c)) doCraft(L, i); }); if (keyEdge('Tab') && !App.tabEat && L.idx === 0) craftScreen(); } }
     // survival hotbar: number keys, the d-pad (cycles through what you own), a tap on the slot, or a new weapon just crafted
     if (w.surv) { const d = w.surv.info(L.id), own = i => owns(d, i); if (active && o.sel) L.sel = o.sel - 1; if (o.selCycle && !L.selHeld) { let k = (L.sel | 0); for (let n = 0; n < HELD.length; n++) { k = (k + 1) % HELD.length; if (own(k)) break; } L.sel = k; } L.selHeld = !!o.selCycle;
       if (L.idx === 0 && App.selReq != null) { L.sel = App.selReq; App.selReq = null; } if ((d.selHint | 0) !== (L.selHint | 0)) { if (L.selHint != null) { const nw = HELD.map((h, i) => i).filter(i => i > 0 && own(i) && !(L.owned || []).includes(i)); if (nw.length) L.sel = nw[nw.length - 1]; } L.selHint = d.selHint | 0; } L.owned = HELD.map((h, i) => i).filter(own); if (!own(L.sel | 0)) L.sel = 0;
       if (L.arm && (bk & 1)) { bk = (bk & ~1) | (L.arm === 6 ? 1024 : 2048); L.armHeld = true; } else if (L.armHeld && !(bk & 1)) { L.arm = 0; L.armHeld = false; } }
-    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout, emote: w.surv ? 0 : o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk, cq: L.cq | 0, sel: L.sel | 0 };
+    L.input = { mx, mz, yaw: v ? v.yaw : L.yaw, pitch: L.selfie ? 0 : L.pitch, jump: o.jump, gl: o.gl, gr: o.gr, flop: !!o.flop, shout: !!o.shout || !!(w.micShout && L.idx === 0 && vc.loud()), emote: w.surv ? 0 : o.emote | 0, dx: Math.max(-1, Math.min(1, o.mx)), dy: Math.max(-1, Math.min(1, o.my)), use: !!o.use, bk, cq: L.cq | 0, sel: L.sel | 0, ey: L.fpk > 0.6 && !L.selfie && L.fpU > 0 && !L.scopedOut ? Math.round(L.fpU * 100) / 100 : 0 };
   }
-  App.selfieToggle = false;
+  App.selfieToggle = App.viewToggle = false;
 }
+// out of the player's own eyes, or from behind
+function eyesOn(L, on) { if (!!L.fp === !!on) return; L.fp = on; L.zmQ = 0; if (L.idx === 0) { settings.eyes = on; saveSettings(); } sfx('swap', null); if (!App.shot) toast((on ? '👁️ ' : '🎥 ') + t(on ? 'vwEyes' : 'vwBack') + (devKind() === 'km' ? ' · V' : ''), 1600); }
+// alone in a place for two: you are one of them, then the other. The one you leave stays as he is and keeps looking where he looked
+function swapMate(L) { const w = App.world, m = App.roster.find(r => r.mate); if (!m || !w || !w.players.length) return false; const me = App.roster.find(r => r.kind === 'local'), to = L.id === m.id ? me.id : m.id, p = w.players.find(q => q.id === L.id), q = w.players.find(k => k.id === to); if (!p || !q) return false; if (w.tale) p.kept = (p.input.bk & 4096) ? [p.input.yaw, p.input.pitch] : null; Object.assign(p.input, { mx: 0, mz: 0, jump: false, use: false, emote: 0, flop: false, shout: false, bk: 0, dx: 0, dy: 0 }); L.id = to; L.yaw = q.input.yaw ?? q.facing; L.pitch = q.input.pitch || -0.12; L.tgt = null; L.input = null; if (L.ph && photoUI) { L.ph.on = false; L.ph.k = 0; L.ph.fade = null; const v = w.views.get(p.id); if (v) photoUI.body(v, false, L); } sfx('swap', null); if (!App.swapTold) { App.swapTold = 1; toast('⇄ ' + t('tabSwap'), 2600); } return true; }
 function padSelfie(L) { const ps = L.dev === 'any' ? pads() : pads().filter(p => 'gp' + p.index === L.dev); for (const p of ps) { const now = !!(p.buttons[11] && p.buttons[11].pressed), k = 'sf' + p.index; const was = App[k]; App[k] = now; if (now && !was) return true; } return false; }
 function applyInputs() {
   const w = App.world;
   for (const p of w.players) {
-    if (p.bot) { if (w.hide) hsBot(p, w, DT); else botThink(p, DT); continue; }
-    const L = App.locals.find(l => l.id === p.id);
+    if (p.foe && w.saga) { w.saga.brain(p, DT); continue; }
+    if (p.bot) { if (w.mode && w.mode.bot) w.mode.bot(p, DT); else if (w.hide) hsBot(p, w, DT); else botThink(p, DT); continue; }
+    const L = App.locals.find(l => l.id === p.id); if (w.tale) p.idle = !L && !App.remoteIn[p.id];
     if (L && L.input) Object.assign(p.input, L.input);
     else if (App.remoteIn[p.id]) Object.assign(p.input, App.remoteIn[p.id]);
     if (w.hide && w.hide.frozen(p.id)) Object.assign(p.input, { mx: 0, mz: 0, dx: 0, dy: 0, jump: false, gl: false, gr: false, use: false, bk: 0 }); // the seeker counts with eyes shut
+    if (w.mode && w.mode.frozen(p.id)) Object.assign(p.input, { mx: 0, mz: 0, dx: 0, dy: 0, jump: false, gl: false, gr: false, use: false, bk: 0, flop: false });
     if (p.respawnYaw != null && L) { L.yaw = p.respawnYaw; p.respawnYaw = null; }
   }
 }
+const holdsByEye = (w, id) => { const p = w.players.find(q => q.id === id); if (p) return !!p.gz; if (w.gzv) for (const k in w.gzv) if (w.gzv[k][0] === id) return true; return false; };
 const _t = new THREE.Vector3(), _d = new THREE.Vector3(), _vp = new THREE.Vector3(), _up = new THREE.Vector3(), _fw = new THREE.Vector3();
 function mySeat(L) { const w = App.world; if (!w || !w.vehicles.length) return null; const p = w.players.find(q => q.id === L.id); if (p) return p.seat ? { v: p.seat.v, i: p.seat.i } : null; const g = w.ghosts.get(L.id), s = g && g.state && g.state.seat; return s && w.vehicles[s[0]] ? { v: w.vehicles[s[0]], i: s[1] } : null; }
+// what the camera does not go through: whatever stands still, and the large things that move now and then
+let CCW = null, CCF = null; function camCol(w) { if (CCW !== w) { CCW = w; CCF = c => { const b = c.parent(); return !!b && (b.isFixed() || !!w.camSolid && w.camSolid.has(b.handle)); }; } return CCF; }
 function updateCameras(dt) {
   const w = App.world;
-  if (App.camOverride) { const o = App.camOverride, cam = App.locals[0] ? App.locals[0].cam : gfx.camera; cam.fov = o.fov || 55; cam.position.set(...o.p); cam.lookAt(...o.t); gfx.focusShadow(new THREE.Vector3(...o.t), o.span || 28); return; }
+  if (App.camOverride) { const o = App.camOverride, cam = App.locals[0] ? App.locals[0].cam : gfx.camera; cam.fov = o.fov || 55; cam.position.set(...o.p); cam.lookAt(...o.t); if (!o.raw) path.cam(cam, new THREE.Vector3(...o.t)); gfx.focusShadow(new THREE.Vector3(...o.t), o.span || 28); return; }
   if (cine && cine.active) { setListener(cine.cam.position, 0); return; }
   if (App.mode === 'menu' || !App.locals.length) {
-    const mc = App.menuCam || (App.menuCam = { a: 0 }); mc.a += dt * 0.05;
-    const focusMe = App.screen === 'custom';
-    const me = w.views.get(1);
-    const cam = gfx.camera; cam.fov = 50;
-    if (focusMe && me) { const p = me.root.position; const close = App.camFace; _t.set(p.x, p.y + (close ? 0.32 : 0.4), p.z); const a = mc.a * 3; cam.position.lerp(close ? new THREE.Vector3(p.x + 1.0, p.y + 0.5, p.z + 3.1) : new THREE.Vector3(p.x + Math.sin(a) * 1.0 + 1.6, p.y + 1.3, p.z + 4.2), Math.min(1, dt * 3)); cam.lookAt(_t.x - (close ? 0.75 : 0.9), _t.y, _t.z); }
-    else { const r = 13.5; cam.position.lerp(new THREE.Vector3(Math.sin(mc.a) * r, 6.2 + Math.sin(mc.a * 0.7), Math.cos(mc.a) * r), Math.min(1, dt * 2)); cam.lookAt(-2.0 * Math.cos(mc.a), 1.2, 2.0 * Math.sin(mc.a)); }
-    gfx.focusShadow(new THREE.Vector3(0, 0, 0), 16);
-    setListener(cam.position, mc.a);
+    if (!w.title) return; const page = App.screen === 'custom' ? (App.camFace ? 'face' : 'custom') : App.menuPage || (App.started ? 'menu' : 'title');
+    titleCam(w, dt, gfx.camera, page, innerWidth / innerHeight, App.menuCam || (App.menuCam = {})); gfx.focusShadow(new THREE.Vector3(1, 1, 0), 17); setListener(gfx.camera.position, 0);
     return;
   }
   const many = App.locals.length > 1;
@@ -1039,38 +1221,58 @@ function updateCameras(dt) {
     const v = w.views.get(L.id); if (!v) continue;
     const seat = mySeat(L), vm = seat && seat.v ? seat.v.mesh : null;
     const p = vm ? _vp.copy(vm.position).add(_up.set(0, 0.6, 0)) : v.root.position; fsum.add(p); fcount++;
-    if (vm) { const vy = Math.atan2(_fw.set(0, 0, 1).applyQuaternion(vm.quaternion).x, _fw.z); if (L.lookT > 1.0) { let d = vy - L.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); L.yaw += d * Math.min(1, dt * 2.2); L.pitch += (-0.2 - L.pitch) * Math.min(1, dt * 1.5); } }
+    if (vm) { const vy = Math.atan2(_fw.set(0, 0, 1).applyQuaternion(vm.quaternion).x, _fw.z); if (L.lookT > 1.0) { let d = vy - L.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); L.yaw += d * Math.min(1, dt * 2.2); L.pitch += ((L.fp ? -0.15 : -0.2) - L.pitch) * Math.min(1, dt * 1.5); } } eyeTurn(L, vm);
     // smoothed follow target: soaks up the wobble, flop tumbling and landing bumps
     if (!L.tgt) L.tgt = p.clone(); const fl = v.flopBlend > 0;
     const kx = Math.min(1, dt * (fl ? 7 : 16)), ky = Math.min(1, dt * (fl ? 4 : 9));
     L.tgt.x += (p.x - L.tgt.x) * kx; L.tgt.z += (p.z - L.tgt.z) * kx; L.tgt.y += (p.y - L.tgt.y) * ky;
     if (L.tgt.distanceToSquared(p) > 36) L.tgt.copy(p);
-    _t.set(L.tgt.x, L.tgt.y + 0.85, L.tgt.z);
+    const ks = v.ks || 1; _t.set(L.tgt.x, L.tgt.y + 0.85 * ks, L.tgt.z); if (w.tale && !vm) _t.y += Math.max(0, L.pitch) * 0.9 * ks;   // looking up at a friend: from a little higher
     // selfie: swing round to look at your own face
     L.sb = Math.max(0, Math.min(1, (L.sb || 0) + (L.selfie ? dt : -dt) * 2.5)); const sb = L.sb * L.sb * (3 - 2 * L.sb);
-    let cyaw = L.yaw, cpitch = L.pitch, cdist = vm ? Math.max(L.dist, seat.v.kind === 'boat' ? 8.5 : seat.v.kind === 'heli' ? 11 : 7.2) : L.dist;
+    let cyaw = L.yaw, cpitch = L.pitch, cdist = vm ? Math.max(L.dist, seat.v.kind === 'boat' ? 8.5 : seat.v.kind === 'heli' ? 11 : 7.2) : L.dist * (0.45 + 0.55 * ks);
+    if (w.farCam) { const f = w.farCam(p.x, p.y, p.z); L.fc = (L.fc || 0) + ((f || 0) - (L.fc || 0)) * Math.min(1, dt * 2.5); if (L.fc > 0.05) cdist = Math.max(cdist, L.fc); }
+    const gzH = !!(w.gaze && holdsByEye(w, L.id)); if (gzH !== !!L.gzH) { L.gzH = gzH; v.root.visible = v.limbs.visible = !gzH; } if (gzH) { cdist = 0.02; _t.set(p.x, p.y + 0.6 * ks, p.z); } if (w.scopes) L.cam.layers[w.atScope(L.id) ? 'enable' : 'disable'](SCOPE);
     if (sb > 0) { let fy = v.yaw + Math.PI - L.yaw; fy = Math.atan2(Math.sin(fy), Math.cos(fy)); cyaw = L.yaw + fy * sb; cpitch = L.pitch + (-0.12 - L.pitch) * sb; cdist = L.dist + (2.3 - L.dist) * sb; _t.y -= 0.25 * sb; }
+    const gc = gunUI && !vm && sb === 0 ? gunUI.camera(w, L, v, dt) : null;
+    if (gc) { if (gc.eye) { cdist = 0.02; _t.set(p.x, p.y + gc.eyeY * ks, p.z); } else { cdist *= gc.dist * (1 - 0.18 * (L.gunK || 0)); const sx = -Math.cos(cyaw), sz = Math.sin(cyaw), sh = w.pw.castRay(new w.RAY({ x: _t.x, y: _t.y, z: _t.z }, { x: sx, y: 0, z: sz }), gc.side + 0.25, true, w.QF.EXCLUDE_SENSORS, undefined, undefined, undefined, camCol(w)), k = sh ? Math.max(0, Math.min(gc.side, sh.timeOfImpact - 0.25)) : gc.side; _t.x += sx * k; _t.z += sz * k; } }
+    // in the story one often looks up at the other: the camera stays behind you then instead of diving to the floor
+    const lift = w.tale && !vm && !(gc && gc.eye) && cpitch > 0.40 ? cpitch : 0; if (lift) cpitch = 0.40 + 0.34 * (1 - Math.exp(-(cpitch - 0.40) / 0.34));
     _d.set(Math.sin(cyaw) * Math.cos(cpitch), Math.sin(cpitch), Math.cos(cyaw) * Math.cos(cpitch));
     // camera collision with static world
     let dist = cdist;
     const ray = new w.RAY({ x: _t.x, y: _t.y, z: _t.z }, { x: -_d.x, y: -_d.y, z: -_d.z });
-    const hit = w.pw.castRay(ray, dist + 0.3, true, w.QF.EXCLUDE_SENSORS, undefined, undefined, undefined, c => { const b = c.parent(); return b && b.isFixed(); });
-    if (hit) dist = Math.max(0.6, Math.min(dist, (hit.timeOfImpact ?? hit.toi) - 0.3));
-    L.cd += (dist - L.cd) * Math.min(1, dt * (dist < L.cd ? 18 : 3));
+    const hit = w.pw.castRay(ray, dist + 0.3, true, w.QF.EXCLUDE_SENSORS, undefined, undefined, undefined, camCol(w));
+    const inEye = gzH || (gc && gc.eye); if (hit && !inEye) dist = Math.max(0.6, Math.min(dist, (hit.timeOfImpact ?? hit.toi) - 0.3));
+    // the ray above starts over your head: also make sure that you are not completely hidden behind a low wall
+    if (!vm && dist > 1.6 && !inEye) {
+      const ox = L.tgt.x, oy = L.tgt.y + 0.26 * ks, oz = L.tgt.z, ex = _t.x - _d.x * dist - ox, ey = _t.y - _d.y * dist - oy, ez = _t.z - _d.z * dist - oz, len = Math.hypot(ex, ey, ez) || 1;
+      const h2 = w.pw.castRay(new w.RAY({ x: ox, y: oy, z: oz }, { x: ex / len, y: ey / len, z: ez / len }), len, true, w.QF.EXCLUDE_SENSORS, undefined, undefined, undefined, camCol(w));
+      L.hid = h2 ? Math.min(0.3, (L.hid || 0) + dt) : 0; if (h2 && L.hid > 0.14) dist = Math.max(0.9, Math.min(dist, (h2.timeOfImpact ?? h2.toi) - 0.3));
+    }
+    L.cd += (dist - L.cd) * Math.min(1, dt * (inEye || dist < L.cd ? 18 : gc ? 9 : 3)); if (gc && gc.eye) L.cd = 0.02;
     L.cam.position.set(_t.x - _d.x * L.cd, _t.y - _d.y * L.cd, _t.z - _d.z * L.cd);
-    if (w.water != null && L.cam.position.y < w.water + 0.4) L.cam.position.y = w.water + 0.4;
-    L.cam.lookAt(_t);
+    { const wy = w.waterAt(L.cam.position); if (wy != null && L.cam.position.y < wy + 0.4) L.cam.position.y = wy + 0.4; }
+    if (lift) L.cam.lookAt(L.cam.position.x + Math.sin(cyaw) * Math.cos(lift), L.cam.position.y + Math.sin(lift), L.cam.position.z + Math.cos(cyaw) * Math.cos(lift)); else L.cam.lookAt(_t); const eyeK = eyeStep(L, v, vm, dt, sb === 0 && !gzH && !App.trip && !w.finished && !(L.ph && L.ph.k > 0.02), vm && seat.v.kind);
+    // squeezed against a wall the camera would sit inside your own back: then you are not drawn
+    if (App.locals.length === 1) { const c = L.cam.position, near = !vm && !inEye && !(eyeK > 0.02) && Math.hypot(c.x - p.x, c.z - p.z) < (L.near ? 0.92 : 0.80) * ks && c.y > p.y - 0.9 * ks && c.y < p.y + 1.45 * ks; if (near !== !!L.near) { L.near = near; v.inner.visible = !near; } } else if (L.near) { L.near = false; v.inner.visible = true; }
     // speed kick + shake
     const pl = w.players.find(q => q.id === L.id), sp = pl ? pl.vel.length() : (w.ghosts.get(L.id)?.state?.vel?.length() || 0);
+    if (L.dive > 0) { const vy = pl ? pl.vel.y : w.ghosts.get(L.id)?.state?.vel?.y || 0; if (p.y < 13 || w.cp > 0) { L.dive -= dt * 0.7; const k = Math.min(1, dt * 2.6); L.pitch += (-0.24 - L.pitch) * k; L.dist += (5.6 - L.dist) * k; } if (vy < -9 && App.screen === 'game') { L.wsp = (L.wsp || 0) + dt * 46; while (L.wsp > 1) { L.wsp--; const a = Math.random() * 6.28, r = 1.6 + Math.random() * 5.5; gfx.fx.emit({ p: new THREE.Vector3(p.x + Math.cos(a) * r, p.y - 4 - Math.random() * 9, p.z + Math.sin(a) * r), v: new THREE.Vector3(0, -3, 0), life: 0.55, size: 0.05 + Math.random() * 0.06, col: '#ffffff', drag: 0, k: 1, al: 0.75 }); } } }
+    if (L.idx === 0) airSet(App.screen === 'game' ? sp : 0);
     L.fovK = (L.fovK || 0) + (Math.min(14, Math.max(0, sp - 8) * 1.4) - (L.fovK || 0)) * Math.min(1, dt * 3);
     { const scoped = w.surv && (L.sel | 0) === 4 && owns(w.surv.info(L.id), 4) && !mySeat(L); L.zoomK = (L.zoomK || 0) + ((scoped ? 1 : 0) - (L.zoomK || 0)) * Math.min(1, dt * 8); }
-    L.cam.fov = (settings.fov + L.fovK) * (1 - (L.zoomK || 0) * 0.5);
+    L.cam.fov = (settings.fov + L.fovK) * (1 - (L.zoomK || 0) * 0.5); if (gc && gc.zoom > 1.001) L.cam.fov = 2 * Math.atan(Math.tan(L.cam.fov * Math.PI / 360) / gc.zoom) * 180 / Math.PI;
     if (L.shake > 0) { const k = L.shake * L.shake * 0.35, tt = performance.now() / 1000; L.cam.rotateX(Math.sin(tt * 61) * k * 0.08); L.cam.rotateY(Math.cos(tt * 53) * k * 0.08); L.cam.position.y += Math.sin(tt * 71) * k * 0.15; L.shake = Math.max(0, L.shake - dt * 1.6); }
+    if (w.camHook) w.camHook(L, v, dt);
   }
-  gfx.flash = 0;
+  // a level may take the camera in hand for a moment (the train driving into its picture)
+  const eye = App.world && App.world.eye, eyed = eye && eye.k > 0; if (eyed) for (const L of App.locals) if (L.tgt) { _m0.lookAt(eye.p, eye.t, _up.set(0, 1, 0)); _q0.setFromRotationMatrix(_m0); L.cam.position.lerp(eye.p, eye.k); L.cam.quaternion.slerp(_q0, eye.k); L.eyeT = (L.eyeT || new THREE.Vector3()).lerpVectors(L.tgt, eye.t, eye.k); }
+  if (App.trip) tripCam(dt); const ear = App.locals[0].cam.position.clone(); if (path.on) for (const L of App.locals) if (L.tgt) path.cam(L.cam, App.trip && L.tripT ? L.tripT : eyed ? L.eyeT : L.tgt);
+  gfx.flash = App.flashK || 0; if (App.flashK) App.flashK = Math.max(0, App.flashK - dt * 1.1); if (w.photo && !w.photo.plain) for (const L of App.locals) { const v = w.views.get(L.id); if (v) photoUI.camera(L, v, dt); }
   if (fcount) { fsum.divideScalar(fcount); gfx.focusShadow(fsum, many ? 34 : 24); }
   updateGuide(dt);
-  const L0 = App.locals[0]; setListener(L0.cam.position, L0.yaw);
+  const L0 = App.locals[0]; setListener(ear, L0.yaw);
 }
 // footsteps for the players on this screen: sand, grass, rock, snow, wood or splashing water
 function footsteps(w) {
@@ -1165,29 +1367,30 @@ async function hostRoom(o = {}) {
         conn.onclose = () => {
           App.conns.delete(conn.id);
           const r = App.roster.find(x => x.conn === conn);
-          if (r && !r.away) { r.away = true; r.conn = null; r.awayAt = performance.now(); delete App.remoteIn[r.id]; const pl = App.world && App.world.players.find(q => q.id === r.id); if (pl) Object.assign(pl.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0 }); toast(t('lost2', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
+          if (r && !r.away) { r.away = true; r.conn = null; r.awayAt = performance.now(); if (vcOn.delete(r.id)) vcShare(); delete App.remoteIn[r.id]; const pl = App.world && App.world.players.find(q => q.id === r.id); if (pl) Object.assign(pl.input, { mx: 0, mz: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0, use: false }); if (pl) pl.away = true; toast(t('lost2', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
         };
       }
     }, { pub: App.pub });
   } catch (e) { leaveNet(); onlineScreen(t('netErr')); }
 }
-function dropAway(r) { App.roster = App.roster.filter(x => x !== r); if (App.world && App.level >= 0) App.world.removePlayer(r.id); delete App.remoteIn[r.id]; delete App.faces[r.id]; toast(t('left', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
+function dropAway(r) { App.roster = App.roster.filter(x => x !== r); if (vcOn.delete(r.id)) vcShare(); if (App.world && App.level >= 0) App.world.removePlayer(r.id); delete App.remoteIn[r.id]; delete App.faces[r.id]; toast(t('left', { name: r.name }), 2500); syncLobby(); broadcast({ t: 'ro', roster: rosterPublic() }); }
 function hostMsg(conn, m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'info?') { conn.send({ t: 'info', n: App.roster.filter(r => !r.away).length, max: MAXP, lv: App.level, name: myName(), v: PROTO, open: App.pub }); setTimeout(() => conn.close(), 1500); return; }
   if (m.t === 'hello') {
     if (m.v !== PROTO) { conn.send({ t: 'ver' }); setTimeout(() => conn.close(), 300); return; }
-    const face = typeof m.face === 'string' && m.face.length < 60000 && FACE_RE.test(m.face) ? m.face : null;
+    const face = typeof m.face === 'string' && m.face.length < 90000 && FACE_RE.test(m.face) ? m.face : null;
     const tok = typeof m.tok === 'string' ? m.tok.slice(0, 16) : '';
     // a player coming back after a dropped connection keeps their slot
     const back = tok && App.roster.find(r => r.away && r.tok === tok);
     if (back) {
-      back.away = false; back.conn = conn; App.conns.set(conn.id, conn); if (face) App.faces[back.id] = face;
+      back.away = false; { const p = App.world && App.world.players.find(q => q.id === back.id); if (p) p.away = false; } back.conn = conn; App.conns.set(conn.id, conn); if (face) App.faces[back.id] = face;
       conn.send({ t: 'welcome', id: back.id, code: App.code }); conn.send({ t: 'faces', f: App.faces });
       toast(t('back2', { name: back.name }), 2200); syncLobby();
-      if (App.world && App.level >= 0) { conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic(), rs: App.runSeed }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true; const p = App.world.players.find(q => q.id === back.id); if (p) App.world.respawnPlayer(p); }
+      if (App.world && App.level >= 0) { conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic(), rs: App.runSeed }); { const l = photoLog(); if (l) conn.send(l); const x = App.world.persp && App.world.persp.joinInfo(); if (x) conn.send(x); } broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true; const p = App.world.players.find(q => q.id === back.id); if (p) App.world.respawnPlayer(p); }
       return;
     }
+    if (App.roster.length >= MAXP) { const b = App.roster.find(r => r.pbot); if (b) dropBot(b); }
     if (App.roster.length >= MAXP) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
     const id = App.nextId++, slot = freeSlot();
     const name = String(m.name || '').trim().slice(0, 14) || t('player', { n: slot + 1 });
@@ -1195,19 +1398,30 @@ function hostMsg(conn, m) {
     const color = freeColor(/^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : null); look.c = color;
     const r = { id, name, color, hat: look.hat, look, slot, kind: 'remote', conn, tok }; App.roster.push(r); App.conns.set(conn.id, conn);
     if (face) App.faces[id] = face;
-    conn.send({ t: 'welcome', id, code: App.code }); conn.send({ t: 'faces', f: App.faces });
+    conn.send({ t: 'welcome', id, code: App.code }); conn.send({ t: 'faces', f: App.faces }); if (vcOn.size) conn.send({ t: 'vcs', ids: [...vcOn] });
     if (face) for (const c of App.conns.values()) if (c !== conn) c.send({ t: 'face', id, f: face });
     toast(t('joined', { name }), 2500); sfx('join');
     syncLobby();
     if (App.world && App.level >= 0) {
       App.world.addPlayer(slot, infoOf(r, true));
-      conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic(), rs: App.runSeed }); broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true;
+      conn.send({ t: 'lv', n: App.level, cp: App.world.cp, roster: rosterPublic(), rs: App.runSeed }); { const l = photoLog(); if (l) conn.send(l); const x = App.world.persp && App.world.persp.joinInfo(); if (x) conn.send(x); } broadcast({ t: 'ro', roster: rosterPublic() }); App.forceFull = true;
     }
+  } else if (m.t === 'lk') { const r = App.roster.find(x => x.conn === conn), n = performance.now(); if (!r || !m.look || typeof m.look !== 'object' || n - (r.lkT || 0) < 700) return; r.lkT = n; wear1(r.id, Object.assign({}, m.look, { c: r.color })); broadcast({ t: 'lk', id: r.id, look: r.look });
   } else if (m.t === 'in') {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
     const f = v => (typeof v === 'number' && isFinite(v) ? v : 0);
     let mx = f(m.mx), mz = f(m.mz); const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(3, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 4095, cq: f(m.cq) | 0, sel: Math.max(0, Math.min(9, f(m.se) | 0)) };
+    App.remoteIn[r.id] = { mx, mz, yaw: f(m.yaw), pitch: Math.max(-1.3, Math.min(1.35, f(m.pitch))), jump: !!m.j, gl: !!m.gl, gr: !!m.gr, flop: !!m.fl, shout: !!m.sh, emote: Math.max(0, Math.min(15, f(m.em) | 0)), dx: Math.max(-1, Math.min(1, f(m.dx))), dy: Math.max(-1, Math.min(1, f(m.dy))), use: !!m.u, bk: (f(m.bk) | 0) & 32767, ey: Math.max(0, Math.min(1.8, f(m.ey))), cq: f(m.cq) | 0, sel: Math.max(0, Math.min(9, f(m.se) | 0)) };
+  } else if (m.t === 'vc') { const r = App.roster.find(x => x.conn === conn); if (r && !App.pub) { if (m.on) vcOn.add(r.id); else vcOn.delete(r.id); vcShare(); }
+  } else if (m.t === 'rt') { const r = App.roster.find(x => x.conn === conn), q = App.roster.find(x => x.id === m.to); if (r && q && !App.pub && vcOn.has(r.id) && JSON.stringify(m.d || '').length < 24000) { if (q.conn) q.conn.send({ t: 'rt', from: r.id, d: m.d }); else vc.signal(r.id, m.d); }
+  } else if (m.t === 'px') {
+    const r = App.roster.find(x => x.conn === conn), X = App.world && App.world.persp; if (r && X && m.op && typeof m.op === 'object') X.act(r.id, m.op);
+  } else if (m.t === 'ph') {
+    const r = App.roster.find(x => x.conn === conn), P = App.world && App.world.photo, p = r && App.world && App.world.players.find(q => q.id === r.id), op = P && p && P.clean(m.op, p); if (op) P.act(r.id, op);
+  } else if (m.t === 'pw') {
+    const r = App.roster.find(x => x.conn === conn); if (!r || !POWER_IDS.includes(m.p)) return; r.look = Object.assign({}, r.look, { p: m.p }); const p = App.world && App.world.players.find(q => q.id === r.id); if (p && App.world.powers) { p.resetPower(); p.pwid = m.p; p.pcd = 0; }
+  } else if (m.t === 'resp' && App.world && App.world.mode && App.world.mode.kind === 'arena') {
+    return;
   } else if (m.t === 'resp') {
     const r = App.roster.find(x => x.conn === conn); const p = r && App.world && App.world.players.find(q => q.id === r.id); if (p) App.world.respawnPlayer(p);
   } else if (m.t === 'ping') {
@@ -1219,7 +1433,7 @@ function hostMsg(conn, m) {
     broadcast({ t: 'chat', id: r.id, s: txt }); showChat(r.id, txt);
   }
 }
-function syncLobby() { broadcast({ t: 'lobby', roster: rosterPublic(), level: App.lobbyLevel || 0, pub: App.pub, slot: App.slot }); if (App.screen === 'lobby') lobbyScreen(); }
+function syncLobby() { if (App.pub && (vcOn.size || vc.on)) { vcOn.clear(); vc.stop(false); vcShare(); } broadcast({ t: 'lobby', roster: rosterPublic(), level: App.lobbyLevel || 0, pub: App.pub, slot: App.slot }); if (App.screen === 'lobby') lobbyScreen(); }
 async function joinRoom(code, o = {}) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9#]/g, '').slice(0, 5);
   if (!/^#\d$/.test(code) && code.length !== 5) { onlineScreen(t('notFound')); return; }
@@ -1249,30 +1463,36 @@ function reconnect() {
 }
 function clientMsg(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'welcome') { App.myId = m.id; if (/^#\d$/.test(App.code) && m.code) App.code = m.code; App.faces[m.id] = myFace; }
-  else if (m.t === 'lobby') { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); App.lobbyLevel = m.level; App.pub = !!m.pub; if (App.screen === 'connecting' || App.screen === 'lobby') { App.screen = 'lobby'; lobbyScreen(); } }
+  if (m.t === 'welcome') { App.myId = m.id; if (vc.on) { vc.setIds([]); App.hostConn.send({ t: 'vc', on: 1 }); } if (/^#\d$/.test(App.code) && m.code) App.code = m.code; App.faces[m.id] = myFace; }
+  else if (m.t === 'lobby') { if (m.pub && vc.on) vc.stop(false); App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); App.lobbyLevel = m.level; App.pub = !!m.pub; if (App.screen === 'connecting' || App.screen === 'lobby') { App.screen = 'lobby'; lobbyScreen(); } }
   else if (m.t === 'lv') { if (m.rs != null) App.runSeed = m.rs; clientStartLevel(m.n, m.roster.map(r => ({ ...r, dev: 'any' })), m.cp | 0); }
-  else if (m.t === 'ro' && App.world && App.level >= 0) { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); const ids = new Set(m.roster.filter(r => !r.away).map(r => r.id)); for (const id of [...App.world.views.keys()]) if (!ids.has(id)) App.world.removePlayer(id); for (const r of m.roster) if (!r.away) App.world.addView(infoOf(r, true)); }
+  else if (m.t === 'ro' && App.world && App.level >= 0) { App.roster = m.roster.map(r => ({ ...r, kind: r.id === App.myId ? 'local' : 'remote', dev: 'any' })); const ids = new Set(m.roster.filter(r => !r.away).map(r => r.id)); for (const id of [...App.world.views.keys()]) if (!ids.has(id) && id < 200) App.world.removePlayer(id); for (const r of m.roster) if (!r.away) App.world.addView(infoOf(r, true)); }
   else if (m.t === 's' && App.world && App.level >= 0) { App.world.applySnapshot(m, performance.now() / 1000); if (m.ev) for (const e of m.ev) playEvent(e); if (typeof m.lt === 'number' && Math.abs(m.lt - App.levelTime) > 1) App.levelTime = m.lt; }
+  else if (m.t === 'pho' && App.world && App.world.photo) { const P = App.world.photo; P.do(m.op); photoUI.develop(P.fresh); P.fresh = null; }
+  else if (m.t === 'pxo' && App.world && App.world.persp) App.world.persp.do(m.op); else if (m.t === 'pxl' && App.world && App.world.persp) App.world.persp.join(m);
+  else if (m.t === 'phl' && App.world && App.world.photo) { App.world.photo.join(m); photoUI.develop(); }
   else if (m.t === 'menu') { App.level = -1; App.locals = []; if (cine.active) cine.finish(true); makeWorld(MENU_LEVEL, true); App.screen = 'lobby'; showTouch(false); $('#chip').hidden = true; exitLock(); lobbyScreen(); }
   else if (m.t === 'full') { leaveNet(); App.mode = 'menu'; onlineScreen(t('full')); }
   else if (m.t === 'ver') { leaveNet(); App.mode = 'menu'; onlineScreen(t('verErr')); }
   else if (m.t === 'bye') { App.bye = true; }
+  else if (m.t === 'vcs') { vc.setIds(Array.isArray(m.ids) ? m.ids.slice(0, 8) : []); vcUi(); } else if (m.t === 'rt') vc.signal(m.from | 0, m.d);
   else if (m.t === 'faces' && m.f && typeof m.f === 'object') { for (const k in m.f) setFace(+k, m.f[k]); }
-  else if (m.t === 'face') setFace(m.id, m.f);
+  else if (m.t === 'face') setFace(m.id, m.f); else if (m.t === 'lk' && m.look && typeof m.look === 'object') wear1(m.id | 0, m.look);
   else if (m.t === 'pong') { App.rtt = Math.round(performance.now() - m.c); showNet(); }
   else if (m.t === 'chat') showChat(m.id, String(m.s || '').slice(0, 80));
   else if (m.t === 'cine') {
-    if (m.k === 'prologue') playPrologue(null);
-    else if (App.world && App.level === m.n) { if (m.k === 'intro') playIntro(); else if (m.k === 'outro') playOutro(() => {}); else if (m.k === 'finale') playFinale(); }
+    if (!STORY) { if (cine.active) skipCine(); } else if (m.k === 'prologue') playPrologue(null); else if (String(m.k).startsWith('after:') && SCENES[m.k.slice(6)]) { const S = SCENES[m.k.slice(6)]; if (!cine.active) cine.fade('#ffffff', 1, 0.3).then(() => playScene(S, m.k, null)); }
   }
   else if (m.t === 'cineEnd') { if (cine.active) cine.finish(false); }
 }
-function setFace(id, f) { if (f !== null && !(typeof f === 'string' && f.length < 60000 && FACE_RE.test(f))) return; App.faces[id] = f; const v = App.world && App.world.views.get(id); if (v) v.setFace(f); }
+// something else out of the wardrobe: everybody sees it at once
+function newClothes(hair) { const P = randomPerson(profile.kind, 0), own = myLook(); for (const k of hair ? ['hair', 'hairc'] : ['color', 'hat', 'fit', 'shoe', 'pants', 'pantc', 'shoek']) if (P[k] != null) profile[k] = P[k]; saveProfile(); const look = lookPublic(myLook()), id = App.mode === 'client' ? App.myId : (App.locals[0] || { id: 1 }).id; void own; wear1(id, look); if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'lk', look }); } else broadcast({ t: 'lk', id, look }); }
+function wear1(id, look) { const l = lookPublic(look), r = App.roster.find(q => q.id === id), v = App.world && App.world.views.get(id); if (r) { r.look = l; r.hat = l.hat; } if (v) v.setLook(Object.assign({}, l, { face: App.faces[id] || (id === 1 && App.mode !== 'client' ? myFace : null) })); }
+function setFace(id, f) { if (f !== null && !(typeof f === 'string' && f.length < 90000 && FACE_RE.test(f))) return; App.faces[id] = f; const v = App.world && App.world.views.get(id); if (v) v.setFace(f); }
 function clientSendInput(dt) {
   const L = App.locals[0]; if (!L || !L.input || !App.hostConn) return;
   App.sendT -= dt; const i = L.input;
-  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0, bk: i.bk | 0, cq: i.cq | 0, se: i.sel | 0 };
+  const msg = { t: 'in', mx: Math.round(i.mx * 100) / 100, mz: Math.round(i.mz * 100) / 100, yaw: Math.round(i.yaw * 1000) / 1000, pitch: Math.round(i.pitch * 1000) / 1000, j: i.jump ? 1 : 0, gl: i.gl ? 1 : 0, gr: i.gr ? 1 : 0, fl: i.flop ? 1 : 0, sh: i.shout ? 1 : 0, em: i.emote | 0, dx: Math.round((i.dx || 0) * 100) / 100, dy: Math.round((i.dy || 0) * 100) / 100, u: i.use ? 1 : 0, bk: i.bk | 0, cq: i.cq | 0, se: i.sel | 0 }; if (i.ey) msg.ey = i.ey;
   const key = msg.mx + ',' + msg.mz + ',' + msg.j + msg.gl + msg.gr + msg.fl + msg.sh + msg.em + msg.u + msg.bk + ',' + msg.cq + ',' + msg.se + ',' + msg.dx + ',' + msg.dy + ',' + Math.round(i.yaw * 50) + ',' + Math.round(i.pitch * 50);
   if (App.sendT <= 0 || key !== App.lastSent) { App.hostConn.send(msg); App.lastSent = key; App.sendT = 0.1; }
 }
@@ -1284,7 +1504,7 @@ function netTick(dt) {
   if (App.mode === 'client' && App.hostConn) App.hostConn.send({ t: 'ping', c: performance.now(), rtt: App.rtt | 0 });
   if (App.mode === 'host') { const now = performance.now(); for (const r of App.roster.filter(x => x.away && now - x.awayAt > 30000)) dropAway(r); showNet(); }
 }
-function showNet() {
+function showNet() { vcUi();
   const el = $('#bNet'); if (!el) return;
   const on = App.mode === 'client' || (App.mode === 'host' && App.roster.length > 1);
   el.hidden = !on || App.screen === 'menu'; if (!on) return;
@@ -1296,7 +1516,7 @@ function leaveNet() {
   clearTimeout(App.reT);
   const n = App.net; App.net = null;
   if (n) setTimeout(() => { try { n.close(); } catch (e) {} }, App.mode === 'host' ? 150 : 0);
-  App.conns = new Map(); App.hostConn = null; App.remoteIn = {}; App.slot = 0;
+  App.conns = new Map(); App.hostConn = null; App.remoteIn = {}; App.slot = 0; vc.stop(false); vc.setIds([]); vcOn.clear(); vcUi();
   const el = $('#bNet'); if (el) el.hidden = true;
 }
 /* ---------------- quick match + open rooms ---------------- */
@@ -1361,42 +1581,102 @@ function toast(msg, ms) { const el = $('#toast'); el.textContent = msg; el.hidde
 const btn = (id, label, cls = '', attr = '') => `<button class="btn ${cls}" id="${id}" ${attr}>${label}</button>`;
 
 /* ---------------- screens ---------------- */
+// the very first picture: our name in big letters, and nothing to do but press something
+function titleScreen() {
+  App.screen = 'title'; App.mode = 'menu'; App.menuPage = null; ui.className = ''; ui.innerHTML = `<div class="mt" role="button" tabindex="0" data-focus><b>${esc(t(matchMedia('(pointer:coarse)').matches ? 'tapStart' : 'pressAny'))}</b><i>© 2026 Miava</i></div>`; ui.hidden = false;
+  ui.firstChild.addEventListener('click', () => leaveTitle());
+}
+function leaveTitle() { if (App.screen !== 'title') return; App.started = true; audioInit(); sfx('checkpoint'); const w = App.world; if (w && w.title) for (const [i, q] of w.title.letters.entries()) setTimeout(() => { q.v += i % 2 ? 1.3 : -1.3; }, i * 45); menuScreen(); }
+const startSolo = fn => { App.mode = 'solo'; App.roster = [me()]; fn(); };
+const nextAdventure = () => { const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null; startLevel(cp ? cp.lv : LEVELS.findIndex(L => L.id === CHAIN[0]), cp ? { cp: cp.cp } : {}); };
+// a list of big words on the left; the camera takes you to what they are about
+function listPage(html, o = {}) {
+  ui.className = ''; ui.innerHTML = `<div class="mm">${o.top || ''}<nav aria-label="menu">${html}</nav><div class="mm-b"><p id="mmD"></p><span>${o.foot || ''}</span></div>${o.extra || ''}</div>`; ui.hidden = false; App.menuPage = o.cam || 'menu'; clearTimeout(listPage.t);
+  const D = $('#mmD'), sel = el => { if (D.textContent !== el.dataset.d) D.textContent = el.dataset.d || ''; clearTimeout(listPage.t); listPage.t = setTimeout(() => { if (ui.contains(el)) App.menuPage = el.dataset.cam || o.cam || 'menu'; }, 260); };
+  ui.querySelectorAll('.mi').forEach(el => { el.addEventListener('mouseenter', () => { sel(el); if (el !== document.activeElement) { el.focus({ preventScroll: true }); sfx('tick'); } }); el.addEventListener('focus', () => sel(el)); });
+  const f = ui.querySelector('[data-focus]') || ui.querySelector('.mi'); if (f && !matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true }); else if (f) D.textContent = f.dataset.d || '';
+}
 function menuScreen() {
-  App.screen = 'menu'; App.mode = 'menu'; App.camFace = false;
-  const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
+  App.screen = 'menu'; App.mode = 'menu'; App.camFace = false; const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null;
   // the Store app asks once for a rating, after a few levels (never in the middle of playing)
-  const askRate = !!window.pkDesktop && (progress.unlocked || 0) >= 4 && !progress.rateAsked && !App.shot;
-  const contLabel = cp ? '▶ ' + esc(t('cont')) + ' · ' + esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' <small>⚑' + cp.cp + '</small>' : '') : '▶ ' + esc(progress.seen ? t('storyAgain') : t('storyNew'));
-  panel(`<h1 class="logo">${'Paytak'.split('').map(c => `<span>${c}</span>`).join('')}</h1><div class="tag">${esc(t('tag'))}</div>${festive() ? `<div class="small" style="margin:-6px 0 4px;font-size:12px;font-weight:800;color:#d8432f">🎄 ${esc(t('festMenu', { n: GIFTS }))}</div>` : ''}
-    <div class="row">${btn('bWorld', (festive() ? '🎄 ' : '🌍 ') + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurv', '🧟 ' + esc(t('survival')), 'blue')}</div>
-    <div class="row">${btn('bDaily', '📅 ' + esc(t('lv_daily')) + ' <small>#' + dailyNo(dayNum()) + ((progress.daily && progress.daily.day === dayNum()) ? ' ✓' : '') + '</small>', 'green')}${btn('bEndless', '🏔️ ' + esc(t('lv_endless')) + (progress.endless ? ' <small>' + (progress.endless | 0) + ' m</small>' : ''))}</div>
-    <div class="row">${btn('bPuzzle', '🧩 ' + esc(t('puzzleMenu')) + ' <small>' + PUZZLE_LEVELS.filter(L => progress.best[L.id]).length + '/' + PUZZLE_LEVELS.length + '</small>', 'primary')}</div>
-    <div class="row">${btn('bStory', contLabel)}${btn('bPlay', '🗺️ ' + esc(t('map')))}</div>
-    <div class="row">${btn('bOnline', '🌐 ' + esc(t('online')), 'blue')}${btn('bLocal', '🎮 ' + esc(t('local')), 'green')}</div>
-    <div class="row">${btn('bFace', '📷 ' + esc(t(myFace ? 'faceChange' : 'faceAdd')), 'green')}${btn('bInvite', '💌 ' + esc(t('invite')), 'blue')}</div>
-    <div class="row">${btn('bCustom', '🎨 ' + esc(t('customize')))}${btn('bSet', '⚙️ ' + esc(t('settings')))}</div>
-    <div class="row">${btn('bHow', '❔ ' + esc(t('how')))}${btn('bAbout', 'ℹ️ ' + esc(t('about')))}</div>
-    ${askRate ? `<div class="rate"><div class="small">⭐ ${esc(t('rateQ'))}</div><div class="rate-b"><button id="bRate" class="btn primary">${esc(t('rateBtn'))}</button><button id="bRateLater" class="btn">${esc(t('rateLater'))}</button></div></div>` : ''}
-    ${window.pkDesktop ? btn('bQuit', esc(t('quit'))) : ''}
-    <div class="small">${esc(t('free'))} · © 2026 Miava · v${VERSION}</div>`, { left: true, dim: false });
-  on('#bDaily', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(DAILY_N); });
-  on('#bEndless', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(ENDLESS_N); });
-  on('#bStory', () => { App.mode = 'solo'; App.roster = [me()]; if (cp) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
-  on('#bPlay', () => levelsScreen('solo'));
-  on('#bPuzzle', () => { App.mode = 'solo'; App.roster = [me()]; startLevel(LEVELS.indexOf(PUZZLE_LEVELS.find(L => !progress.best[L.id]) || PUZZLE_LEVELS[0])); });
-  on('#bWorld', () => { App.mode = 'solo'; App.roster = [me()]; startWorld(); });
-  on('#bSurv', () => survScreen('solo', menuScreen));
-  on('#bOnline', () => onlineScreen());
-  on('#bLocal', () => localLobby());
-  on('#bCustom', () => customScreen());
-  on('#bFace', () => customScreen('photo'));
-  on('#bSet', () => settingsScreen(menuScreen));
-  on('#bHow', () => howScreen(menuScreen));
-  on('#bAbout', () => aboutScreen());
-  on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit());
-  on('#bInvite', () => inviteFriends());
+  const askRate = !!window.pkDesktop && (progress.unlocked || 0) >= 4 && !progress.rateAsked && !App.shot, st = starTotal(progress), all = [...CHAIN].length, won = CHAIN.filter(id => progress.best[id]).length;
+  const rows = [['bPark', 'play', esc(t('sgPark')), { focus: 1, cam: 'levels', d: esc(t('dPark')), tag: won + ' / ' + all }], ['bTogether', 'friends', esc(t('together')), { cam: 'menu', d: esc(t('dTogether')) }], ['bParty', 'bolt', esc(t('party')), { cam: 'menu', d: esc(t('dParty')), tag: esc(t('newTag')) }], ['bCustom', 'shirt', esc(t('character')), { cam: 'play', d: esc(t('dChar')) }], ['bChal', 'trophy', esc(t('challenges')), { cam: 'levels', d: esc(t('dChal')), tag: progress.daily && progress.daily.day === dayNum() ? '' : esc(t('newTag')) }], ['bWorld', 'globe', esc(t('openWorld')), { cam: 'world', d: esc(t(SOON ? 'soonTxt' : 'dWorld')), tag: SOON ? esc(t('soon')) : festive() ? '🎄' : '', lock: SOON }], ['bSurv', 'skull', esc(t('survival')), { cam: 'surv', d: esc(t(SOON ? 'soonTxt' : 'dSurv')), tag: SOON ? esc(t('soon')) : '', lock: SOON }], ['bSet', 'gear', esc(t('settings')), { cam: 'settings', d: '' }]]; if (window.pkDesktop) rows.push(['bQuit', 'off', esc(t('quit')), { d: '' }]);
+  listPage(rows.map((r, i) => mi(r[0], r[1], r[2], Object.assign({ i }, r[3]))).join(''), { foot: `© 2026 Miava · v${VERSION}`, top: `<div class="mm-t"><span class="chip2" title="${esc(t('starsHave'))}">${ic('star', 'f')} ${st}</span><button class="rb" id="bInvite" title="${esc(t('invite'))}" aria-label="${esc(t('invite'))}">${ic('mail')}</button><button class="rb" id="bHow" title="${esc(t('how'))}" aria-label="${esc(t('how'))}">${ic('help')}</button><button class="rb" id="bAbout" title="${esc(t('about'))}" aria-label="${esc(t('about'))}">${ic('info')}</button></div>`,
+    extra: askRate ? `<div class="rate"><div class="small">⭐ ${esc(t('rateQ'))}</div><div class="rate-b"><button id="bRate" class="btn primary">${esc(t('rateBtn'))}</button><button id="bRateLater" class="btn">${esc(t('rateLater'))}</button></div></div>` : '' });
+  on('#bPark', () => { lbFilter = 'house'; levelsScreen('solo'); }); on('#bTogether', () => togetherScreen()); on('#bParty', () => partyScreen(menuScreen)); on('#bWorld', () => SOON ? soonSay() : worldScreen()); on('#bSurv', () => SOON ? soonSay() : survScreen('solo', menuScreen)); on('#bChal', () => challengeScreen()); on('#bCustom', () => customScreen()); on('#bSet', () => settingsScreen(menuScreen));
+  on('#bHow', () => howScreen(menuScreen)); on('#bAbout', () => aboutScreen()); on('#bQuit', () => window.pkDesktop && window.pkDesktop.quit()); on('#bInvite', () => inviteFriends());
   on('#bRate', () => { progress.rateAsked = 1; saveProgress(); window.open('ms-windows-store://review/?ProductId=' + STORE_ID); menuScreen(); });
   on('#bRateLater', () => { progress.rateAsked = 1; saveProgress(); menuScreen(); });
+}
+// the missions on the island: go on, start again, or one of those that have been reached
+function sagaScreen(back, go) {
+  App.screen = App.screen === 'lobby' || App.screen === 'llobby' ? App.screen : 'saga'; const q = progress.saga || { m: 0, p: 0, top: 0 }, N = MISSIONS.length, rows = []; if (q.m < N) rows.push(['bGo', 'play', esc(t('sgGo')), { focus: 1, cam: 'play', sub: esc(t('sgCh', { n: q.m + 1 }) + ' · ' + t('sgc' + (q.m + 1))) }]); for (let i = 0; i <= Math.min(q.top | 0, N - 1); i++) rows.push(['bM' + i, i < (q.top | 0) ? 'check' : 'flag', esc(t('sgc' + (i + 1))), { cam: 'play', sub: esc(t('sgCh', { n: i + 1 })), focus: !rows.length }]);
+  rows.push(['bBack', 'back', esc(t('back')), {}]); listPage(`<h2>${esc(t('sgIsle'))}</h2>` + rows.map((r, i) => mi(r[0], r[1], r[2], Object.assign({ i }, r[3]))).join('')); on('#bGo', () => go({ m: q.m, p: q.p | 0 })); for (let i = 0; i < N; i++) on('#bM' + i, () => go({ m: i, p: 0 })); on('#bBack', () => back());
+}
+// the island: do as you like, or work for the people there
+function worldScreen() {
+  App.screen = 'wpick'; const sg = progress.saga; listPage(`<h2>${esc(t('openWorld'))}</h2>` + mi('bFree', 'globe', esc(t('sgFree')), { i: 0, focus: 1, cam: 'world', d: esc(t('dWorld')), tag: festive() ? '🎄' : '' }) + mi('bMis', 'flag', esc(t('sgIsle')), { i: 1, cam: 'world', d: esc(t('dIsle')), sub: sg && sg.m < MISSIONS.length ? esc(t('sgCh', { n: sg.m + 1 }) + ' · ' + t('sgc' + (sg.m + 1))) : '' }) + mi('bBack', 'back', esc(t('back')), { i: 2 }));
+  on('#bFree', () => startSolo(() => startWorld())); on('#bMis', () => sg && (sg.top | 0) + (sg.p | 0) > 0 ? sagaScreen(worldScreen, o => startSolo(() => startLevel(SAGA_N, { saga: o }))) : startSolo(() => startLevel(SAGA_N, { saga: { m: 0, p: 0 } }))); on('#bBack', () => menuScreen());
+}
+function parkScreen() {
+  App.screen = 'park'; const cp = progress.cp && LEVELS[progress.cp.lv] ? progress.cp : null; listPage(`<h2>${esc(t('sgPark'))}</h2>` + mi('bAdv', 'play', esc(t(cp ? 'cont' : 'sgAdv')), { i: 0, focus: 1, cam: 'levels', d: esc(t('dStory')), sub: cp ? esc(t('lv_' + LEVELS[cp.lv].id)) + (cp.cp ? ' · ' + ic('flag') + ' ' + cp.cp : '') : '' }) + mi('bAll', 'map', esc(t('sgLvl')), { i: 1, cam: 'levels', d: esc(t('dLevels')) }) + mi('bBack', 'back', esc(t('back')), { i: 2 }));
+  on('#bAdv', () => startSolo(nextAdventure)); on('#bAll', () => levelsScreen('solo')); on('#bBack', () => menuScreen());
+}
+let sgBooth = null; const sagaBooth = () => sgBooth || (sgBooth = { want: (el, look, part) => { if (!booth) booth = new Booth(gfx); booth.want(el, look, part); } });
+function togetherScreen() {
+  App.screen = 'together'; listPage(`<h2>${esc(t('together'))}</h2>` + mi('bOnline', 'globe', esc(t('online')), { i: 0, focus: 1, d: esc(t('dOnline')), cam: 'world' }) + mi('bLocal', 'pad', esc(t('local')), { i: 1, d: esc(t('dLocal')), cam: 'play' }) + mi('bInvite', 'mail', esc(t('invite')), { i: 2, d: '' }) + mi('bBack', 'back', esc(t('back')), { i: 3 }));
+  on('#bOnline', () => onlineScreen()); on('#bLocal', () => localLobby()); on('#bInvite', () => inviteFriends()); on('#bBack', () => menuScreen());
+}
+/* ---------------- party games: races, the arena, pair levels ---------------- */
+const BOTN = ['Lokum', 'Simit', 'Turşu', 'Köfte', 'Fındık', 'Pırpır'], party = Object.assign({ rounds: 3, mix: true, bots: true }, store.get('party', {}));
+const shuffled = a => { const L = a.slice(); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } return L; };
+const MATE = { c: '#e8763a', k: 'human', head: 'real', fs: 'round', stuff: 'soft', skin: '#f3c8a6', hair: 'pony', hairc: '#8a3f1f', eyes: 'lash', iris: '#4a7a4a', acc: 'freckles', hat: 'none', fit: 'overalls', pants: 'jeans', pantc: '#3d5a8c', shoe: '#f0eee8', shoek: 'sneaker', build: 'mid', gait: 'normal' };
+function dropBot(b) { App.roster = App.roster.filter(r => r !== b); if (App.world && App.level >= 0) App.world.removePlayer(b.id); }
+// empty places are taken by beans that play by themselves
+function partyRoster(def) {
+  App.roster = App.roster.filter(r => !r.pbot);
+  // alone in a place for two: you play both of them
+  if ((def.party === 'duo' || def.tale) && App.roster.filter(r => !r.away).length < 2) { const slot = freeSlot(), tl = !!def.tale; App.roster.push({ id: 90, name: t(tl ? 'tlMate' : 'mateName'), color: tl ? '#e8763a' : '#ffd04d', hat: tl ? 'none' : 'party', look: normLook(tl ? MATE : { c: '#ffd04d', hat: 'party', fit: 'stripes', eyes: 'big' }), slot, kind: 'mate', pbot: true, mate: true }); return; }
+  if (!(def.party === 'arena' || def.party === 'race') || !App.pt || App.shot && !App.pt.force) return; if (!party.bots && App.roster.length > 1) return;
+  // the same beans play the whole tournament
+  for (const b of App.pt.bots || []) if (App.roster.length < MAXP && !App.roster.some(r => r.slot === b.slot || r.color === b.color)) App.roster.push(b);
+  const names = shuffled(BOTN.filter(n => !App.roster.some(r => r.name === n))), hats = shuffled(['cap', 'party', 'crown', 'viking', 'chef', 'bunny', 'cowboy', 'mushroom']); let i = 0;
+  while (App.roster.length < MAXP) { const slot = freeSlot(), color = freeColor(shuffled(COLORS)[0]); App.roster.push({ id: 70 + slot, name: names[i], color, hat: hats[i], look: myLook(Object.assign(randomPerson('human', 0), { color, hat: i % 3 ? 'none' : hats[i], power: 'hop' })), slot, kind: 'bot', pbot: true }); i++; }
+  App.pt.bots = App.roster.filter(r => r.pbot);
+}
+function startParty(kind, o = {}) {
+  const L = kind === 'arena' ? ARENAS : kind === 'race' ? TRACKS : DUOS; if (App.mode === 'menu') { App.mode = 'solo'; App.roster = [me()]; }
+  App.pt = { kind, list: o.id ? [o.id] : kind === 'duo' ? L.map(q => q.id) : shuffled(L.map(q => q.id)), i: 0, round: 1, rounds: Math.min(party.rounds, L.length), pts: {}, teams: {} }; partyGo();
+}
+function partyGo() { const G = App.pt, id = G.list[G.i % G.list.length]; startLevel(LEVELS.findIndex(q => q.id === id)); }
+function partyBegin(w, def) {
+  if (def.party === 'duo') { duoHello(w); return; } if (!def.party) return; const G = App.pt || (App.pt = { kind: def.party, list: [def.id], i: 0, round: 1, rounds: 1, pts: {}, teams: {} }), men = App.roster.filter(r => !r.pbot), T = {};
+  // two and two: friends on different sides, or together against the bots
+  if (def.party === 'arena') { const n = [0, 0], put = (r, t) => { if (n[t] >= 2) t = 1 - t; T[r.id] = t; n[t]++; }; men.forEach((r, i) => put(r, party.mix || men.length > 2 ? (i + G.i) % 2 : 0)); App.roster.filter(r => r.pbot).forEach(r => put(r, n[0] <= n[1] ? 0 : 1)); }
+  const M = makeMode(w, def, { teams: T, pts: G.pts, round: G.round, rounds: G.rounds }); M.onOver = () => setTimeout(() => partyNext(w), 0); M.begin();
+}
+// who are you in this place
+function duoHello(w) { if (App.shot) return; setTimeout(() => { if (App.world !== w || !w.looks) return; const L = App.locals[0], r = L && App.roster.find(q => q.id === L.id); if (r) toast('👁️ ' + t(r.slot & 1 ? 'eyeBlue' : 'eyeRed'), 4200); if (App.roster.some(q => q.mate)) setTimeout(() => { if (App.world === w) toast('⇄ ' + (devKind() === 'gp' ? 'Select' : 'Tab') + ': ' + t('tabSwap'), 5000); }, 4600); }, 3000); }
+function partyNext(w) {
+  if (App.world !== w || App.mode === 'client' || App.mode === 'menu') return; const G = App.pt; if (!G) return; G.i++;
+  if (G.kind === 'race') { if (LEVELS[App.level].id === 'podium') { G.round = 1; G.pts = {}; G.bots = null; G.list = shuffled(TRACKS.map(q => q.id)); G.i = 0; } else { G.pts = Object.assign({}, w.mode.pts); G.last = w.mode.order.slice(); G.round++; if (G.round > G.rounds) { startLevel(LEVELS.findIndex(q => q.id === 'podium')); return; } } }
+  partyGo();
+}
+// the colours of the teams on everybody
+function teamLook(w) { const M = w && w.mode, on = !!(M && (M.kind === 'arena')); if (document.body.classList.contains('pmode') !== !!M) document.body.classList.toggle('pmode', !!M); if (!on) { if (w && w.looks) for (const [id, v] of w.views) { const r = App.roster.find(q => q.id === id); if (r && v.setTeam) v.setTeam(EYE[r.slot & 1]); } return; } for (const [id, v] of w.views) { const k = M.team[id]; if (v.setTeam) v.setTeam(k == null ? null : TEAM[k]); } }
+function partyScreen(back) {
+  App.screen = 'party'; const K = [['race', '🏁', TRACKS, 'dRace'], ['arena', '🥊', ARENAS, 'dArena'], ['duo', '🤝', DUOS, 'dDuo']], tg = (id, on) => `<button class="toggle${on ? ' on' : ''}" id="${id}" aria-pressed="${on}"></button>`;
+  ui.className = ''; ui.innerHTML = `<div class="pm"><header><button class="rb" id="bBack" aria-label="${esc(t('back'))}">${ic('back')}</button><h2>${esc(t('party'))}</h2></header><div class="pg">${K.map(([k, i, L, d], n) => `<button class="pc" data-k="${k}"${n ? '' : ' data-focus'}><span class="im">${L.slice(0, 3).map((q, j) => `<img src="cards/${q.id}.webp" alt="" style="--j:${j}" onerror="this.remove()">`).join('')}<i>${i}</i></span><b>${esc(t('pg_' + k))}</b><small>${esc(t(d))}</small></button>`).join('')}</div><div class="po"><div class="field">${esc(t('pBots'))}${tg('tBots', party.bots)}</div><div class="field">${esc(t('pMix'))}${tg('tMix', party.mix)}</div><div class="field">${esc(t('pRounds'))}<select id="sRnd">${[1, 3, 5].map(n => `<option${n === party.rounds ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div></div>`; ui.hidden = false;
+  const save = () => store.set('party', party); on('.pc', (e, el) => { audioInit(); if (el.dataset.k === 'duo') duoScreen(back); else startParty(el.dataset.k); }); on('#tBots', (e, el) => { party.bots = !party.bots; el.classList.toggle('on', party.bots); save(); }); on('#tMix', (e, el) => { party.mix = !party.mix; el.classList.toggle('on', party.mix); save(); }); $('#sRnd').addEventListener('change', e => { party.rounds = +e.target.value; save(); }); on('#bBack', () => back()); const f = ui.querySelector('[data-focus]'); if (f && !matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true });
+}
+function duoScreen(back) {
+  App.screen = 'duo'; ui.className = ''; ui.innerHTML = `<div class="pm"><header><button class="rb" id="bBack" aria-label="${esc(t('back'))}">${ic('back')}</button><h2>${esc(t('pg_duo'))}</h2></header><div class="pg q4">${DUOS.map((q, n) => `<button class="pc" data-i="${q.id}"${n ? '' : ' data-focus'}><span class="im"><img src="cards/${q.id}.webp" alt="" style="--j:0" onerror="this.remove()">${progress.best[q.id] ? '<i>✅</i>' : ''}</span><b>${esc(t('lv_' + q.id))}</b><small>${esc(t('d_' + q.id))}</small></button>`).join('')}</div><div class="po"><small>${esc(t('duoSolo'))}</small></div></div>`; ui.hidden = false;
+  on('.pc', (e, el) => { audioInit(); if (App.mode === 'menu') { App.mode = 'solo'; App.roster = [me()]; } startLevel(LEVELS.findIndex(q => q.id === el.dataset.i)); }); on('#bBack', () => partyScreen(back)); const f = ui.querySelector('[data-focus]'); if (f && !matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true });
+}
+function challengeScreen() {
+  App.screen = 'chal'; const done = progress.daily && progress.daily.day === dayNum(), pz = L => L.filter(q => progress.best[q.id]).length + ' / ' + L.length, nx = L => LEVELS.indexOf(L.find(q => !progress.best[q.id]) || L[0]);
+  listPage(`<h2>${esc(t('challenges'))}</h2>` + mi('bDaily', 'cal', esc(t('lv_daily')), { i: 0, focus: 1, d: esc(t('dDaily')), cam: 'levels', tag: '#' + dailyNo(dayNum()) + (done ? ' ✓' : '') }) + mi('bEndless', 'peak', esc(t('lv_endless')), { i: 1, d: esc(t('dEndless')), cam: 'levels', tag: progress.endless ? (progress.endless | 0) + ' m' : '' }) + mi('bPhoto', 'cam', esc(t('photoMenu')), { i: 2, d: esc(t('dPhoto')), cam: 'world', tag: pz(PHOTO_LEVELS) }) + mi('bPuzzle', 'puzzle', esc(t('puzzleMenu')), { i: 3, d: esc(t('dPuzzle')), cam: 'play', tag: pz(PUZZLE_LEVELS) }) + mi('bBack', 'back', esc(t('back')), { i: 4 }));
+  on('#bDaily', () => startSolo(() => startLevel(DAILY_N))); on('#bEndless', () => startSolo(() => startLevel(ENDLESS_N))); on('#bPhoto', () => startSolo(() => startLevel(nx(PHOTO_LEVELS)))); on('#bPuzzle', () => startSolo(() => startLevel(nx(PUZZLE_LEVELS)))); on('#bBack', () => menuScreen());
 }
 // invite friends: the Microsoft Store page from the Windows app, the page you are playing on from a browser
 const STORE_ID = '9P7QDRHNJV98';
@@ -1405,25 +1685,24 @@ function inviteFriends() {
   const text = t('inviteMsg', { url });
   if (navigator.share && (touch.on || !window.pkDesktop)) navigator.share({ title: 'Paytak', text, url }).catch(() => {}); else shareText(text);
 }
-// world map: every level in the order of the journey, story, bonus and puzzle islands alike
+// every level of the journey as a picture: what it is, how you did, what is left to win
+// open: new levels always, old ones once you have reached them or finished the one before
+const levelOpen = (L, i, k, n) => !!(L.free || OLD.includes(L.id) || i < n || k <= 0 || progress.best[L.id] || progress.best[CHAIN[k - 1]] || (progress.cp && progress.cp.lv === i));
+const kindOf = L => OLD.includes(L.id) ? 'old' : HOUSE.includes(L.id) ? 'house' : 'photo', KINDS = [['house', 'fHouse'], ['photo', 'photoTag'], ['old', 'fOld']];
+let lbFilter = 'house';
+function goalList(L, w) { const id = L.id, M = (progress.medals || {})[id] | 0, G = (progress.gold || {})[id] || [], n = w && w.golds ? w.golds.length : goldCount(id), tt = targetTime(id, w), best = progress.best[id]; return `<ul class="gl"><li class="${M & 1 ? 'g' : ''}"><span>${ic('clock')}</span><b>${esc(tt ? t('goalTime', { t: fmtTime(tt) }) : t('goalFast'))}</b><em>${best ? fmtTime(best) : ''}</em></li><li class="${M & 2 ? 'g' : ''}"><span>${ic('feather')}</span><b>${esc(t('goalSafe'))}</b></li>${n ? `<li class="${M & 4 ? 'g' : ''}"><span>${ic('star')}</span><b>${esc(t('goalStars'))}</b><em>${Math.min(n, G.length)} / ${n}</em></li>` : ''}</ul>`; }
 function levelsScreen(mode) {
-  App.screen = 'levels';
-  const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1);
-  const node = (L, i, step) => { const best = progress.best[L.id], lock = i >= unlocked && !L.free, here = progress.cp && progress.cp.lv === i;
-    return `<button class="node${lock ? ' locked' : ''}${here ? ' here' : ''}" data-i="${i}" style="--c:${LV_COLORS[i % LV_COLORS.length]}"><span class="isl">${LV_ICON[L.id] || '🏝️'}</span><b>${step}. ${esc(t('lv_' + L.id))}</b><small>${best ? esc(t('best', { t: fmtTime(best) })) : L.puzzle ? '🧩 ' + esc(t('puzzleTag')) : L.free ? '★ ' + esc(t('bonus')) : '&nbsp;'}</small>${here ? '<i>📍</i>' : ''}</button>`; };
-  const journey = CHAIN.map((id, k) => { const i = LEVELS.findIndex(L => L.id === id); return i < 0 ? '' : node(LEVELS[i], i, k + 1); }).join('');
-  panel(`<h2>🗺️ ${esc(t('map'))}</h2><div class="map">${journey}</div>
-    <div class="row">${btn('bWorldM', '🌍 ' + esc(t('openWorld')), 'primary')}${mode !== 'local' ? btn('bPro', '🎬 ' + esc(t('prologue'))) : ''}${btn('bBack', esc(t('back')))}</div>`, { wide: true });
-  on('#bWorldM', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } startWorld(); });
-  on('.node', (e, el) => {
-    const n = +el.dataset.i;
-    if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; startLevel(n); }
-    else if (mode === 'local') { startLevel(n); }
-    else if (mode === 'host') { App.lobbyLevel = n; startLevel(n); }
-  });
-  on('#bPro', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } playPrologue(() => startLevel(0)); });
-  on('#bBack', () => { if (mode === 'local') localLobby(true); else if (mode === 'host') { if (App.level >= 0) openPause(); else lobbyScreen(); } else menuScreen(); });
-  const box = $('.map'), at = box && box.querySelector('.node.here'); if (at) box.scrollTop = at.offsetTop - box.offsetTop - box.clientHeight / 2 + at.offsetHeight / 2;
+  App.screen = 'levels'; App.menuPage = 'levels'; const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1), list = [...CHAIN, ...OLD].map(id => ({ L: LEVELS.find(q => q.id === id), i: LEVELS.findIndex(q => q.id === id), k: chainOf(id).indexOf(id) + 1 })).filter(q => q.L), F = KINDS; { const c = progress.cp && LEVELS[progress.cp.lv], h = c && list.find(q => q.L === c); if (App.lbSeen !== (c && c.id) && h && kindOf(c) !== 'old') lbFilter = kindOf(c); App.lbSeen = c && c.id; }
+  const card = q => { const id = q.L.id, lock = !levelOpen(q.L, q.i, q.k - 1, unlocked), here = progress.cp && progress.cp.lv === q.i, M = (progress.medals || {})[id] | 0; return `<button class="lc${lock ? ' lock' : ''}" data-i="${q.i}" style="--c:${LV_COLORS[q.k % LV_COLORS.length]}"${here ? ' data-focus' : ''}><span class="e">${LV_ICON[id] || '🏝️'}</span><img src="cards/${id}.webp" alt="" loading="lazy" onerror="this.remove()">${here ? `<span class="pin">${esc(t('youHere'))}</span>` : ''}<span class="md">${medals(M)}</span>${lock ? `<span class="lk">${ic('lock')}</span>` : ''}<b><i>${q.k}</i>${esc(t('lv_' + id))}</b></button>`; };
+  const shown = list.filter(q => kindOf(q.L) === lbFilter), total = list.length * 3, have = list.map(q => q.L.id).reduce((n, id) => n + bits((progress.medals || {})[id] | 0), 0);
+  ui.className = ''; ui.innerHTML = `<div class="lb"><header><button class="rb" id="bBack" aria-label="${esc(t('back'))}">${ic('back')}</button><h2>${esc(t('levels'))}</h2><div class="fl">${F.map(([k, n]) => `<button data-f="${k}" class="${k === lbFilter ? 'sel' : ''}">${esc(t(n))}</button>`).join('')}</div><span class="sp"></span>${STORY && mode !== 'local' ? `<button class="rb" id="bPro" title="${esc(t('prologue'))}" aria-label="${esc(t('prologue'))}">${ic('film')}</button>` : ''}<span class="chip2">${ic('trophy')} ${have} / ${total}</span><span class="chip2">${ic('star', 'f')} ${starTotal(progress)}</span></header><div class="lg">${shown.map(card).join('')}</div><aside class="ld" id="ld" hidden></aside></div>`; ui.hidden = false;
+  const ld = $('#ld'); let cur = -1; const here = i => { const c = progress.cp; return !!(c && c.lv === i && c.cp > 0); }, go = (n, fresh) => { const o = !fresh && here(n) ? { cp: progress.cp.cp } : {}; if (mode === 'solo') startSolo(() => startLevel(n, o)); else { if (mode === 'host') App.lobbyLevel = n; startLevel(n, o); } };
+  const pick = el => { const i = +el.dataset.i; if (i === cur) return; cur = i; const L = LEVELS[i], lock = el.classList.contains('lock'); ui.querySelectorAll('.lc.on').forEach(x => x.classList.remove('on')); el.classList.add('on'); ld.style.setProperty('--c', el.style.getPropertyValue('--c')); ld.hidden = false; ld.innerHTML = `<div class="pic"><span>${LV_ICON[L.id] || '🏝️'}</span><img src="cards/${L.id}.webp" alt="" onerror="this.remove()"></div><div class="in"><small class="tg">${esc(t(KINDS.find(q => q[0] === kindOf(L))[1]))}</small><h3>${esc(t('lv_' + L.id))}</h3>${goalList(L)}${lock ? `<div class="small" style="text-align:left">${ic('lock')} ${esc(t('lvLocked'))}</div>` : here(i) ? btn('bGo', ic('play') + esc(t('cont')), 'primary') + btn('bNew', esc(t('restart'))) : btn('bGo', ic('play') + esc(t('playIt')), 'primary')}</div>`; on('#bGo', () => go(i)); on('#bNew', () => go(i, true)); };
+  let tap = false; ui.querySelectorAll('.lc').forEach(el => { el.addEventListener('pointerdown', e => { tap = e.pointerType === 'touch'; }); el.addEventListener('mouseenter', () => { if (!tap) pick(el); }); el.addEventListener('focus', () => { if (!tap) pick(el); }); });
+  on('.lc', (e, el) => { const same = +el.dataset.i === cur; pick(el); if (el.classList.contains('lock')) { sfx('nopw'); return; } if (!tap || same) go(+el.dataset.i); });
+  on('.fl button', (e, el) => { lbFilter = el.dataset.f; levelsScreen(mode); }); on('#bPro', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } playPrologue(() => startLevel(LEVELS.findIndex(L => L.id === CHAIN[0]))); });
+  on('#bBack', () => { if (mode === 'local') localLobby(true); else if (mode === 'host') { if (App.level >= 0) { App.screen = 'game'; openPause(); } else lobbyScreen(); } else menuScreen(); });
+  const f = ui.querySelector('.lc[data-focus]') || ui.querySelector('.lc'); if (f) { pick(f); if (!matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true }); const g = f.parentElement; g.scrollTop = f.offsetTop - g.offsetTop - g.clientHeight / 2 + f.offsetHeight / 2; }
 }
 function onlineScreen(err) {
   App.screen = 'online'; if (App.mode !== 'menu') { leaveNet(); App.mode = 'menu'; }
@@ -1444,17 +1723,19 @@ function connectingScreen() { panel(`<h2>${esc(t('connecting'))}</h2><div class=
 function plist() {
   return `<div class="plist">${App.roster.map(r => `<div class="pl${r.away ? ' away' : ''}"><span class="dot" style="background:${r.color}"></span>${HAT_ICON[(r.look && r.look.hat) || r.hat] || ''} ${esc(r.name)}${(r.id === App.myId || (App.mode !== 'client' && r.kind === 'local')) ? ` <span class="dev">(${esc(t('you'))})</span>` : ''}${App.mode === 'local' ? `<span class="dev">${esc(r.dev === 'km' ? t('kbm') : t('gamepad', { n: (+String(r.dev).slice(2)) + 1 }))}</span>` : ''}${r.away ? `<span class="dev">⏳ ${esc(t('away'))}</span>` : (App.mode === 'host' || App.mode === 'client') && r.ping ? `<span class="dev">${r.ping} ms</span>` : ''}</div>`).join('')}</div>`;
 }
+const soonRow = () => `<div class="soon"><span>🌍 ${esc(t('openWorld'))}</span><span>🧟 ${esc(t('survival'))}</span><b>${esc(t('soon'))}</b></div>`;
 function lobbyScreen() {
-  App.screen = 'lobby';
+  App.screen = 'lobby'; 
   const host = App.mode === 'host';
   panel(`<h2>${esc(t('room'))}</h2><div class="small" style="margin:0">${esc(t('shareCode'))}</div><div class="code">${esc(App.code)}</div>
     <div class="small" style="margin:0 0 4px">${App.pub ? '🌍 ' + esc(t('pubOn')) : '🔒 ' + esc(t('pubOff'))}</div>
     ${btn('bCopy', '🔗 ' + esc(t('copyLink')))}
+    ${App.pub ? '' : `<div class="field vcf">🎙️ ${esc(t('vcTitle'))}<span class="vcg"><button class="rb" id="bVcSet" aria-label="${esc(t('settings'))}">${ic('gear')}</button><button class="toggle${vc.on ? ' on' : ''}" id="bVcOn" aria-pressed="${vc.on}"></button></span></div>`}
     <h3>${esc(t('players'))} · ${App.roster.filter(r => !r.away).length}/${MAXP}</h3>${plist()}
-    ${host ? btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bSurvOn', '🧟 ' + esc(t('survival')), 'blue') + `<div class="row">${btn('bDailyOn', '📅 ' + esc(t('lv_daily')), 'green')}${btn('bEndlessOn', '🏔️ ' + esc(t('lv_endless')))}</div>` + btn('bStart', '▶ ' + esc(t('chooseLevel'))) + btn('bStoryOn', '🎬 ' + esc(progress.cp ? t('cont') + ' · ' + t('lv_' + LEVELS[progress.cp.lv].id) : t('storyNew')), 'blue') : `<div class="small">${esc(t('waitHost'))}</div>`}
+    ${host ? btn('bStart', '🏠 ' + esc(t('sgPark')), 'primary', 'data-focus') + btn('bPartyOn', '🎉 ' + esc(t('party')), 'blue') + `<div class="row">${btn('bDailyOn', '📅 ' + esc(t('lv_daily')), 'green')}${btn('bEndlessOn', '🏔️ ' + esc(t('lv_endless')))}</div>` + (SOON ? soonRow() : btn('bSagaOn', '🏝️ ' + esc(t('sgIsle')), 'blue') + btn('bWorldOn', '🌍 ' + esc(t('openWorld')), 'blue') + btn('bSurvOn', '🧟 ' + esc(t('survival')), 'blue')) : `<div class="small">${esc(t('waitHost'))}</div>`}
     ${btn('bBack', esc(t('back')))}<div class="small">💬 ${esc(t('chatTip'))}</div>`);
-  on('#bCopy', () => copyInvite()); on('#bStart', () => levelsScreen('host')); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => survScreen('host', lobbyScreen));
-  on('#bDailyOn', () => startLevel(DAILY_N)); on('#bEndlessOn', () => startLevel(ENDLESS_N));
+  on('#bVcOn', () => vcToggle()); on('#bVcSet', () => voiceScreen(lobbyScreen)); on('#bCopy', () => copyInvite()); on('#bStart', () => { lbFilter = 'house'; levelsScreen('host'); }); on('#bBack', () => goMenu()); on('#bWorldOn', () => startWorld()); on('#bSurvOn', () => survScreen('host', lobbyScreen));
+  on('#bSagaOn', () => sagaScreen(lobbyScreen, o => startLevel(SAGA_N, { saga: o }))); on('#bPartyOn', () => partyScreen(lobbyScreen)); on('#bDailyOn', () => startLevel(DAILY_N)); on('#bEndlessOn', () => startLevel(ENDLESS_N));
   on('#bStoryOn', () => { const cp = progress.cp; if (cp && LEVELS[cp.lv]) startLevel(cp.lv, { cp: cp.cp }); else playPrologue(() => startLevel(0)); });
 }
 function localLobby(keep) {
@@ -1462,9 +1743,9 @@ function localLobby(keep) {
   if (!keep || !App.roster.length) App.roster = [me('km')];
   panel(`<h2>🎮 ${esc(t('local'))}</h2><div class="small" style="margin:0 0 6px">${esc(t('localJoin'))}</div>
     <h3>${esc(t('players'))} · ${App.roster.length}/${MAXP}</h3>${plist()}
-    ${btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')}${btn('bSurvL', '🧟 ' + esc(t('survival')), 'blue')}<div class="row">${btn('bDailyL', '📅 ' + esc(t('lv_daily')), 'green')}${btn('bEndlessL', '🏔️ ' + esc(t('lv_endless')))}</div>${btn('bStart', '▶ ' + esc(t('chooseLevel')))}${btn('bBack', esc(t('back')))}`);
-  on('#bStart', () => levelsScreen('local')); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => survScreen('local', () => localLobby(true)));
-  on('#bDailyL', () => startLevel(DAILY_N)); on('#bEndlessL', () => startLevel(ENDLESS_N));
+    ${btn('bStart', '🏠 ' + esc(t('sgPark')), 'primary', 'data-focus')}${btn('bPartyL', '🎉 ' + esc(t('party')), 'blue')}<div class="row">${btn('bDailyL', '📅 ' + esc(t('lv_daily')), 'green')}${btn('bEndlessL', '🏔️ ' + esc(t('lv_endless')))}</div>${SOON ? soonRow() : btn('bSagaL', '🏝️ ' + esc(t('sgIsle')), 'blue') + btn('bWorldL', '🌍 ' + esc(t('openWorld')), 'blue') + btn('bSurvL', '🧟 ' + esc(t('survival')), 'blue')}${btn('bBack', esc(t('back')))}`);
+  on('#bStart', () => { lbFilter = 'house'; levelsScreen('local'); }); on('#bBack', () => goMenu()); on('#bWorldL', () => startWorld()); on('#bSurvL', () => survScreen('local', () => localLobby(true)));
+  on('#bSagaL', () => sagaScreen(() => localLobby(true), o => startLevel(SAGA_N, { saga: o }))); on('#bPartyL', () => partyScreen(() => localLobby(true))); on('#bDailyL', () => startLevel(DAILY_N)); on('#bEndlessL', () => startLevel(ENDLESS_N));
 }
 function localJoinPad(i) {
   const dev = 'gp' + i; if (App.roster.some(r => r.dev === dev)) return;
@@ -1475,41 +1756,72 @@ function localJoinPad(i) {
   sfx('join'); localLobby(true);
 }
 // character creator: colour, hat, face, outfit and a photo face
-function customScreen(tab = 'color') {
-  App.screen = 'custom'; App.camFace = tab === 'photo' || tab === 'face';
-  const meView = () => App.world && App.world.views.get(1);
-  const apply = () => { saveProfile(); const v = meView(); if (v) v.setLook(Object.assign(myLook(), { face: myFace })); };
-  const tabs = [['color', '🎨'], ['hat', '🎩'], ['face', '👀'], ['fit', '👕'], ['photo', '📸']];
-  const pick = (cls, list, icons, cur, key) => `<div class="picks">${list.map(x => `<button class="pk ${cls}${x === cur ? ' sel' : ''}" data-v="${x}" data-k="${key}" title="${esc(x)}">${icons[x] || x}</button>`).join('')}</div>`;
-  let body = '';
-  if (tab === 'color') body = `<h3>${esc(t('color'))}</h3><div class="swatches">${COLORS.concat(['#8d6e63', '#607d8b', '#1e2433', '#ffb4a2']).map(c => `<button class="sw${c === profile.color ? ' sel' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}<label class="sw cpick" title="${esc(t('ownColor'))}">🎨<input type="color" id="ccol" value="${profile.color}"></label></div>
-      <h3>${esc(t('shoes'))}</h3><div class="swatches">${SHOES.map(c => `<button class="sw shoe${c === profile.shoe ? ' sel' : ''}" data-s="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>`;
-  else if (tab === 'hat') body = `<h3>${esc(t('hat'))}</h3>${pick('hat', HATS, HAT_ICON, profile.hat, 'hat')}`;
-  else if (tab === 'face') body = `<h3>${esc(t('eyes'))}</h3>${pick('', EYES, EYE_ICON, profile.eyes, 'eyes')}<h3>${esc(t('acc'))}</h3>${pick('', ACCS, ACC_ICON, profile.acc, 'acc')}`;
-  else if (tab === 'fit') body = `<h3>${esc(t('outfit'))}</h3>${pick('', FITS, FIT_ICON, profile.fit, 'fit')}`;
-  else body = `<div class="photo">${myFace ? `<img src="${myFace}" alt="">` : '<div class="ph">🙂</div>'}<div class="small" style="text-align:left;margin:0">${esc(t('photoTip'))}</div></div>
-      ${btn('bPhoto', '📸 ' + esc(myFace ? t('photoChange') : t('photoAdd')), 'blue')}${myFace ? btn('bPhotoDel', '🗑️ ' + esc(t('faceRemove'))) : ''}`;
-  panel(`<h2>🎨 ${esc(t('customize'))}</h2>
+// the list of powers: what you have, what it does, how many stars the others need
+function powerPicks() { const n = starTotal(progress), cur = ownsPower(profile.power) ? profile.power : 'hop'; return `<div class="pws">${POWERS.map(p => { const lock = !ownsPower(p.id); return `<button class="pw${p.id === cur ? ' sel' : ''}${lock ? ' lock' : ''}" data-p="${p.id}"><b>${p.icon}</b><div>${esc(t('pw_' + p.id))}<small>${esc(t('pwd_' + p.id))}</small></div>${lock ? `<em>⭐ ${n} / ${p.need}</em>` : p.id === 'none' ? '' : `<em>${p.auto ? 'Space' : 'G'}</em>`}</button>`; }).join('')}</div>`; }
+function powerClicks(then) { on('.pw', (e, el) => { if (!setPower(el.dataset.p)) { sfx('nopw'); return; } ui.querySelectorAll('.pw').forEach(x => x.classList.toggle('sel', x === el)); if (then) then(); }); }
+let booth = null;
+function customScreen(tab = 'body') {
+  const T = TABS(profile.kind, myFace ? 'real' : profile.head); if (!T.some(q => q[0] === tab)) tab = 'body'; App.screen = 'custom'; App.camFace = ['photo', 'face', 'hair', 'hat'].includes(tab); booth = booth || new Booth(gfx); { const h = App.world && App.world.title && App.world.title.hero; if (h) { h.aim = App.camFace ? -0.42 : -0.20; h.sway = tab === 'photo' && myFace ? 1 : 0; } }
+  const meView = () => App.world && App.world.views.get(1), hero = () => App.world && App.world.title && App.world.title.hero;
+  const apply = k => { saveProfile(); const v = meView(), h = hero(); if (v) v.setLook(Object.assign(myLook(), { face: myFace })); if (h && k) h.twirl(k); };
+  const body = tab === 'power' ? `<h3>${esc(t('pwTitle'))}</h3>${powerPicks()}<div class="small" style="text-align:left">${esc(t('pwWhere'))}</div>` : tab === 'photo' ? `<div class="photo">${myFace && !myFace.includes('#') ? `<img src="${myFace}" alt="">` : `<div class="ph">${ic(myFace ? 'check' : 'cam')}</div>`}<div class="small" style="text-align:left;margin:0">${esc(t('photoTip'))}</div></div>
+      ${btn('bPhoto', esc(myFace ? t('photoChange') : t('photoAdd')), 'blue')}${myFace ? btn('bPhotoDel', esc(t('faceRemove'))) : ''}` : closetBody(tab, { t, esc, profile, photo: !!myFace });
+  panel(`<h2>${esc(t('character'))}</h2>
     <div class="field">${esc(t('name'))}<input type="text" id="pname" maxlength="14" value="${esc(profile.name)}" placeholder="${esc(t('player', { n: 1 }))}"></div>
-    <div class="tabs">${tabs.map(([k, ic]) => `<button class="tab${k === tab ? ' sel' : ''}" data-t="${k}" aria-label="${k}">${ic}</button>`).join('')}</div>
+    <div class="tabs">${T.map(([k, i, n]) => `<button class="tab${k === tab ? ' sel' : ''}" data-t="${k}" title="${esc(t(n))}" aria-label="${esc(t(n))}">${ic(i)}</button>`).join('')}</div>
     <div class="tabbody">${body}</div>
-    <div class="row">${btn('bRand', '🎲 ' + esc(t('random')))}${btn('bBack', esc(t('back')), 'primary')}</div>`, { left: true, dim: false });
+    <div class="row">${btn('bRand', esc(t('random')))}${btn('bBack', esc(t('back')), 'primary')}</div>`, { left: true, dim: false }); ui.querySelector('.panel').classList.add('closet');
+  const fill = () => closetFill(ui, booth, myLook(), { human: profile.human }); booth.q = []; fill();
   const inp = $('#pname'); inp.addEventListener('input', () => { profile.name = inp.value.slice(0, 14); saveProfile(); }); inp.addEventListener('keydown', e => e.stopPropagation());
-  on('.tab', (e, el) => customScreen(el.dataset.t));
-  on('.sw[data-c]', (e, el) => { profile.color = el.dataset.c; apply(); ui.querySelectorAll('.sw[data-c]').forEach(x => x.classList.toggle('sel', x === el)); });
-  on('.sw[data-s]', (e, el) => { profile.shoe = el.dataset.s; apply(); ui.querySelectorAll('.sw[data-s]').forEach(x => x.classList.toggle('sel', x === el)); });
-  const cc = $('#ccol'); if (cc) cc.addEventListener('input', () => { profile.color = cc.value; apply(); });
-  on('.pk', (e, el) => { profile[el.dataset.k] = el.dataset.v; apply(); ui.querySelectorAll(`.pk[data-k="${el.dataset.k}"]`).forEach(x => x.classList.toggle('sel', x === el)); });
-  on('#bRand', () => { const r = a => a[Math.floor(Math.random() * a.length)]; profile.color = r(COLORS); profile.hat = r(HATS); profile.eyes = r(EYES); profile.acc = Math.random() < 0.5 ? 'none' : r(ACCS); profile.fit = r(FITS); profile.shoe = r(SHOES); apply(); customScreen(tab); });
+  on('.tab', (e, el) => customScreen(el.dataset.t)); powerClicks(() => { const v = meView(); if (v) v.look.p = profile.power; });
+  const mark = (sel, el) => ui.querySelectorAll(sel).forEach(x => x.classList.toggle('sel', x === el));
+  on('.th', (e, el) => { const k = el.dataset.k; if (profile[k] === el.dataset.v) { const h = hero(); if (h) { if (k === 'gait') h.march = 3.2; else h.twirl('again'); } return; } profile[k] = el.dataset.v; if (k === 'stuff' && el.dataset.v !== 'soft') profile.head = 'toy'; if (k === 'stuff' && el.dataset.v === 'soft') profile.head = 'real'; if (k === 'head') { const v = el.dataset.v, was = profile.lastHead || 'real'; if (v === 'real') profile.stuff = 'soft'; if (isBeast(v)) { if (!isBeast(was)) profile.human = { skin: profile.skin, iris: profile.iris, hair: profile.hair }; profile.skin = furOf(v); profile.iris = irisOf(v); profile.stuff = 'soft'; } else if (isBeast(was)) Object.assign(profile, profile.human || { skin: '#eab58a', iris: '#5a3a22' }); profile.lastHead = v; } if (k === 'kind' || k === 'head' || k === 'stuff') { apply('fit'); const y = ui.querySelector('.tabbody').scrollTop; customScreen('body'); ui.querySelector('.tabbody').scrollTop = y; return; } apply(k === 'gait' ? null : k); if (k === 'gait') { const h = hero(); if (h) h.march = 3.2; } mark(`.th[data-k="${k}"]`, el); if (k !== 'gait') fill(); });
+  on('.sw[data-c]', (e, el) => { const k = el.dataset.k; profile[k] = el.dataset.c; apply(); mark(`.sw[data-k="${k}"],.cpick:has([data-k="${k}"])`, el); fill(); });
+  ui.querySelectorAll('.cpick input').forEach(el => { el.addEventListener('input', () => { profile[el.dataset.k] = el.value; apply(); mark(`.sw[data-k="${el.dataset.k}"],.cpick:has([data-k="${el.dataset.k}"])`, el.parentNode); }); el.addEventListener('change', fill); });
+  on('#bRand', () => { const own = myFace ? { skin: profile.skin, hairc: profile.hairc } : {}; { Object.assign(profile, randomPerson(profile.kind, 0), own); if (!isBeast(profile.head)) profile.human = null; profile.lastHead = profile.head; } apply('fit'); customScreen(tab); });
   on('#bPhoto', () => {
-    hideUI(); App.camFace = true;
-    openFaceEditor({ t, initial: myFace,
-      onPreview: url => { const v = meView(); if (v) v.setFace(url); },
-      onSave: url => { myFace = url; if (url) store.set('face', url); else { try { localStorage.removeItem('paytak:face'); } catch (e) {} } App.faces[1] = url; },
-      onClose: res => { const v = meView(); if (v) v.setFace(myFace); customScreen('photo'); } });
+    hideUI(); App.camFace = true; { const h = hero(); if (h) { h.turn = 0; h.sway = 1; } } const LONG = ['long', 'wavy', 'bob', 'pony', 'buns', 'braids', 'topknot'];
+    // what the photo says about you besides your face: skin, colour of the hair, roughly how long it is
+    const wear = (P, q) => { if (!q) return P; P.kind = 'human'; P.head = 'real'; P.stuff = 'soft'; P.skin = q.skin; if (q.hair) P.hairc = q.hair; if (q.style === 'none') P.hair = 'none'; else if (q.style === 'long' && !LONG.includes(P.hair)) P.hair = 'long'; else if (q.style === 'short' && (LONG.includes(P.hair) || P.hair === 'none')) P.hair = 'short'; return P; };
+    openFaceEditor({ t, ic, initial: myFace,
+      onPreview: (url, q) => { const v = meView(); if (v) v.setLook(Object.assign(myLook(wear(Object.assign({}, profile), q)), { face: url, hat: 'none' })); },
+      onSave: (url, q) => { myFace = url; wear(profile, q); saveProfile(); if (url) store.set('face', url); else { try { localStorage.removeItem('paytak:face'); } catch (e) {} } App.faces[1] = url; },
+      onClose: () => { const v = meView(), h = hero(); if (v) v.setLook(Object.assign(myLook(), { face: myFace })); customScreen('photo'); if (h && myFace) h.twirl('face'); } });
   });
   on('#bPhotoDel', () => { myFace = null; try { localStorage.removeItem('paytak:face'); } catch (e) {} App.faces[1] = null; const v = meView(); if (v) v.setFace(null); customScreen('photo'); });
-  on('#bBack', () => menuScreen());
+  on('#bBack', () => { booth.close(); const h = hero(); if (h) h.turn = h.aim = h.sway = 0; menuScreen(); });
+}
+/* ---------- talking to each other: private rooms only ---------- */
+const vcOn = new Set(), vcMe = () => App.mode === 'client' ? App.myId : (App.roster.find(r => r.kind === 'local' && !r.mate) || { id: 1 }).id;
+const vc = new VoiceChat({ me: vcMe, set: settings, send: (to, d) => { if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'rt', to, d }); } else { const r = App.roster.find(x => x.id === to); if (r && r.conn) r.conn.send({ t: 'rt', from: vcMe(), d }); } }, announce: on => { if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'vc', on: on ? 1 : 0 }); } else if (App.mode === 'host') { if (on) vcOn.add(vcMe()); else vcOn.delete(vcMe()); vcShare(); } vcUi(); },
+  note: (k, id) => { if (k === 'invite') { const r = App.roster.find(x => x.id === id); if (r && !App.pub) toast('🎙️ ' + t('vcInvite', { name: r.name, k: t('vcKey') }), 5200); } else toast('🎙️ ' + t(k === 'deny' ? 'vcDeny' : k === 'nomic' ? 'vcNoMic' : 'vcNo'), 5200); } });
+function vcShare() { for (const id of [...vcOn]) if (!App.roster.some(r => r.id === id)) vcOn.delete(id); const ids = [...vcOn]; broadcast({ t: 'vcs', ids }); vc.setIds(ids); vcUi(); }
+const vcCan = () => (App.mode === 'host' || App.mode === 'client') && !App.pub;
+async function vcToggle() { if (!vcCan()) { if (App.pub) toast('🔒 ' + t('vcPub'), 4200); return; } audioInit(); if (vc.on) vc.stop(); else await vc.start(); vcUi(); }
+// the button in the corner: switch on, then mute and unmute (or hold to talk)
+function vcPress(down) { if (!vcCan()) return; if (!vc.on) { if (down) vcToggle(); return; } if (settings.vcMode === 'ptt') vc.held = down; else if (down) { vc.muted = !vc.muted; sfx(vc.muted ? 'unpress' : 'press', null); } vcUi(); }
+function vcUi() { const el = $('#bVc'); if (!el) return; el.hidden = !vcCan(); const s = !vc.on ? 'off' : vc.muted ? 'mute' : 'on'; if (el.dataset.s !== s) { el.dataset.s = s; el.innerHTML = ic(s === 'on' ? 'mic' : 'micoff'); el.setAttribute('aria-label', t('vcTitle')); } const b = ui.querySelector('#bVcOn'); if (b) b.classList.toggle('on', vc.on); }
+let vcRow = '';
+function vcFrame(w, dt) {
+  if (keyEdge('Backquote')) vcPress(true); if (settings.vcMode === 'ptt' && vc.on && !vc.touch) vc.held = keyDown('Backquote'); vc.tick(dt, w && (w.open || w.surv) ? id => { const a = w.views.get(vcMe()), b = w.views.get(id); if (!a || !b) return 1; return Math.max(0.1, Math.min(1, 1.2 - a.root.position.distanceTo(b.root.position) / 60)); } : null);
+  const el = $('#bVc'); if (el && !el.hidden) el.classList.toggle('talk', vc.on && vc.talks(vcMe())); if (w) for (const [id, v] of w.views) if (vc.on || v.vcT) { v.voice = vc.on && vc.talks(id) ? 0.25 + vc.levelOf(id) * 0.75 : 0; v.vcT = vc.on; }
+  if (vc.on && w) { const v = w.views.get(vcMe()), f = v ? v.fxb | 0 : 0, k = v ? v.ks || 1 : 1; vc.setFx(f & 2 ? 1.7 : k < 0.75 ? 1.42 : k > 1.3 ? 0.66 : f & 4 ? 1.2 : 1, f & 1 ? 1100 : v && v.under ? 700 : 0, f & 1 ? 0.75 : 0); }
+  let h = ''; if (vc.on && !App.shot) for (const r of App.roster) if (vc.talks(r.id)) h += `<div class="vcw"><i style="background:${r.color}"></i>${esc(r.name)}</div>`; if (h !== vcRow) { vcRow = h; $('#vcl').innerHTML = h; }
+}
+let vcTimer = 0;
+async function voiceScreen(back) {
+  App.screen = App.screen === 'pause' ? 'pause' : 'voice'; const S = settings, tg = (id, on) => `<button class="toggle${on ? ' on' : ''}" id="${id}" aria-pressed="${on}"></button>`, L = await vc.devices(), others = App.roster.filter(r => r.id !== vcMe() && !r.away && !r.mate && !r.pbot);
+  panel(`<h2>🎙️ ${esc(t('vcTitle'))}</h2><div class="field">${esc(t('vcOnOff'))}${tg('vOn', vc.on)}</div>
+    <div class="field">${esc(t('vcMode'))}<select id="vMode"><option value="open"${S.vcMode !== 'ptt' ? ' selected' : ''}>${esc(t('vcOpen'))}</option><option value="ptt"${S.vcMode === 'ptt' ? ' selected' : ''}>${esc(t('vcPtt'))}</option></select></div>
+    ${L.length ? `<div class="field">${esc(t('vcMic'))}<select id="vDev"><option value="">${esc(t('qAuto'))}</option>${L.map((d, i) => `<option value="${esc(d.deviceId)}"${d.deviceId === S.vcDev ? ' selected' : ''}>${esc((d.label || t('vcMic') + ' ' + (i + 1)).slice(0, 34))}</option>`).join('')}</select></div>` : ''}
+    <div class="field">${esc(t('vcTest'))}<span class="vcm"><i id="vLev"></i></span></div>
+    <div class="field">${esc(t('vcVol'))}<input type="range" id="vVol" min="0" max="1" step="0.05" value="${S.vcVol ?? 1}"></div>
+    <div class="field">${esc(t('vcFx'))}${tg('vFx', S.vcFx !== false)}</div>
+    ${others.map(r => `<div class="field"><span><span class="dot" style="background:${esc(r.color)}"></span> ${esc(r.name)}${vc.ids.includes(r.id) ? '' : ' <span class="dev">' + esc(t('vcAbsent')) + '</span>'}</span>${vc.ids.includes(r.id) ? `<button class="chipb vq" data-id="${r.id}">${ic(vc.quiet.has(r.id) ? 'micoff' : 'mic')}</button>` : ''}</div>`).join('')}
+    <div class="small">${esc(t('vcNote', { k: t('vcKey') }))}</div>${btn('bBack', esc(t('back')), 'primary')}`);
+  on('#vOn', async (e, el) => { await vcToggle(); el.classList.toggle('on', vc.on); if (vc.on && ui.contains(el)) voiceScreen(back); }); $('#vMode').addEventListener('change', e => { S.vcMode = e.target.value; vc.held = false; saveSettings(); }); const dv = $('#vDev'); if (dv) dv.addEventListener('change', async e => { await vc.device(e.target.value); saveSettings(); });
+  $('#vVol').addEventListener('input', e => { S.vcVol = +e.target.value; saveSettings(); }); on('#vFx', (e, el) => { S.vcFx = S.vcFx === false; saveSettings(); el.classList.toggle('on', S.vcFx); }); on('.vq', (e, el) => { const q = vc.hush(+el.dataset.id); el.innerHTML = ic(q ? 'micoff' : 'mic'); }); on('#bBack', () => { clearInterval(vcTimer); back(); });
+  clearInterval(vcTimer); vcTimer = setInterval(() => { const el = $('#vLev'); if (!el) { clearInterval(vcTimer); return; } el.style.width = Math.round(Math.min(1, (vc.on ? vc.level : 0) * 5) * 100) + '%'; }, 60);
 }
 function settingsScreen(back) {
   App.screen = App.screen === 'pause' ? 'pause' : 'settings';
@@ -1519,25 +1831,30 @@ function settingsScreen(back) {
     <div class="field">${esc(t('quality'))}<select id="sQ">${['auto', 'low', 'medium', 'high'].map(q => `<option value="${q}"${q === settings.quality ? ' selected' : ''}>${esc(t({ auto: 'qAuto', low: 'qLow', medium: 'qMed', high: 'qHigh' }[q]))}</option>`).join('')}</select></div>
     <div class="field">${esc(t('sens'))}<input type="range" id="sSens" min="0.3" max="2.5" step="0.05" value="${settings.sens}"></div>
     <div class="field">${esc(t('fov'))}<input type="range" id="sFov" min="55" max="95" step="1" value="${settings.fov}"></div>
+    <div class="field">${esc(t('vwEyes'))}${tg('sEyes', !!settings.eyes)}</div>
     <div class="field">${esc(t('invert'))}${tg('sInv', settings.invertY)}</div>
     <div class="field">${esc(t('sound'))}<input type="range" id="sSfx" min="0" max="1" step="0.05" value="${settings.sfx}"></div>
     <div class="field">${esc(t('music'))}<input type="range" id="sMus" min="0" max="1" step="0.05" value="${settings.music}"></div>
     <div class="field">${esc(t('wxSound'))}<input type="range" id="sWx" min="0" max="1" step="0.05" value="${settings.wxVol ?? 1}"></div>
+    <div class="field">${esc(t('talkReal'))}${tg('sTalk', settings.talk !== 'off')}</div>
     <div class="field">${esc(t('hints'))}${tg('sHints', !!settings.hints)}</div>
+    <div class="field">🪢 ${esc(t('bondSet'))}${tg('sBond', settings.bond !== false)}</div>
     <div class="field">${esc(t('fps'))}${tg('sFps', settings.fps)}</div>
     <div class="field">${esc(t('rumble'))}${tg('sRum', settings.rumble !== false)}</div>
     <div class="field">${esc(t('fullscreen'))}${tg('sFull', window.pkDesktop ? innerWidth >= screen.width - 1 && innerHeight >= screen.height - 1 : !!document.fullscreenElement)}</div>
     <h3 style="margin:14px 0 6px">🎮 ${esc(t('controls'))}</h3>${controlsHtml()}
     ${btn('bBack', esc(t('back')), 'primary')}`);
-  $('#sLang').addEventListener('change', e => { lang = e.target.value; store.set('lang', lang); document.documentElement.lang = lang; if (App.world) App.world.refreshSigns(); settingsScreen(back); });
+  $('#sLang').addEventListener('change', e => { lang = e.target.value; store.set('lang', lang); voice.stop(); document.documentElement.lang = lang; if (App.world) App.world.refreshSigns(); settingsScreen(back); });
   $('#sQ').addEventListener('change', e => { settings.quality = e.target.value; if (settings.quality === 'auto') settings.autoQ = gpuClass(); saveSettings(); applyQuality(); });
   $('#sSens').addEventListener('input', e => { settings.sens = +e.target.value; saveSettings(); });
   $('#sFov').addEventListener('input', e => { settings.fov = +e.target.value; saveSettings(); });
-  $('#sSfx').addEventListener('input', e => { settings.sfx = +e.target.value; saveSettings(); setVolumes(settings.sfx, settings.music); });
-  $('#sSfx').addEventListener('change', () => sfx('jump', null));
+  $('#sSfx').addEventListener('input', e => { settings.sfx = +e.target.value; saveSettings(); setVolumes(settings.sfx, settings.music); voice.loud = settings.sfx; });
+  $('#sSfx').addEventListener('change', () => sfx('jump', null)); on('#sTalk', (e, el) => { settings.talk = settings.talk === 'off' ? 'real' : 'off'; voice.mode = settings.talk; el.classList.toggle('on', settings.talk !== 'off'); saveSettings(); if (settings.talk !== 'off') voice.say('v_p7', 'klik', ''); });
   $('#sWx').addEventListener('input', e => { settings.wxVol = +e.target.value; saveSettings(); });
   $('#sMus').addEventListener('input', e => { settings.music = +e.target.value; saveSettings(); setVolumes(settings.sfx, settings.music); });
+  on('#sEyes', (e, el) => { settings.eyes = !settings.eyes; saveSettings(); for (const L of App.locals) L.fp = settings.eyes; el.classList.toggle('on', settings.eyes); });
   on('#sInv', (e, el) => { settings.invertY = !settings.invertY; saveSettings(); el.classList.toggle('on', settings.invertY); });
+  on('#sBond', (e, el) => { settings.bond = settings.bond === false; saveSettings(); el.classList.toggle('on', settings.bond); });
   on('#sHints', (e, el) => { settings.hints = !settings.hints; saveSettings(); el.classList.toggle('on', settings.hints); if (App.world && !App.world.open) App.world.guide = settings.hints && !App.shot; });
   on('#sFps', (e, el) => { settings.fps = !settings.fps; saveSettings(); el.classList.toggle('on', settings.fps); });
   on('#sRum', (e, el) => { settings.rumble = settings.rumble === false; saveSettings(); el.classList.toggle('on', settings.rumble); if (settings.rumble) for (const L of App.locals) haptic(L, 0.6); });
@@ -1549,11 +1866,12 @@ function controlsHtml() {
     <kbd>W A S D</kbd><span>${esc(t('h_move'))}</span><kbd>🖱️</kbd><span>${esc(t('h_look'))}</span><kbd>Space</kbd><span>${esc(t('h_jump'))}</span>
     <kbd>🖱️ L · Q</kbd><span>${esc(t('h_grabL'))}</span><kbd>🖱️ R · E</kbd><span>${esc(t('h_grabR'))}</span><kbd>🖱️ ⇕</kbd><span>${esc(t('h_zoom'))}</span><kbd>Esc</kbd><span>${esc(t('h_pause'))}</span>
     <kbd>F</kbd><span>${esc(t('h_flop'))}</span><kbd>T</kbd><span>${esc(t('h_shout'))}</span><kbd>1 · 2 · 3</kbd><span>${esc(t('h_emote'))}</span><kbd>H</kbd><span>${esc(t('h_guide'))}</span>
-    <kbd>R</kbd><span>${esc(t('h_use'))}</span><kbd>M</kbd><span>${esc(t('h_map'))}</span><kbd>🚁 Space · F</kbd><span>${esc(t('h_heli'))}</span>
-    <kbd>V</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
+    <kbd>R</kbd><span>${esc(t('h_use'))}</span><kbd>M</kbd><span>${esc(t('h_map'))}</span>${SOON ? '' : `<kbd>🚁 Space · F</kbd><span>${esc(t('h_heli'))}</span>`}
+    <kbd>👋 L / R</kbd><span>${esc(t('h_slap'))}</span><kbd>🤲 L + R</kbd><span>${esc(t('h_lift'))}</span><kbd>🎁 R</kbd><span>${esc(t('h_item'))}</span><kbd>B · 4–9</kbd><span>${esc(t('h_wheel'))}</span><kbd>🎙️ ${esc(t('vcKey'))}</kbd><span>${esc(t('vcTitle'))}</span><kbd>Tab</kbd><span>${esc(t('h_swap'))}</span>
+    <kbd>V</kbd><span>${esc(t('h_view'))}</span><kbd>P</kbd><span>${esc(t('h_selfie'))}</span><kbd>Enter</kbd><span>${esc(t('h_chat'))}</span><kbd>🖱️ ↔</kbd><span>${esc(t('h_head'))}</span>
     <kbd>🎮 L · R</kbd><span>${esc(t('h_move'))} · ${esc(t('h_look'))}</span><kbd>🎮 A</kbd><span>${esc(t('h_jump'))}</span><kbd>🎮 LT · RT</kbd><span>${esc(t('h_grabL'))} · ${esc(t('h_grabR'))}</span>
-    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span><kbd>🎮 Y</kbd><span>${esc(t('h_use'))}</span><kbd>W · S · A · D</kbd><span>${esc(t('h_drive'))}</span>
-    <kbd>Shift · 🎮 LB</kbd><span>${esc(t('h_sprint'))}</span><kbd>Z · C · J · L</kbd><span>${esc(t('h_turn'))}</span><kbd>B · X · G · N · O</kbd><span>${esc(t('h_build'))}</span><kbd>4 · 5 · 6</kbd><span>${esc(t('h_craft'))}</span><kbd>🎮 L3 · Select · ▲ · ▼ · R3</kbd><span>${esc(t('h_build'))}</span><kbd>🎮 ◀</kbd><span>${esc(t('h_craft'))}</span>
+    <kbd>🎮 B · X</kbd><span>${esc(t('h_flop'))} · ${esc(t('h_shout'))}</span><kbd>🎮 ◀ Y ▶</kbd><span>${esc(t('h_emote'))}</span><kbd>🎮 ▲</kbd><span>${esc(t('h_view'))}</span><kbd>🎮 R3</kbd><span>${esc(t('h_selfie'))}</span><kbd>🎮 Y</kbd><span>${esc(t('h_use'))}</span><kbd>W · S · A · D</kbd><span>${esc(t('h_drive'))}</span>
+    <kbd>Shift · 🎮 LB</kbd><span>${esc(t('h_sprint'))}</span><kbd>Z · C · J · L</kbd><span>${esc(t('h_turn'))}</span>${SOON ? '' : `<kbd>B · X · G · N · O</kbd><span>${esc(t('h_build'))}</span><kbd>4 · 5 · 6</kbd><span>${esc(t('h_craft'))}</span><kbd>🎮 L3 · Select · ▲ · ▼ · R3</kbd><span>${esc(t('h_build'))}</span><kbd>🎮 ◀</kbd><span>${esc(t('h_craft'))}</span>`}
   </div>`;
 }
 function howScreen(back) {
@@ -1564,28 +1882,31 @@ function howScreen(back) {
 function aboutScreen() {
   App.screen = 'about';
   panel(`<h1 class="logo" style="font-size:64px">Paytak</h1><p style="line-height:1.55;font-weight:600">${esc(t('aboutText'))}</p>
-    <div class="small">v${VERSION} · ${esc(t('free'))}<br>© 2026 Miava · <a href="privacy.html" target="_blank" rel="noopener">${esc(t('privacy'))}</a></div>${btn('bBack', esc(t('back')), 'primary')}`);
+    <div class="small">v${VERSION} · ${esc(t('free'))}<br>three.js · Rapier · PeerJS · MakeHuman (CC0)<br>© 2026 Miava · <a href="privacy.html" target="_blank" rel="noopener">${esc(t('privacy'))}</a></div>${btn('bBack', esc(t('back')), 'primary')}`);
   on('#bBack', () => menuScreen());
 }
+const myFalls = () => { const L = App.locals[0], w = App.world, p = L && w && w.players.find(q => q.id === L.id); return p ? p.stats.falls | 0 : 0; };
 function openPause() {
   if (App.screen !== 'game') return;
   App.screen = 'pause'; App.paused = App.mode === 'solo' || App.mode === 'local'; exitLock();
-  const host = App.mode === 'host', canLevel = App.mode !== 'client', inWorld = LEVELS[App.level] && LEVELS[App.level].world;
-  panel(`<h2>⏸ ${esc(t('paused'))}</h2>${host ? `<div class="code" style="font-size:30px">${esc(App.code)}</div>${btn('bCopy', '🔗 ' + esc(t('copyLink')))}` : ''}
-    ${btn('bRes', '▶ ' + esc(t('resume')), 'primary', 'data-focus')}${btn('bResp', '🚩 ' + esc(t('respawn')))}
-    ${canLevel && inWorld && !LEVELS[App.level].survival ? (App.world && App.world.hide ? btn('bHS', '🛑 ' + esc(t(App.world.hide.kind === 'tag' ? 'tgStop' : App.world.hide.kind === 'splash' ? 'spStop' : 'hsStop')), 'green') : btn('bHS', '🙈 ' + esc(t('hsStart')), 'green') + btn('bTag', '😈 ' + esc(t('tgStart')), 'green') + btn('bSplash', '💦 ' + esc(t('spStart')), 'green')) : ''}${canLevel && !inWorld ? btn('bWorldP', '🌍 ' + esc(t(App.fromWorld != null ? 'backWorld' : 'openWorld')), 'blue') + btn('bRestart', '↻ ' + esc(t('restart'))) : ''}${canLevel ? btn('bLevels', esc(t('levels'))) : ''}
-    <div class="row">${btn('bSet', '⚙️ ' + esc(t('settings')))}${btn('bHow', '❔ ' + esc(t('how')))}</div>${btn('bLeave', esc(t('leave')))}`);
-  on('#bRes', () => resume());
+  const host = App.mode === 'host', canLevel = App.mode !== 'client', L = LEVELS[App.level], inWorld = L && L.world, w = App.world, rows = [['bRes', 'play', esc(t('resume')), { focus: 1 }]]; if (!(w && w.mode && w.mode.kind === 'arena')) rows.push(['bResp', 'flag', esc(t('respawn'))]); if (canLevel && L && L.party) rows.push(['bPartyP', 'bolt', esc(t('partyOther'))]);
+  if (canLevel && inWorld && !L.survival) { if (w && w.hide) rows.push(['bHS', 'close', esc(t(w.hide.kind === 'tag' ? 'tgStop' : w.hide.kind === 'splash' ? 'spStop' : 'hsStop'))]); else rows.push(['bHS', 'eye', esc(t('hsStart'))], ['bTag', 'bolt', esc(t('tgStart'))], ['bSplash', 'drop', esc(t('spStart'))]); }
+  if (canLevel && !inWorld) rows.push(['bRestart', 'redo', esc(t('restart'))]); if (canLevel && w && w.saga) rows.push(['bSgR', 'redo', esc(t('sgBack'))]); if (w && w.powers) rows.push(['bPower', 'bolt', esc(t('pwTitle')), { tag: powerOf(powerId(App.locals[0] ? App.locals[0].id : 1)).icon }]); if (canLevel) rows.push(['bLevels', 'map', esc(t('levels'))]); if (canLevel && !inWorld && App.fromWorld != null) rows.push(['bWorldP', 'globe', esc(t('backWorld'))]); if (host) rows.push(['bCopy', 'link', esc(t('copyLink')), { tag: esc(App.code) }]); if ((host || App.mode === 'client') && !App.pub) rows.push(['bVcP', 'mic', esc(t('vcTitle')), { tag: vc.on ? '🎙️' : '–' }]); rows.push(['bSet', 'gear', esc(t('settings'))], ['bHow', 'help', esc(t('how'))], ['bLeave', 'home', esc(t('leave'))]);
+  const goals = L && !L.world && !L.run ? `<div class="ps-r"><div class="ld"><div class="in"><small class="tg">${esc(t('goalsNow'))}</small><h3>${esc(t('lv_' + L.id))}</h3>${goalList(L, w)}<div class="small" style="text-align:left">${ic('clock')} ${fmtTime(App.levelTime)} &nbsp; ${ic('drop')} ${esc(t('fallsNow', { n: myFalls() }))}</div></div></div></div>` : '';
+  listPage(`<h2>${esc(t('paused'))}</h2>` + rows.map((r, i) => mi(r[0], r[1], r[2], Object.assign({ i }, r[3]))).join(''), { extra: goals }); ui.firstChild.classList.add('ps');
+  on('#bPower', () => { panel(`<h2>${esc(t('pwTitle'))}</h2>${powerPicks()}${btn('bBack', esc(t('back')), 'primary')}`, { left: true }); powerClicks(); on('#bBack', () => { App.screen = 'game'; openPause(); }); });
+  on('#bRes', () => resume()); on('#bPartyP', () => partyScreen(() => { App.screen = 'game'; openPause(); }));
   on('#bResp', () => { if (App.mode === 'client') App.hostConn && App.hostConn.send({ t: 'resp' }); else for (const L of App.locals) { const p = App.world.players.find(q => q.id === L.id); if (p) App.world.respawnPlayer(p); } resume(); });
   on('#bHS', () => { if (App.world.hide) hsStop(); else hsStart(); resume(); });
   on('#bTag', () => { if (!App.world.hide) hsStart('tag'); resume(); });
   on('#bSplash', () => { if (!App.world.hide) hsStart('splash'); resume(); });
   on('#bRestart', () => startLevel(App.level, { fromWorld: App.fromWorld }));
+  on('#bSgR', () => { resume(); App.world.saga.again(); });
   on('#bWorldP', () => startWorld({ station: App.fromWorld }));
   on('#bLevels', () => levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'));
   on('#bSet', () => settingsScreen(() => { App.screen = 'game'; openPause(); }));
   on('#bHow', () => howScreen(() => { App.screen = 'game'; openPause(); }));
-  on('#bCopy', () => copyInvite());
+  on('#bCopy', () => copyInvite()); on('#bVcP', () => voiceScreen(() => { App.screen = 'game'; openPause(); }));
   on('#bLeave', () => { if (App.mode === 'host') { broadcast({ t: 'menu' }); } goMenu(); });
 }
 /* ---------------- hide and seek (open world) ---------------- */
@@ -1624,7 +1945,7 @@ function resume() { App.screen = 'game'; App.paused = false; hideUI(); if (App.l
 function finaleScreen() {
   App.screen = 'finale'; exitLock();
   panel(`<h1 class="logo" style="font-size:56px">🎉</h1><h2 style="text-align:center">${esc(t('finale'))}</h2><p class="tag">${esc(t('thanks'))} — ${esc(t('credits'))}</p>
-    ${App.mode !== 'client' ? btn('bWorldF', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus') + btn('bLevels', '🗺️ ' + esc(t('map'))) : ''}${btn('bMenu', esc(t('menu')))}`);
+    ${App.mode !== 'client' ? (SOON ? '' : btn('bWorldF', '🌍 ' + esc(t('openWorld')), 'primary', 'data-focus')) + btn('bLevels', '🗺️ ' + esc(t('chooseLevel')), SOON ? 'primary' : '', SOON ? 'data-focus' : '') : ''}${btn('bMenu', esc(t('menu')))}`);
   on('#bWorldF', () => startWorld({ station: App.fromWorld }));
   on('#bLevels', () => levelsScreen(App.mode === 'host' ? 'host' : App.mode === 'local' ? 'local' : 'solo'));
   on('#bMenu', () => { if (App.mode === 'host') broadcast({ t: 'menu' }); goMenu(); });
@@ -1634,6 +1955,8 @@ function finaleScreen() {
 function onKey(e) {
   if ((cine && cine.active) || App.screen === 'credits') { if (['Escape', 'Enter', 'Space', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); e.stopPropagation(); skipCine(); if (App.screen === 'game') grabMouse(); } return; }
   if (App.chatting) return;
+  if (App.screen === 'title') { if (!e.repeat && !['F5', 'F11', 'F12', 'Tab', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'MetaLeft'].includes(e.code)) { e.preventDefault(); leaveTitle(); return; } }
+  else if (App.screen !== 'game' && !ui.hidden && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS'].includes(e.code) && !['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) { e.preventDefault(); moveFocus(e.code === 'ArrowUp' || e.code === 'KeyW' ? [0, -1] : e.code === 'ArrowDown' || e.code === 'KeyS' ? [0, 1] : e.code === 'ArrowLeft' ? [-1, 0] : [1, 0]); return; }
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && App.screen === 'game' && App.locals.length === 1) { e.preventDefault(); openChat(); return; }
   if (e.code === 'Escape') {
     if (App.screen === 'game') { openPause(); e.preventDefault(); }
@@ -1644,26 +1967,27 @@ function onKey(e) {
 }
 let navRep = 0;
 function focusables() { return [...ui.querySelectorAll('button:not([disabled]), select, input, .lv:not(.locked)')].filter(el => el.offsetParent !== null); }
-function moveFocus(d) { const f = focusables(); if (!f.length) return; let i = f.indexOf(document.activeElement); i = i < 0 ? 0 : (i + d + f.length) % f.length; f[i].focus(); }
+function moveFocus(d) { const f = focusables(); if (!f.length) return; const a = document.activeElement; if (a && a.type === 'range' && d[0]) { a.value = +a.value + d[0] * (+a.step || 1) * 2; a.dispatchEvent(new Event('input')); a.dispatchEvent(new Event('change')); return; } let n = spatial(f, a, d[0], d[1]); if (!n && d[1]) { const i = f.indexOf(a); n = f[(i + d[1] + f.length) % f.length]; } if (n) { n.focus(); n.scrollIntoView({ block: 'nearest' }); } }
 function menuNav(dt) {
   const edges = padAnyEdge();
   for (const [pi, b] of edges) {
     audioInit();
     if ((cine && cine.active) || App.screen === 'credits') { if (b === 0 || b === 1 || b === 9) skipCine(); continue; }
-    if (App.screen === 'game') { if (b === 9) openPause(); if (b === 8) App.guideToggle = true; continue; }
+    if (App.screen === 'game') { if (b === 9) openPause(); if (b === 8) { if (App.roster.some(r => r.mate)) App.swapReq = true; else App.guideToggle = true; } continue; }
     if (App.screen === 'llobby') {
       if (b === 0 && !App.roster.some(r => r.dev === 'gp' + pi)) { localJoinPad(pi); continue; }
       if (b === 1 && App.roster.some(r => r.dev === 'gp' + pi)) { App.roster = App.roster.filter(r => r.dev !== 'gp' + pi); localLobby(true); continue; }
-      if (b === 9) { levelsScreen('local'); continue; }
+      if (b === 9) { const g = ui.querySelector('#bGoT'); if (g) g.click(); else levelsScreen('local'); continue; }
     }
     if (App.screen === 'pause' && b === 9) { resume(); continue; }
-    if (b === 12 || b === 14) moveFocus(-1); else if (b === 13 || b === 15) moveFocus(1);
-    else if (b === 0) { const a = document.activeElement; if (a && ui.contains(a)) a.click(); else moveFocus(0); }
+    if (App.screen === 'title') { leaveTitle(); continue; }
+    if (b === 12) moveFocus([0, -1]); else if (b === 13) moveFocus([0, 1]); else if (b === 14) moveFocus([-1, 0]); else if (b === 15) moveFocus([1, 0]);
+    else if (b === 0) { const a = document.activeElement; if (a && ui.contains(a)) a.click(); else moveFocus([0, 1]); }
     else if (b === 1) { const bk = ui.querySelector('#bBack') || (App.screen === 'pause' ? ui.querySelector('#bRes') : null); if (bk) bk.click(); }
   }
   // left stick navigation with repeat
   navRep -= dt;
-  if (App.screen !== 'game' && navRep <= 0) for (const p of pads()) { const y = p.axes[1] || 0, x = p.axes[0] || 0; if (Math.abs(y) > 0.6 || Math.abs(x) > 0.6) { moveFocus((Math.abs(y) > Math.abs(x) ? y : x) > 0 ? 1 : -1); navRep = 0.22; break; } }
+  if (App.screen !== 'game' && navRep <= 0) for (const p of pads()) { const y = p.axes[1] || 0, x = p.axes[0] || 0; if (Math.abs(y) > 0.6 || Math.abs(x) > 0.6) { moveFocus(Math.abs(y) > Math.abs(x) ? [0, Math.sign(y)] : [Math.sign(x), 0]); navRep = 0.22; break; } }
 }
 
 /* ---------------- store screenshots ---------------- */
@@ -1676,6 +2000,17 @@ function shotSetup(lv, bots) {
   $('#title').classList.remove('show'); $('#chip').hidden = true; showTouch(false); $('#toast').hidden = true; hideUI();
   return { w, ps };
 }
+// the picture on a level's card in the menu (made once by .github/store/cards.py): [camera, looking at, field of view, where the hero stands]
+const CARD = { home: [[-20.4, 18.2, -6.2], [2, 8.2, 25], 66, [-12.6, 10, -1.4]], house: [[6.6, 6.4, 0.9], [-2.6, 1.7, 13], 68, [0, 0.1, 3.4]], drop: [[-44, 24, 56], [0, 2, 17], 56, [-10, 0.1, 21]], toys: [[6, 31, -36], [-1, 6, 6], 54, [-2, 0.1, -2]], train: [[15, 13, 24], [-1, 1, 62], 60, [0, 5.6, 37]] };
+const CARDLOOK = [{ c: '#f2a33a', eyes: 'lash', build: 'mid', skin: '#f0c3a2', hair: 'pony', hairc: '#b4532a', fit: 'overalls', pantc: '#3d5a8c' }, { c: '#18a7a0', build: 'tall', skin: '#8a5433', hair: 'afro', hairc: '#1d1a1c', acc: 'glasses', fit: 'hoodie', pants: 'jogger', pantc: '#3b3b46' }, { c: '#d8432f', build: 'big', skin: '#e3a77c', hair: 'curly', hairc: '#3a2418', acc: 'beard', fit: 'stripes', pantc: '#2f4468' }, { c: '#ffd21f', eyes: 'lash', build: 'short', skin: '#e6b088', hair: 'braids', hairc: '#6b3a1c', fit: 'raincoat', pants: 'tights', pantc: '#2b2b33', shoe: '#d8432f' }, { c: '#4f7fe0', build: 'mid', skin: '#eab58a', hair: 'messy', hairc: '#6b3f22', fit: 'none', pants: 'shorts', pantc: '#c98a4e' }, { c: '#e85a8a', eyes: 'lash', build: 'slim', skin: '#c08050', hair: 'long', hairc: '#1d1a1c', fit: 'jacket', pantc: '#24314f' }, { c: '#3f9f5f', build: 'round', skin: '#e6b088', hair: 'short', hairc: '#a5a39e', acc: 'beard', fit: 'sweater', pantc: '#3d5a8c' }, { c: '#8a5fd0', eyes: 'lash', build: 'tall', skin: '#8a5433', hair: 'bob', hairc: '#1d1a1c', fit: 'sport', pants: 'jogger', pantc: '#2b2b33' }, { c: '#e8742c', build: 'strong', skin: '#d99c6c', hair: 'buzz', hairc: '#1d1a1c', fit: 'backpack', pantc: '#5d6b45' }].map(q => Object.assign({ k: 'human', head: 'real', stuff: 'soft', gait: 'normal', fs: 'oval', hat: 'none', eyes: 'round', acc: 'none', pants: 'jeans', shoek: 'sneaker', shoe: '#f1ece2', iris: '#5a3a22' }, q));
+function card(id) {
+  const n = LEVELS.findIndex(L => L.id === id); if (n < 0) return false; App.shot = true; App.freeze = true; App.mode = 'solo'; App.roster = [Object.assign(me(), { look: normLook(CARDLOOK[n % CARDLOOK.length]) })]; App.faces = {}; startLevel(n, { intro: false }); exitLock();
+  const w = App.world, p = w.players[0], c = w.checkpoints[0], C = CARD[id]; if (w.trainState) { w.trainState.s = 432; w.trainState.v = 21; } if (C) p.teleport(C[3][0], C[3][1] + 0.7, C[3][2]); $('#title').classList.remove('show'); $('#chip').hidden = true; showTouch(false); $('#toast').hidden = true; hideUI(); for (let i = 0; i < 70; i++) w.step();
+  App.camOverride = Object.assign(cardCam(id, w), { span: C ? 60 : 46 });
+  for (let i = 0; i < 3; i++) window.__pk.renderNow(1 / 60); return true;
+}
+// the same place without the hero, for the big picture at the end of the level before (he is about to jump into it himself)
+function cardBare() { for (const v of App.world.views.values()) v.root.visible = v.limbs.visible = false; for (let i = 0; i < 3; i++) window.__pk.renderNow(1 / 60); return true; }
 const BOTS = [['#4f9dff', 'cap'], ['#ffd04d', 'party'], ['#3fcf86', 'flower']];
 function face(p, x, z) { const a = Math.atan2(x - p.cur.p.x, z - p.cur.p.z); p.facing = a; p.input.yaw = a; }
 function hold(ps, n, w) { for (let i = 0; i < n; i++) w.step(); }
@@ -1859,20 +2194,23 @@ function shot(name) {
 }
 
 /* ---------------- test & screenshot hooks ---------------- */
-window.__pk = {
+window.__pk = { swap: () => swapMate(App.locals[0]),
   App, gfx: () => gfx, world: () => App.world, cine: () => cine, startLevel: (n, mode = 'solo', o = {}) => { App.mode = mode; if (!App.roster.length || mode === 'solo') App.roster = [me()]; startLevel(n, Object.assign({ intro: false }, o)); },
-  playPrologue, playIntro, playOutro, playFinale, skipCine, customScreen, levelsScreen, onlineScreen, quickMatch, roomsScreen, sendChat, openChat, profile, setFace,
+  photoUI: () => photoUI, wipe, path, playPrologue, playAfter, skipCine, voice, customScreen, custom: t => customScreen(t), levelsScreen, onlineScreen, quickMatch, roomsScreen, sendChat, openChat, profile, setFace,
   hsStart: k => hsStart(k), hsStop: () => hsStop(),
+  vc, voiceScreen, set: settings, startParty, partyGo, get pt() { return App.pt; }, set pt(v) { App.pt = v; }, ui: () => [partyUI, modeUI], partyScreen: () => partyScreen(menuScreen),
   addBot: (color, hat) => { const w = App.world, id = 50 + w.players.length, slot = w.players.length; App.roster.push({ id, name: 'Bot', color, hat, slot, kind: 'bot' }); const p = w.addPlayer(slot, { id, name: 'Bot', color, hat }); return p; },
   input: (id, inp) => { const p = App.world.players.find(q => q.id === id); Object.assign(p.input, inp); const L = App.locals.find(l => l.id === id); if (L) { L.input = Object.assign({}, p.input); if (inp.yaw != null) L.yaw = inp.yaw; if (inp.pitch != null) L.pitch = inp.pitch; } },
   step: (n = 1) => { for (let i = 0; i < n; i++) { applyInputs(); App.world.step(); } },
+  // everything of a frame but the drawing (every so many frames)
+  live: (n = 1, every = 1) => { const dt = 1 / 60; for (let i = 0; i < n; i++) { const w = App.world; applyInputs(); w.step(); App.levelTime += dt; if (i % every) continue; const d = dt * every; w.render(1, d); sceneTick(d); if (cine.active) cine.update(d); updateCameras(d); { const R = views(); App.locals.forEach((L, k) => { const q = R[k]; L.rect = q && q.camera === L.cam ? [q.x, q.y, q.w, q.h] : [0, 0, 1, 1]; }); } if (gunUI) gunUI.tick(d, w, App.locals, true); if (lifeUI) lifeUI.tick(d, w, App.locals, true); if (sagaUI && w.saga) { sagaUI.tick(d, App.locals, App.screen === 'game'); if (booth) booth.tick(4); } if (partyUI) partyUI.tick(d, w, App.locals[0], App.screen === 'game'); updateWorldHud(d); endFrame(); } }, ui: () => ({ sagaUI, gunUI, lifeUI, partyUI, cine, booth }),
   netStep: (n = 1) => { for (let i = 0; i < n; i++) { applyInputs(); App.world.step(); App.stepN++; if (App.stepN % 2 === 0) sendSnapshot(); } },
   player: (id = 1) => App.world.players.find(q => q.id === id),
-  cam: (yaw, pitch, dist) => { const L = App.locals[0]; if (L) { if (yaw != null) L.yaw = yaw; if (pitch != null) L.pitch = pitch; if (dist != null) { L.dist = dist; L.cd = dist; } } },
+  card, cardBare, cam: (yaw, pitch, dist) => { const L = App.locals[0]; if (L) { if (yaw != null) L.yaw = yaw; if (pitch != null) L.pitch = pitch; if (dist != null) { L.dist = dist; L.cd = dist; } } },
   setQuality: q => { settings.quality = q; applyQuality(); }, autoQ: q => setAutoQ(q), warm: () => ({ until: warm.until, frames: warm.frames, waiting: warm.then.length }),
   freeze: on => { App.freeze = on; },
   tick: (dt = 1 / 60) => { const f = App.freeze; App.freeze = false; tick(performance.now(), dt, true); App.freeze = f; }, pace: () => ({ hz: pace.hz, div: pace.div, R: pace.R }),
-  renderNow: (dt = 1 / 60) => { const w = App.world; if (App.mode === 'client') w.renderClient(performance.now() / 1000, dt); else w.render(1, dt); updateCameras(dt); gfx.fx.update(dt); gfx.render(views(), performance.now() / 1000); },
+  renderNow: (dt = 1 / 60) => { const w = App.world; if (App.mode === 'client') w.renderClient(performance.now() / 1000, dt); else w.render(1, dt); updateCameras(dt); if (booth && App.screen === 'custom') booth.tick(); gfx.fx.update(dt); gfx.render(views(), performance.now() / 1000); },
   events: [],
   hostRoom, joinRoom, goMenu, openPause, levelDone, LEVELS, t, shot, startWorld, enterStation, mySeat, WORLD_N, progress, saveWorldPos, terrain, DAILY_N, ENDLESS_N, dayNum, dailyNo, menuScreen
 };

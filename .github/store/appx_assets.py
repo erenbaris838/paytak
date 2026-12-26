@@ -4,7 +4,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(__file__))
 from icons import draw
 
-BG = (159, 211, 245, 255)
+BG = (18, 105, 92, 255)
 def tile(w, h, icon_frac, out):
     img = Image.new('RGBA', (w, h), BG)
     s = max(16, int(min(w, h) * icon_frac))

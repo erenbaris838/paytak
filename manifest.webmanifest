@@ -1,7 +1,7 @@
 {
   "name": "Paytak — Wobbly Co-op Adventure",
   "short_name": "Paytak",
-  "description": "A free wobbly physics co-op game. Grab, climb, carry and throw your friends across floating islands, drive around an open-world archipelago and survive a wild island. Play alone, online with up to 4 friends or on the same screen. No ads, no in-app purchases.",
+  "description": "You are tiny, the house is giant, and you and up to 3 friends hang on one rope. A free co-op climbing game: online or on one screen. No ads, no in-app purchases.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -11,8 +11,8 @@
     "standalone"
   ],
   "orientation": "landscape",
-  "background_color": "#9fd3f5",
-  "theme_color": "#7ec8f0",
+  "background_color": "#2b2463",
+  "theme_color": "#12695c",
   "lang": "en",
   "categories": [
     "games",
@@ -46,32 +46,32 @@
   ],
   "screenshots": [
     {
-      "src": "promo/meadow.jpg",
+      "src": "promo/s-rope.jpg",
       "sizes": "1280x720",
       "type": "image/jpeg",
       "form_factor": "wide",
-      "label": "Wobbly friends on a floating meadow"
+      "label": "Four friends on one rope under a muffin balloon"
     },
     {
-      "src": "promo/coop.jpg",
+      "src": "promo/s-attic.jpg",
       "sizes": "1280x720",
       "type": "image/jpeg",
       "form_factor": "wide",
-      "label": "Play together with up to 4 friends"
+      "label": "Running through the giant attic"
     },
     {
-      "src": "promo/world.jpg",
+      "src": "promo/s-cooker.jpg",
       "sizes": "1280x720",
       "type": "image/jpeg",
       "form_factor": "wide",
-      "label": "The open-world archipelago"
+      "label": "All together against the angry pressure cooker"
     },
     {
-      "src": "promo/skyroad.jpg",
+      "src": "promo/s-pizza.jpg",
       "sizes": "1280x720",
       "type": "image/jpeg",
       "form_factor": "wide",
-      "label": "Long sky roads after every level"
+      "label": "A fight on a giant pizza"
     }
   ],
   "shortcuts": [
@@ -79,17 +79,6 @@
       "name": "Daily Parkour",
       "short_name": "Daily",
       "url": "./?go=daily",
-      "icons": [
-        {
-          "src": "icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "Open World",
-      "short_name": "World",
-      "url": "./?go=world",
       "icons": [
         {
           "src": "icon-192.png",

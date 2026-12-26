@@ -3,7 +3,7 @@
 // until the rescue ship comes. Zombies rise out of the ground at night, wolves hunt in packs, boars charge.
 // Host-authoritative like everything else: the host runs the creatures and the clock, clients get a compact snapshot.
 import R from './vendor/rapier.mjs';
-import { THREE, torchMesh, rbox } from './gfx.js';
+import { THREE, torchMesh, rbox, surf } from './gfx.js';
 import { berryGeo, berryMat, campfireMesh, FELL, fellSet, fellGrow } from './nature.js';
 import { zombieRig, animZombie, zombieMatState, zombieShadows, deerRig, wolfRig, boarRig, dogRig, animQuad, toolMesh, armorMesh, lanternMesh } from './fauna.js';
 const V3 = THREE.Vector3;
@@ -67,8 +67,8 @@ export class Survival {
     if (this.bushes.length) { const im = this.berryIM = new THREE.InstancedMesh(berryGeo(), berryMat(), this.bushes.length), mx = new THREE.Matrix4(); im.userData.noBatch = true; im.castShadow = false; im.receiveShadow = true; this.bushes.forEach((b, i) => { b.i = i; b.shown = true; mx.makeTranslation(b.x, b.y - 0.05, b.z); im.setMatrixAt(i, mx); }); im.computeBoundingSphere(); w.root.add(im); }
     this.zvis = new Map(); this.bvis = new Map(); this.cvis = new Map(); this.lights = []; this.groanT = 2;
     this.cc = w.pw.createCharacterController(0.05); this.cc.enableAutostep(0.4, 0.2, false); this.cc.enableSnapToGround(0.7); this.cc.setSlideEnabled(true); this.cc.setApplyImpulsesToDynamicBodies(true);
-    this.matWood = new THREE.MeshStandardMaterial({ map: w.M.get('wood').map, normalMap: w.M.get('wood').normalMap, roughness: 0.8, color: '#c89a66' });
-    this.matStone = new THREE.MeshStandardMaterial({ map: w.M.get('stone').map, normalMap: w.M.get('stone').normalMap, roughness: 0.9, color: '#b8b2a8' });
+    this.matWood = surf('wood', { roughness: 0.8, color: '#ecc79c' });
+    this.matStone = surf('stone', { roughness: 0.9, color: '#d8d2c8' });
     this.geoBlock = rbox(GRID, GRID, GRID, 0.06);
     this.buildRadio();
   }
@@ -346,7 +346,7 @@ export class Survival {
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); return g;
   }
   doorMesh() {
-    const g = new THREE.Group(), wood = this.matWood, dark = this.doorDark || (this.doorDark = new THREE.MeshStandardMaterial({ map: this.matWood.map, color: '#8a5a32', roughness: 0.85 }));
+    const g = new THREE.Group(), wood = this.matWood, dark = this.doorDark || (this.doorDark = surf('wood', { color: '#a87f68', roughness: 0.85 }));
     for (const sx of [-1, 1]) { const post = new THREE.Mesh(rbox(0.16, GRID, 0.34, 0.03), wood); post.position.x = sx * (GRID / 2 - 0.08); g.add(post); }
     const lintel = new THREE.Mesh(rbox(GRID, 0.16, 0.34, 0.03), wood); lintel.position.y = GRID / 2 - 0.08; g.add(lintel);
     const hinge = new THREE.Group(); hinge.position.set(-GRID / 2 + 0.16, 0, 0); g.add(hinge);
@@ -1026,9 +1026,9 @@ export class Survival {
       if (!uk && sw && sw.kind === 2) name = 'bow';
       else if (!uk && !name) name = sel === 1 ? 'sword' : sel === 2 ? 'battleaxe' : sel === 3 ? 'bow' : sel === 4 ? 'rifle' : sel === 5 ? 'flashlight' : d.tools & 256 ? 'battleaxe' : d.tools & 4 ? 'sword' : d.tools & 1 ? 'axe' : d.tools & 2 ? 'pick' : null;
       if (d.down > 0 || v.root.visible === false) name = null;
-      let H = v.svHeld; if (!H || H.name !== name) { if (H && H.mesh) v.limbs.remove(H.mesh); H = v.svHeld = { name, mesh: name ? toolMesh(name, name === 'rifle' ? 1.25 : name === 'flashlight' ? 1.3 : 1.45) : null }; if (H.mesh) v.limbs.add(H.mesh); }
+      let H = v.svHeld; if (!H || H.name !== name) { if (H && H.mesh) v.limbs.remove(H.mesh); H = v.svHeld = { name, mesh: name ? toolMesh(name, (name === 'rifle' ? 1.25 : name === 'flashlight' ? 1.3 : 1.45) * (v.person ? 0.74 : 1)) : null }; if (H.mesh) v.limbs.add(H.mesh); }
       // armour vest
-      const arm = !!(d.tools & 32); if (arm && !v.svArmor) { v.svArmor = armorMesh(); v.inner.add(v.svArmor); } else if (!arm && v.svArmor) { v.inner.remove(v.svArmor); v.svArmor = null; }
+      const arm = !!(d.tools & 32); if (arm && !v.svArmor) { v.svArmor = armorMesh(); if (v.person) { const D = v.person.D, g = v.svArmor; g.scale.set(0.43 * Math.max(D.ws, D.ww * 0.92) + 0.03, (D.sh_ - D.hip_) / 0.50, 0.40 * Math.max(D.ds, D.dw * 0.92) + 0.03); g.position.y = (D.sh_ + D.hip_) / 2 + 0.02; v.chest.add(g); } else v.inner.add(v.svArmor); } else if (!arm && v.svArmor) { v.svArmor.removeFromParent(); v.svArmor = null; }
       this.bobber(v, uk === 'fish' && H.name === 'rod' ? d : null);
       if (!H.mesh) continue;
       const hand = v.hands[1].position; H.mesh.position.copy(hand);

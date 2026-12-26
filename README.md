@@ -1,7 +1,13 @@
 # Paytak — Wobbly Co-op Adventure
 
-A 3D physics co-op game: clumsy little friends grab, climb, carry and solve puzzles across floating islands in the sky.
-Play the story alone, with up to 4 friends online (quick match, open rooms or a room code), or on the same screen with gamepads.
+You are as small as a chess piece, the house is as big as a city, and up to four friends hang on one rope: one slips, everybody swings.
+A 3D physics co-op climbing game for Windows and the browser. Play alone, online (quick match, open rooms or a room code) or on the same screen with gamepads.
+
+**13.0:** A giant house to climb through. The attic, with dominoes as tall as you and a monkey with cymbals; the kitchen, with a hot pan, a faucet, a balloon made of a muffin cup and a pressure cooker in a bad mood; a nursery where you walk along the wall as your own shadow; a television with a game in it that you can jump into; and three more rooms. Friends are tied to one striped rope: it holds whoever falls, whoever stands firm can pull the others up over the edge, and when it is stretched too far it snaps and everybody flies. After the house come the picture levels, where a photo held up to the world becomes real, and the islands of the older versions are still there on a page of their own.
+
+The friends are people now, with real bodies, faces, hair and clothes: seven builds, fifteen outfits, sixteen hairstyles, beards, glasses and hats. Choose a photo and the game finds the face in it and shapes your head after it, on your own device; only the players in your own room see it. And it is a party game: slap, lift and throw your friends, race for four through a breakfast table, a parcel warehouse, a hotel of wrong doors, a museum at night and a giant water slide, fight two against two on a drum, a pizza and a melting scoop of ice cream, and get through five places for two that nobody passes alone. In private rooms you can talk to each other while you play.
+
+A new cover, a new icon and a page that shows the game before it starts. No story and no explanations between the levels any more. The open world and survival are closed for now: they are being rebuilt to be as good as the giant house.
 
 **12.0:** No two levels play alike any more. Five new puzzle levels (Riddle Temple, Colour Tower, Laser Lab, Portal Riddles and Rhythm Abyss) with lights-out tiles, mirrors, memory floors, colour-switching blocks, lasers, teleporter riddles, a key and its lock, rolling logs and wind. Every story and bonus level now has its own road built from its own mix of obstacles, the daily parkour and endless climb never repeat a piece back to back, and the world map lists the whole journey in order. Things you carry stay in your hands through teleporters.
 
@@ -33,10 +39,10 @@ Play the story alone, with up to 4 friends online (quick match, open rooms or a 
 
 **3.2:** easier and more fun to play: higher jumps, more air control and a ledge assist that pops you up onto platforms, a golden light beam that always shows the way to the next flag, gold coins to collect in every level, and cinematic sun rays.
 
-**3.1:** Monster Chase (wake a giant furry monster and run for your life through the jungle), Magnet Workshop (It Takes Two style red and blue magnet powers: fly to pads, launch, carry magnet boxes, pull your friend up), characters with a real head and neck that shows your photo face, and much more realistic graphics: sky lighting, leafy trees, houses with windows, sparkling sea.
+**3.1:** Monster Chase (wake a giant furry monster and run for your life through the jungle), Magnet Workshop (red and blue magnet powers: fly to pads, launch, carry magnet boxes, pull your friend up), characters with a real head and neck that shows your photo face, and much more realistic graphics: sky lighting, leafy trees, houses with windows, sparkling sea.
 
 **3.0:** an open world: sunny islands with a town, roads, a harbour, beaches and islets. Every story level floats in the sky above its balloon station. Drive open-top cars, race speedboats, swim, ride the ferry, collect 30 stars, set records in the Island Rally and Wave Race, and play football with friends.
 
 **2.0:** a full story with cutscenes and balloon trips between connected islands, checkpoints that save, the new action level Storm Pass (lightning, crumbling bridge, co-op lift, zipline, boulder chase), a character creator with hats, eyes, accessories and outfits, an optional photo face that talks and turns with your camera, selfie cam, chat, quick match and reconnect.
 
-Built with three.js, Rapier physics and PeerJS. © 2026 Miava.
+Built with three.js, Rapier physics, PeerJS and MediaPipe Face Mesh (for the photo face, on your device). © 2026 Miava.

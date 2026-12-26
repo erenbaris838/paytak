@@ -1,0 +1,55 @@
+// Roads that follow the land (13.0): worn asphalt with a sandy edge, stone bridges, and cars that drive along them on their own.
+import R from './vendor/rapier.mjs';
+import { THREE, mulberry } from './gfx.js';
+import { ghost, canvasTex } from './kit.js';
+import { layerMat } from './shade.js';
+import { ROAD } from './cars.js';
+const V3 = THREE.Vector3, PI = Math.PI, S = Math.sin, C = Math.cos, D = R.ColliderDesc, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), wrap = a => Math.atan2(S(a), C(a)), mod = (a, b) => ((a % b) + b) % b, G = (s, o) => Object.assign({ tag: 'ghost', s }, o);
+const still = m => { m.receiveShadow = true; m.userData.noBatch = true; return m; };
+
+/* ---------------- the surface ---------------- */
+// cross: [[metres from the middle, alpha]]; uv in metres of the world, or along the road
+function strip(R0, cross, up, along) {
+  const P = R0.pts, n = P.length + (R0.closed ? 1 : 0), k = cross.length, pos = [], uv = [], col = [], idx = []; let s = 0; for (let i = 0; i < n; i++) { const p = P[i % P.length], a = R0.closed ? P[mod(i - 1, P.length)] : P[Math.max(0, i - 1)], b = R0.closed ? P[(i + 1) % P.length] : P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, tx = (b.x - a.x) / l, tz = (b.z - a.z) / l; if (i) { const q = P[(i - 1) % P.length]; s += Math.hypot(p.x - q.x, p.z - q.z); } cross.forEach(([o, al], j) => { const w = typeof o === 'function' ? o(s) : o, x = p.x - tz * w, z = p.z + tx * w; pos.push(x, p.y + up, z); if (along) uv.push(j / (k - 1), s / along); else uv.push(x / 3, z / 3); col.push(1, 1, 1, al); }); if (i) for (let j = 0; j < k - 1; j++) { const c = i * k + j, d = c - k; idx.push(d, d + 1, c, c, d + 1, c + 1); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const off = (m, k) => { m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = -k; return m; };
+let PAINT = null; const paintTex = () => PAINT || (PAINT = (() => { const t = canvasTex(256, 1024, (g, W, H) => { g.clearRect(0, 0, W, H); const r = mulberry(4); g.fillStyle = 'rgba(226,222,208,.82)'; for (const x of [0.055, 0.945]) g.fillRect(W * x - 2, 0, 4, H); for (let i = 0; i < 2; i++) g.fillRect(W / 2 - 2, H * (i * 0.5 + 0.05), 4, H * 0.22); g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(0,0,0,${0.2 + r() * 0.7})`; g.fillRect(r() * W, r() * H, 1 + r() * 4, 1 + r() * 7); } }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.userData.perLevel = false; return t; })());
+export function lay(B, roads, kind = {}) {
+  for (const Rd of roads) { const k = kind[Rd.id] || 'asphalt', w = Rd.w / 2, wob = (a, f) => s => a + (S(s * 0.9 + f) + S(s * 2.3 + f * 2)) * 0.10, dirt = k === 'dirt'; const edge = off(layerMat('dirt', { color: '#cdb892', rough: 0.98, vc: true, fresh: true, key: 'edge' }), 1); edge.transparent = true; edge.depthWrite = false; for (const q of [-1, 1]) { const c = [[q * (w - 0.55), 0.95], [wob(q * (w + 0.35), q), 0.85], [wob(q * (w + 1.2), q + 1), 0]]; const m = still(new THREE.Mesh(strip(Rd, q > 0 ? c : c.slice().reverse(), 0.030), edge)); m.renderOrder = 1; B.root.add(m); }
+    const M = off(layerMat(dirt ? 'dirt' : k === 'pave' ? 'pave' : 'asphalt', { color: dirt ? '#c3ab84' : k === 'pave' ? '#d6cbb8' : '#a5a3a2', rough: dirt ? 0.98 : 0.92, k: 1.1, sx: k === 'pave' ? 0.6 : 1, sy: k === 'pave' ? 0.6 : 1, key: 'rd' + k }), 2); const g = strip(Rd, [[-w, 1], [-w / 2, 1], [0, 1], [w / 2, 1], [w, 1]], 0.045); B.root.add(still(new THREE.Mesh(g, M)));
+    if (k === 'asphalt') { const p = off(new THREE.MeshStandardMaterial({ map: paintTex(), transparent: true, roughness: 0.8, depthWrite: false }), 3), m = still(new THREE.Mesh(strip(Rd, [[-w, 1], [w, 1]], 0.052, 12), p)); m.geometry.deleteAttribute('color'); m.renderOrder = 2; B.root.add(m); } }
+}
+// a bridge of stone, L metres along its own z, the road w wide at height y; the water is at 0
+export function stoneBridge(P, x, z, yaw, L, w, y, o = {}) {
+  const M = o.m || 'stone:#c2b59e:0.9', a = o.span || 7.2, n = 14, b = -1.4, rise = y - 0.95 - b, hw = w / 2 + 0.55, arc = t => [-C(t * PI) * a, b + S(t * PI) * rise]; P.at(x, 0, z, yaw, () => {
+    P.box(0, y - 0.30, 0, hw * 2, 0.58, L, M, { s: 3 }); for (const s of [-1, 1]) { for (let i = 0; i < n; i++) { const [z0, y0] = arc(i / n), [z1, y1] = arc((i + 1) / n), X = s * (hw - 0.02), t = y - 0.55, q = [[X - 0.3, y0, z0], [X + 0.3, y0, z0], [X + 0.3, t, z0], [X - 0.3, t, z0], [X - 0.3, y1, z1], [X + 0.3, y1, z1], [X + 0.3, t, z1], [X - 0.3, t, z1]]; P.hull(q, [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]], M, G(3)); } for (const e of [-1, 1]) { const l = L / 2 - a; P.box(s * hw, (y - 0.55 + b) / 2, e * (a + l / 2), 0.6, y - 0.55 - b, l, M, G(3)); } P.box(s * hw, y + 0.42, 0, 0.42, 0.86, L + 1.6, M, { s: 3 }); P.box(s * hw, y + 0.89, 0, 0.56, 0.12, L + 1.7, 'stone:#d3c8b4:0.9', G(3)); for (const e of [-1, 1]) { P.box(s * hw, y + 0.55, e * (L / 2 + 0.9), 0.75, 1.3, 0.75, M, { s: 3 }); P.box(s * hw, y + 1.25, e * (L / 2 + 0.9), 0.9, 0.14, 0.9, 'stone:#d3c8b4:0.9', G(3)); } }
+    for (let i = 0; i < n; i++) { const [z0, y0] = arc(i / n), [z1, y1] = arc((i + 1) / n), an = Math.atan2(y1 - y0, z1 - z0); P.tilt(0, (y0 + y1) / 2 + 0.16 * C(an), (z0 + z1) / 2 - 0.16 * S(an), -an, 0, 0, () => P.box(0, 0, 0, hw * 2 - 0.3, 0.32, Math.hypot(y1 - y0, z1 - z0) + 0.06, 'stone:#a99c86:0.95', G(2))); } });
+}
+
+/* ---------------- ways through the island ---------------- */
+// a closed way that a car can follow
+export class Way {
+  constructor(P) { const n = P.length; this.P = P; this.S = [0]; for (let i = 0; i < n; i++) this.S.push(this.S[i] + Math.hypot(P[(i + 1) % n].x - P[i].x, P[(i + 1) % n].z - P[i].z)); this.L = this.S[n]; this.k = P.map((p, i) => { const a = P[mod(i - 3, n)], b = P[(i + 3) % n]; const u = Math.atan2(p.x - a.x, p.z - a.z), v = Math.atan2(b.x - p.x, b.z - p.z), l = Math.hypot(b.x - a.x, b.z - a.z) / 2 || 1; return wrap(v - u) / l; }); }
+  at(s, o = 0, q = {}) { s = mod(s, this.L); let a = 0, b = this.P.length; while (b - a > 1) { const m = (a + b) >> 1; if (this.S[m] <= s) a = m; else b = m; } const n = this.P.length, p = this.P[a], e = this.P[(a + 1) % n], l = this.S[a + 1] - this.S[a] || 1, t = (s - this.S[a]) / l, dx = (e.x - p.x) / l, dz = (e.z - p.z) / l; q.x = p.x + (e.x - p.x) * t - dz * o; q.z = p.z + (e.z - p.z) * t + dx * o; q.y = p.y + (e.y - p.y) * t; q.a = Math.atan2(dx, dz); q.k = this.k[a]; return q; }
+}
+// pieces of roads one after the other: [[road id, from x, z, to x, z]]
+export function wayOf(roads, L) {
+  const P = []; for (const [id, x0, z0, x1, z1, long] of L) { const R0 = roads.find(r => r.id === id), n = R0.pts.length, near = (x, z) => { let b = 0, bd = 1e9; R0.pts.forEach((p, i) => { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; b = i; } }); return b; }; const a = near(x0, z0), b = near(x1, z1); let st = b > a ? 1 : -1, m = Math.abs(b - a); if (R0.closed && (long ? m < n / 2 : m > n / 2)) { st = -st; m = n - m; } for (let i = 0; i <= m; i++) P.push(R0.pts[mod(a + i * st, n)]); }
+  // corners between two pieces become curves
+  let Q = P.filter((p, i) => { const q = P[(i + 1) % P.length]; return Math.hypot(p.x - q.x, p.z - q.z) > 0.8; }).map(p => ({ x: p.x, y: p.y, z: p.z })); for (let k = 0; k < 3; k++) Q = Q.map((p, i) => { const a = Q[mod(i - 1, Q.length)], b = Q[(i + 1) % Q.length]; return { x: (a.x + p.x * 2 + b.x) / 4, y: (a.y + p.y * 2 + b.y) / 4, z: (a.z + p.z * 2 + b.z) / 4 }; }); return new Way(Q);
+}
+// somebody who drives along a way, slows down in bends and waits for whoever is in front
+export class Rider {
+  constructor(w, v, r, ways, k) { this.w = w; this.v = v; this.r = r; this.ways = ways; this.k = k; this.input = { dx: 0, dy: 0, jump: false, shout: false }; this.t = r() * 9; this.wait = 0; this.stuck = 0; this.calm = 9.5 + r() * 3; this.lane = 1.8; this.q = {}; this.place(r() * ways[k].L); }
+  place(s) { const q = this.ways[this.k].at(s, this.lane, this.q), b = this.v.body; this.s = s; b.setTranslation({ x: q.x, y: q.y - ROAD + 0.12, z: q.z }, true); b.setRotation({ x: 0, y: S(q.a / 2), z: 0, w: C(q.a / 2) }, true); b.setLinvel({ x: S(q.a) * 4, y: 0, z: C(q.a) * 4 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); this.stuck = this.wait = 0; }
+  step(dt) {
+    const v = this.v, w = this.w, W0 = this.ways[this.k], t = v.body.translation(), sp = this.sp = v.speed(), yaw = v.yaw(), fx = S(yaw), fz = C(yaw), I = this.input, q = this.q; this.t += dt; const look = 5 + Math.max(0, sp) * 0.55; for (let n = 0; n < 40; n++) { W0.at(this.s, this.lane, q); const ex = q.x - t.x, ez = q.z - t.z; if (Math.hypot(ex, ez) > look && ex * fx + ez * fz > 0) break; this.s += 0.5; }
+    const ex = q.x - t.x, ez = q.z - t.z, dist = Math.hypot(ex, ez), e = wrap(Math.atan2(ex, ez) - yaw), py = q.y; let bend = 0; for (let k = 0; k < 7; k++) bend = Math.max(bend, Math.abs(W0.at(this.s + k * 3, 0, q).k)); let want = Math.min(this.calm, Math.sqrt(4.6 / Math.max(0.012, bend)));
+    let gap = 1e9, who = null; for (const o of w.vehicles) { if (o === v || o.kind !== 'car') continue; const c = o.body.translation(), x = c.x - t.x, z = c.z - t.z, f = x * fx + z * fz; if (f < 1 || f > 9 + sp * 1.4 || Math.abs(c.y - t.y) > 3) continue; if (Math.abs(x * fz - z * fx) > 1.75) continue; if (f - 5 < gap) { gap = f - 5; who = o; } } for (const p of w.players) { if (p.seat) continue; const c = p.cur.p, x = c.x - t.x, z = c.z - t.z, f = x * fx + z * fz; if (f < 1 || f > 6 + sp * 1.3 || Math.abs(c.y - t.y) > 2 || Math.abs(x * fz - z * fx) > 1.5) continue; if (f - 3.4 < gap) { gap = f - 3.4; who = p; } }
+    if (this.past > 0) { this.past -= dt; if (who && who.spec) gap = 1e9; } want = Math.min(want, Math.max(0, gap * 0.9)); I.shout = false; if (who && gap < 1.2) { this.wait += dt; if (!who.spec && this.wait > 1.3 && this.t > (this.horn || 0)) { this.horn = this.t + 3 + this.r() * 3; I.shout = true; } if (who.spec && this.wait > 6) { this.past = 2.5; this.wait = 0; } } else this.wait = 0;
+    I.dx = cl(-e * 2.4, -1, 1); I.dy = want < 0.25 && sp < 1 ? 0 : cl((want - sp) * 0.6, -1, 1); I.jump = want < 0.2 && sp < 0.6; if (sp < 0.4 && !who) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt * 2); if (this.stuck > 6 || dist > 26 || Math.abs(t.y - py) > 6) this.again();
+  }
+  again() { const w = this.w; for (let n = 0; n < 14; n++) { const k = Math.floor(this.r() * this.ways.length), s = this.r() * this.ways[k].L, q = this.ways[k].at(s, this.lane, {}); if (w.players.some(p => Math.hypot(p.cur.p.x - q.x, p.cur.p.z - q.z) < 80) || w.vehicles.some(o => o !== this.v && Math.hypot(o.body.translation().x - q.x, o.body.translation().z - q.z) < 14)) continue; this.k = k; this.place(s); return; } this.stuck = 2; }
+}
+void ghost; void D; void V3;

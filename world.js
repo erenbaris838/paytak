@@ -3,7 +3,11 @@ import { HideSeekView } from './hideseek.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, Ferry } from './vehicle.js';
 import { WX } from './weather.js';
-import { THREE, matKey, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, cloudMesh, signTexture, rbox, boxUV, CharacterView, mulberry, tuftGeo, grassField, monsterMesh, RopeVis } from './gfx.js';
+import { THREE, matKey, meld, islandMesh, treeMesh, pineMesh, bushMesh, rockMesh, flowerField, signTexture, rbox, boxUV, faceBox, tex, texN, CharacterView, mulberry, grassField, monsterMesh, RopeVis } from './gfx.js';
+import { flatMat, mergeUber, refine, canUber, mergedMat, Vox } from './shade.js';
+import { path, bent, wind } from './bend.js';
+import { cloudPuffs } from './sky.js';
+import { magma, magmaTime } from './magma.js';
 
 export async function initPhysics() { await R.init(); }
 export const DT = 1 / 60, GRAV = -18;
@@ -11,7 +15,7 @@ const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const grp = (m, f) => ((m & 0xffff) << 16) | (f & 0xffff);
 const G_WORLD = grp(0x0001, 0xffff);
 const G_DECOR = grp(0x8000, 0x0001); // only collides with world: hands ignore
-const pGroups = s => grp(1 << (1 + s), 0xffff & ~(1 << (1 + s)));
+const pBit = s => s < 12 ? 1 + s : 5 + (s & 7), pGroups = s => grp(1 << pBit(s), 0xffff & ~(1 << pBit(s))); // only sixteen of them there are: whoever comes after the twelfth shares one
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerpAng = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
 const r3 = v => Math.round(v * 1000) / 1000, r4 = v => Math.round(v * 10000) / 10000;
@@ -39,6 +43,8 @@ const qRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w); return new V3(v.x,
 const qInvRot = (q, v) => { const t = new Q(q.x, q.y, q.z, q.w).invert(); return new V3(v.x, v.y, v.z).applyQuaternion(t); };
 const ID = { x: 0, y: 0, z: 0, w: 1 };
 
+// how long the moves you make for fun go on (0: until you move); see party.js
+export const EMO_T = [0, 2.2, 0, 2.4, 0, 0, 0, 0, 3.2, 3.4, 0, 2, 0, 2.4, 2.4, 2.2];
 export const PLAYER = { half: 0.3, rad: 0.38, speed: 4.8, jump: 8.3, reach: 0.8, density: 100 };
 
 /* =====================================================================
@@ -58,7 +64,7 @@ export class Player {
       this.ropes.push(pw.createImpulseJoint(R.JointData.rope(1.22, { x: 0, y: 0.27, z: 0 }, { x: 0, y: 0, z: 0 }), this.body, h, true));
     }
     this.parts = new Set([this.body.handle, ...this.hands.map(h => h.handle)]);
-    this.grab = [null, null]; this.grabCD = [0, 0];
+    this.grab = [null, null]; this.grabCD = [0, 0]; this.sz = 1; this.str = 1; this.punch = 1; this.pcd = 0; this.airUse = 0; this.cloudN = 0; this.pwid = (info.look && info.look.p) || 'hop';
     this.input = { mx: 0, mz: 0, yaw: sp.yaw || 0, pitch: 0, jump: false, gl: false, gr: false, flop: false, shout: false, emote: 0, dx: 0, dy: 0, use: false };
     this.seat = null; this.swim = false; this.wjump = 0; this.useHeld = false;
     this.facing = sp.yaw || 0; this.ground = false; this.groundBody = null; this.groundCol = -1; this.coyote = 0; this.jumpHeld = false; this.jumpBuf = 0; this.jumpCD = 0;
@@ -72,11 +78,11 @@ export class Player {
   }
   readCur() { const p = this.body.translation(); this.cur.p.set(p.x, p.y, p.z); for (let i = 0; i < 2; i++) { const h = this.hands[i].translation(); this.cur.h[i].set(h.x, h.y, h.z); } }
   savePrev() { this.prev.p.copy(this.cur.p); this.prev.h[0].copy(this.cur.h[0]); this.prev.h[1].copy(this.cur.h[1]); }
-  filterOwn = (c) => { const b = c.parent(); return !(b && this.parts.has(b.handle)); };
+  filterOwn = (c) => { const b = c.parent(), g = this.w.passFor; return !(b && this.parts.has(b.handle)) && !(g && g.get(c.handle) === (this.slot & 1)); };
   groundCheck() {
     const pw = this.w.pw, p = this.body.translation();
     let best = null, bestD = 9;
-    const offs = [[0, 0, 0.7], [0.22, 0, 0.62], [-0.22, 0, 0.62], [0, 0.22, 0.62], [0, -0.22, 0.62]];
+    const S = this.sz, u = 0.22 * S, q = 0.62 * S, offs = [[0, 0, 0.7 * S], [u, 0, q], [-u, 0, q], [0, u, q], [0, -u, q]];
     for (const [ox, oz, h] of offs) {
       const ray = new R.Ray({ x: p.x + ox, y: p.y, z: p.z + oz }, { x: 0, y: -1, z: 0 });
       const hit = pw.castRayAndGetNormal(ray, h + 0.13, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filterOwn);
@@ -98,17 +104,18 @@ export class Player {
   }
   step(dt) {
     const b = this.body, inp = this.input, m = b.mass();
-    const v = b.linvel();
+    let v = b.linvel(); { const q = Math.hypot(v.x, v.y, v.z); if (q > 46) { const k = 14 / q; b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); v = b.linvel(); } }   // squeezed out between two things: not into the next county
     // button edges (held states arrive from local devices or the network)
     const flopEdge = !!inp.flop && !this.flopHeld; this.flopHeld = !!inp.flop;
     const shoutEdge = !!inp.shout && !this.shoutHeld; this.shoutHeld = !!inp.shout;
     const em = inp.emote | 0, emoteEdge = em > 0 && em !== this.emoteHeld; this.emoteHeld = em;
     this.shoutCD -= dt; this.bounceCD -= dt;
-    if (shoutEdge && this.shoutCD <= 0) { this.shoutCD = 0.7; this.stats.shouts++; this.w.ev('shout', this.cur.p, this.slot, Math.floor(this.w.rng() * 8)); }
-    if (this.seat) { this.jumpHeld = inp.jump; this.dizzy = 0; this.launched = 0; this.emote = 0; return; }
+    if (shoutEdge && this.shoutCD <= 0) { this.shoutCD = 0.55; this.stats.shouts++; if (this.w.onShout) this.w.onShout(this); this.w.ev('shout', this.cur.p, this.slot, Math.floor(this.w.rng() * 8)); }
+    if (this.seat) { this.jumpHeld = inp.jump; this.dizzy = 0; this.launched = 0; this.emote = 0; if (this.gunStep) this.gunStep(dt); return; }
+    if (this.partyPre && this.partyPre(dt)) return;
     if (this.flop > 0) { this.stepFlop(dt, flopEdge); return; }
     // water: swim when it's too deep to stand
-    const W = this.w.water;
+    const W = this.w.waterAt(b.translation());
     if (W != null) { const py = b.translation().y; this.wjump -= dt;
       if (py < W + 0.3 && !(this.wjump > 0 && v.y > 0)) { this.groundCheck(); if (!this.ground || py < W - 0.05) { this.stepSwim(dt); return; } }
       this.swim = false; }
@@ -122,14 +129,14 @@ export class Player {
     // falling a long way: scream
     if (!this.ground && !this.screamed && v.y < -11 && this.airT > 0.45 && this.launched <= 0) { this.screamed = true; this.w.ev('scream', this.cur.p, this.slot); }
     // trampolines
-    if (this.ground && this.bounceCD <= 0) { const bp = this.w.bouncy.get(this.groundCol); if (bp && v.y < 1.5) { const nv = b.linvel(); const up = bp + (inp.jump ? 3 : 0); b.setLinvel({ x: nv.x, y: up, z: nv.z }, true); this.bounceCD = 0.25; this.ground = false; this.coyote = 0; this.airT = 0.01; this.w.ev('boing', this.cur.p, this.slot, up / 16); const tr = this.w.tramps.get(this.groundCol); if (tr) tr.hit = 1; } }
+    if (this.ground && this.bounceCD <= 0) { const b0 = this.w.bouncy.get(this.groundCol), soft = b0 < 0, bp = soft ? (inp.jump ? -b0 : this.lastVy < -5 ? -b0 * 0.55 : 0) : b0; if (bp && v.y < 1.5) { const nv = b.linvel(); const up = bp + (inp.jump && !soft ? 3 : 0); b.setLinvel({ x: nv.x, y: up, z: nv.z }, true); this.bounceCD = 0.25; this.ground = false; this.coyote = 0; this.airT = 0.01; this.w.ev('boing', this.cur.p, this.slot, up / 16); const tr = this.w.tramps.get(this.groundCol); if (tr) tr.hit = 1; } }
     this.lastVy = v.y;
     this.jumpCD -= dt; this.dizzy = Math.max(0, this.dizzy - dt); this.launched = Math.max(0, this.launched - dt); this.cheer = Math.max(0, this.cheer - dt);
     // emotes: wave / dance / laugh. Moving, jumping or grabbing cancels them
-    if (emoteEdge) { this.emote = em; this.emoteT = em === 2 ? 3.4 : 2.2; this.stats.emotes++; this.w.ev('emote', this.cur.p, this.slot, em); }
+    if (emoteEdge) { const on = this.emote === em && this.emoteT > 900; this.emote = on ? 0 : em; this.emoteT = EMO_T[em] || 1e9; if (!on) { this.stats.emotes++; this.w.ev('emote', this.cur.p, this.slot, em); } }
     if (this.emote) { this.emoteT -= dt; if (this.emoteT <= 0 || Math.hypot(inp.mx, inp.mz) > 0.3 || inp.jump || inp.gl || inp.gr) this.emote = 0; }
     // facing
-    const grabbing = inp.gl || inp.gr; let mv = Math.hypot(inp.mx, inp.mz); if (mv > 1) { inp.mx /= mv; inp.mz /= mv; mv = 1; }
+    const grabbing = inp.gl || inp.gr || this.gunUp > 0 || inp.ey > 0; let mv = Math.hypot(inp.mx, inp.mz); if (mv > 1) { inp.mx /= mv; inp.mz /= mv; mv = 1; }
     let tf = this.facing; if (grabbing) tf = inp.yaw; else if (mv > 0.15) tf = Math.atan2(inp.mx, inp.mz);
     this.facing = lerpAng(this.facing, tf, Math.min(1, dt * (grabbing ? 16 : 14)));
     // locomotion
@@ -141,19 +148,22 @@ export class Player {
     let tx, tz, acc;
     this.onIce = this.ground && this.w.icy.has(this.groundCol);
     const wx = this.windX || 0, wz = this.windZ || 0;
-    if (this.ground) { tx = dx + this.gvel.x + wx; tz = dz + this.gvel.z + wz; acc = this.onIce ? (mv > 0.05 ? 5.5 : 1.4) : mv > 0.05 ? 36 : 28; }
+    const fr = this.frame;   // whoever is on something that drives moves along with it, in the air too
+    if (fr && this.launched <= 0) { tx = dx + fr.x; tz = dz + fr.z; acc = this.ground ? 95 : 60; }
+    else if (this.ground) { tx = dx + this.gvel.x + wx; tz = dz + this.gvel.z + wz; acc = this.onIce ? (mv > 0.05 ? 5.5 : 1.4) : mv > 0.05 ? 36 : 28; }
     else if (this.launched > 0) { tx = v.x; tz = v.z; acc = 0; }
     else if (mv > 0.05) { tx = dx; tz = dz; acc = hanging ? 6 : 19; }
     else { tx = v.x; tz = v.z; acc = 0; }
     let ddx = tx - v.x, ddz = tz - v.z; const dl = Math.hypot(ddx, ddz), lim = acc * dt; if (dl > lim) { ddx *= lim / dl; ddz *= lim / dl; }
     // sliding on ice or flying through the air faster than you can run: pushing the stick that way steers but never brakes you
-    if (acc > 0 && mv > 0.05 && (this.onIce || (!this.ground && !hanging))) {
+    if (acc > 0 && !fr && mv > 0.05 && (this.onIce || (!this.ground && !hanging))) {
       const ux = inp.mx / mv, uz = inp.mz / mv, along = (v.x - (this.ground ? this.gvel.x : 0)) * ux + (v.z - (this.ground ? this.gvel.z : 0)) * uz, k = ddx * ux + ddz * uz;
       if (along > spd * 0.98 && k < 0) { ddx -= ux * k; ddz -= uz * k; }
     }
     if (acc > 0) b.applyImpulse({ x: m * ddx, y: 0, z: m * ddz }, true);
     // a gust also carries you while you are in the air
     if (!this.ground && (wx || wz)) b.applyImpulse({ x: m * wx * 1.6 * dt, y: 0, z: m * wz * 1.6 * dt }, true);
+    if (this.usePower) this.usePower(dt, mv, hanging);
     // jump
     if (inp.jump && !this.jumpHeld) this.jumpBuf = 0.2; else this.jumpBuf -= dt;
     if (this.jumpBuf > 0 && (this.ground || this.coyote > 0) && this.jumpCD <= 0 && this.dizzy <= 0) {
@@ -166,20 +176,20 @@ export class Player {
     this.jumpHeld = inp.jump;
     // easy mantle: jumping into a ledge that is a little too high pops you up and over it (never while flying fast, e.g. off a ski jump)
     this.mantleCD = (this.mantleCD || 0) - dt;
-    if (!this.ground && !hanging && mv > 0.3 && this.launched <= 0 && this.mantleCD <= 0 && v.y < 4 && v.y > -9 && this.airT < 1.2 && Math.hypot(v.x, v.z) < 9) {
-      const p = b.translation(), fx = Math.sin(this.facing), fz = Math.cos(this.facing), feet = p.y - PLAYER.half - PLAYER.rad;
+    if (!this.ground && !hanging && mv > 0.3 && this.launched <= 0 && this.mantleCD <= 0 && v.y < 4 && v.y > -9 && this.airT < 1.2 && Math.hypot(v.x, v.z) < 9 && !(this.w.noMantle && this.w.noMantle(this))) {
+      const p = b.translation(), fx = Math.sin(this.facing), fz = Math.cos(this.facing), feet = p.y - (PLAYER.half + PLAYER.rad) * this.sz;
       const hit = this.w.pw.castRayAndGetNormal(new R.Ray({ x: p.x + fx * 0.72, y: feet + 1.45, z: p.z + fz * 0.72 }, { x: 0, y: -1, z: 0 }), 1.45, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filterOwn);
       if (hit && hit.normal.y > 0.6 && hit.timeOfImpact > 0.05) { const top = feet + 1.45 - hit.timeOfImpact; if (top > feet + 0.2 && top < feet + 1.25) { const up = Math.sqrt(2 * -GRAV * (top - feet + 0.35)); b.setLinvel({ x: fx * 3.4, y: Math.max(v.y, up), z: fz * 3.4 }, true); this.mantleCD = 0.6; this.w.ev('jump', this.cur.p, this.slot); } }
     }
     // hands
-    const hsp = Math.hypot(v.x - this.gvel.x, v.z - this.gvel.z);
+    const hsp = fr ? Math.hypot(v.x - fr.x, v.z - fr.z) : Math.hypot(v.x - this.gvel.x, v.z - this.gvel.z);
     this.walk += hsp * dt * 3.1; if (this.ground) this.stats.dist += hsp * dt;
     this.carryHeavy = false;
     for (let i = 0; i < 2; i++) this.stepHand(i, dt, i === 0 ? inp.gl : inp.gr);
     // ledge climb assist: holding a ledge and looking down (or jumping) pulls you up and over
     let ledge = -1e9; for (const g of this.grab) if (g && g.ledge != null) ledge = Math.max(ledge, g.ledge);
     if (ledge > -1e8) {
-      const p = b.translation(), bottom = p.y - PLAYER.half - PLAYER.rad, cv = b.linvel(), f = this.facing;
+      const p = b.translation(), bottom = p.y - (PLAYER.half + PLAYER.rad) * this.sz, cv = b.linvel(), f = this.facing;
       const want = inp.pitch < -0.12 || inp.jump;
       if (want && bottom < ledge + 0.08) { const dvy = Math.min(3.8 - cv.y, 40 * dt); if (dvy > 0) b.applyImpulse({ x: 0, y: m * (dvy - GRAV * dt * 0.0), z: 0 }, true); b.applyImpulse({ x: Math.sin(f) * m * 1.2 * dt, y: 0, z: Math.cos(f) * m * 1.2 * dt }, true); this.climbing = 0.35; }
       else if (want && this.climbing > 0) { const ff = 2.4; let dx2 = Math.sin(f) * ff - cv.x, dz2 = Math.cos(f) * ff - cv.z; const l2 = Math.hypot(dx2, dz2), lim2 = 30 * dt; if (l2 > lim2) { dx2 *= lim2 / l2; dz2 *= lim2 / l2; } b.applyImpulse({ x: m * dx2, y: 0, z: m * dz2 }, true); }
@@ -191,7 +201,7 @@ export class Player {
     if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
   }
   stepSwim(dt) {
-    const b = this.body, inp = this.input, m = b.mass(), v = b.linvel(), p = b.translation(), W = this.w.water;
+    const b = this.body, inp = this.input, m = b.mass(), v = b.linvel(), p = b.translation(), W = this.w.waterAt(p);
     if (!this.swim) { this.swim = true; if (v.y < -3.5) this.w.ev('splash', { x: p.x, y: W, z: p.z }, this.slot, Math.min(1, -v.y / 14)); this.airT = 0; this.screamed = false; }
     this.ground = false; this.coyote = 0; this.dizzy = 0; this.launched = 0; this.emote = 0; this.cheer = Math.max(0, this.cheer - dt);
     const surf = W + 0.06 + Math.sin(this.w.time * 2.2 + this.slot) * 0.04;
@@ -208,7 +218,9 @@ export class Player {
     if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
   }
   landed(vy) {
+    if (this.w.softs && this.w.softs.has(this.groundCol)) vy = Math.max(vy, -8);
     if (this.dropIn) { this.dropIn = false; if (vy < -12) { this.w.ev('bonk', this.cur.p, this.slot); this.startFlop(0.9); return; } }
+    if (this.sz > 1 && vy < -5) { this.quake(vy); return; }
     if (vy < -16.5) { this.w.ev('bonk', this.cur.p, this.slot); this.startFlop(1.4); }
     else if (vy < -12) { this.dizzy = 0.7; this.w.ev('land', this.cur.p, this.slot, 1); }
     else if (vy < -5) this.w.ev('land', this.cur.p, this.slot, Math.min(1, -vy / 15));
@@ -229,7 +241,7 @@ export class Player {
   }
   stepFlop(dt, again) {
     const b = this.body, inp = this.input, m = b.mass();
-    if (this.w.water != null && b.translation().y < this.w.water - 0.1) { const vv = b.linvel(); b.applyImpulse({ x: -vv.x * m * 2 * dt, y: m * clamp((this.w.water - 0.1 - b.translation().y) * 6 - vv.y, -30 * dt, 45 * dt), z: -vv.z * m * 2 * dt }, true); if (this.flopT > 0.7) { this.getUp(); return; } }
+    const wy = this.w.waterAt(b.translation()); if (wy != null && b.translation().y < wy - 0.1) { const vv = b.linvel(); b.applyImpulse({ x: -vv.x * m * 2 * dt, y: m * clamp((wy - 0.1 - b.translation().y) * 6 - vv.y, -30 * dt, 45 * dt), z: -vv.z * m * 2 * dt }, true); if (this.flopT > 0.7) { this.getUp(); return; } }
     this.flop -= dt; this.flopT += dt; this.dizzy = 0; this.cheer = Math.max(0, this.cheer - dt); this.launched = Math.max(0, this.launched - dt);
     this.groundCheck();
     const v = b.linvel();
@@ -250,7 +262,7 @@ export class Player {
     const b = this.body, p = b.translation(), v = b.linvel();
     let y = p.y;
     const hit = this.w.pw.castRay(new R.Ray({ x: p.x, y: p.y + 0.2, z: p.z }, { x: 0, y: -1, z: 0 }), 2.4, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filterOwn);
-    if (hit) y = Math.max(y, p.y + 0.2 - hit.timeOfImpact + PLAYER.half + PLAYER.rad + 0.04);
+    if (hit) y = Math.max(y, p.y + 0.2 - hit.timeOfImpact + (PLAYER.half + PLAYER.rad) * this.sz + 0.04);
     b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); b.lockRotations(true, true); b.setAngularDamping(0);
     this.col.setFriction(0); this.col.setRestitution(0);
     b.setTranslation({ x: p.x, y, z: p.z }, true); b.setLinvel({ x: v.x * 0.3, y: 2.2, z: v.z * 0.3 }, true);
@@ -259,36 +271,43 @@ export class Player {
     this.w.ev('getup', this.cur.p, this.slot);
   }
   stepHand(i, dt, hold) {
+    const sl = this.slapQ ? this.slapHand(i) : null, cr = this.carry; if (sl || cr) hold = false;
     const pw = this.w.pw, hb = this.hands[i], b = this.body;
     const p = b.translation(), v = b.linvel(), hp = hb.translation(), hv = hb.linvel();
     const side = i ? 1 : -1, f = this.facing, fx = Math.sin(f), fz = Math.cos(f), rx = -Math.cos(f), rz = Math.sin(f);
-    const shx = p.x + rx * side * 0.33 + fx * 0.03, shy = p.y + 0.27, shz = p.z + rz * side * 0.33 + fz * 0.03;
+    const S = this.sz, shx = p.x + (rx * side * 0.33 + fx * 0.03) * S, shy = p.y + 0.27 * S, shz = p.z + (rz * side * 0.33 + fz * 0.03) * S;
     let tx, ty, tz, kp, kd, fmax;
-    const g = this.grab[i];
-    if (hold) {
+    const g = this.grab[i], eh = !hold && !sl && !cr && this.emote > 3 && this.emoHand ? this.emoHand(this.emote, i) : null;
+    if (cr) { const q = cr.cur.p; tx = q.x + rx * side * 0.34; ty = q.y - 0.3; tz = q.z + rz * side * 0.34; kp = 900; kd = 60; fmax = 420; }
+    else if (sl) { tx = shx + rx * side * sl[0] + fx * sl[2]; ty = shy + sl[1]; tz = shz + rz * side * sl[0] + fz * sl[2]; kp = 1500; kd = 60; fmax = 700; }
+    else if (eh) { if (eh.at) { tx = eh.at.x; ty = eh.at.y; tz = eh.at.z; } else { tx = shx + rx * side * eh.v[0] + fx * eh.v[2]; ty = shy + eh.v[1]; tz = shz + rz * side * eh.v[0] + fz * eh.v[2]; } kp = 700; kd = 40; fmax = 340; }
+    else if (hold) {
       const pitch = clamp(this.input.pitch, -1.3, 1.35), cp = Math.cos(pitch), sp = Math.sin(pitch);
       const reach = PLAYER.reach;
       tx = shx + fx * cp * reach - rx * side * 0.12; ty = shy + sp * reach; tz = shz + fz * cp * reach - rz * side * 0.12;
-      kp = 1100; kd = 70; fmax = g ? (g.fixed ? 860 : 560) : 380;
+      kp = 1100; kd = 70; fmax = g ? (g.fixed ? 860 : 560 * this.str) : 380;
+      if (!g && this.w.handTo) { const h = this.w.handTo(this, side, shx, shy, shz, hp); if (h) { tx = h[0]; ty = h[1]; tz = h[2]; fmax = 520; } } // small things pull the hands towards them
     } else {
       const t = this.w.time, e = this.emote;
       const sw = this.ground ? Math.sin(this.walk + (i ? Math.PI : 0)) * 0.22 * Math.min(1, Math.hypot(v.x, v.z) / 4) : 0.1;
       const ch = this.cheer > 0; const out = ch ? 0.42 : 0.1;
       tx = shx + fx * (0.06 + sw) + rx * side * out; ty = shy - 0.5 + (ch ? 1.05 + Math.sin(t * 14 + i * 2) * 0.18 : 0); tz = shz + fz * (0.06 + sw + (ch ? 0.12 : 0)) + rz * side * out;
       kp = 320; kd = 26; fmax = 220;
-      if (this.swim) { const ph = t * 5 + (i ? Math.PI : 0); tx = shx + fx * (0.22 + Math.sin(ph) * 0.36) + rx * side * 0.3; ty = shy - 0.2 + Math.cos(ph) * 0.17; tz = shz + fz * (0.22 + Math.sin(ph) * 0.36) + rz * side * 0.3; kp = 420; kd = 30; fmax = 260; }
+      if (this.gliding) { tx = shx - rx * side * 0.2 + fx * 0.06; ty = shy + 0.8; tz = shz - rz * side * 0.2 + fz * 0.06; kp = 700; kd = 40; fmax = 420; }
+      else if (this.swim) { const ph = t * 5 + (i ? Math.PI : 0); tx = shx + fx * (0.22 + Math.sin(ph) * 0.36) + rx * side * 0.3; ty = shy - 0.2 + Math.cos(ph) * 0.17; tz = shz + fz * (0.22 + Math.sin(ph) * 0.36) + rz * side * 0.3; kp = 420; kd = 30; fmax = 260; }
       else if (e === 1 && i === 1) { const wv = Math.sin(t * 13) * 0.22; tx = shx + rx * (0.32 + wv) + fx * 0.15; ty = shy + 0.72; tz = shz + rz * (0.32 + wv) + fz * 0.15; kp = 700; kd = 40; fmax = 320; }
       else if (e === 2) { const ph = t * 8.5 + i * Math.PI; tx = shx + rx * side * 0.42 + fx * 0.2; ty = shy - 0.15 + Math.sin(ph) * 0.5; tz = shz + rz * side * 0.42 + fz * 0.2; kp = 650; kd = 38; fmax = 320; }
       else if (e === 3) { tx = shx + fx * 0.36 - rx * side * 0.14; ty = shy - 0.42 + Math.sin(t * 26 + i) * 0.05; tz = shz + fz * 0.36 - rz * side * 0.14; kp = 600; kd = 36; fmax = 300; }
       else if (!this.ground && this.launched > 0) { tx = shx + fx * 0.55 + rx * side * 0.12; ty = shy + 0.35; tz = shz + fz * 0.55 + rz * side * 0.12; kp = 500; kd = 30; fmax = 300; }
       else if (!this.ground && v.y < -6 && !ch) { const fl = Math.sin(t * 17 + i * 2.1) * 0.28; tx = shx + rx * side * (0.45 + fl) + fx * 0.1; ty = shy + 0.5 + Math.cos(t * 15 + i) * 0.2; tz = shz + rz * side * (0.45 + fl) + fz * 0.1; kp = 520; kd = 30; fmax = 300; }
     }
+    if (S !== 1) { tx = shx + (tx - shx) * S; ty = shy + (ty - shy) * S; tz = shz + (tz - shz) * S; }
     let Fx = (tx - hp.x) * kp + (v.x - hv.x) * kd, Fy = (ty - hp.y) * kp + (v.y - hv.y) * kd, Fz = (tz - hp.z) * kp + (v.z - hv.z) * kd;
     const fl = Math.hypot(Fx, Fy, Fz); if (fl > fmax) { const k = fmax / fl; Fx *= k; Fy *= k; Fz *= k; }
     hb.applyImpulse({ x: Fx * dt, y: Fy * dt, z: Fz * dt }, true);
     if (g) {
       if (g.fixed) { const up = Math.max(0, -Fy); b.applyImpulse({ x: -Fx * dt * 0.35, y: up * dt, z: -Fz * dt * 0.35 }, true); }
-      else { b.applyImpulse({ x: -Fx * dt, y: -Fy * dt, z: -Fz * dt }, true); if (g.body.mass() > 40) this.carryHeavy = true; }
+      else { b.applyImpulse({ x: -Fx * dt, y: -Fy * dt, z: -Fz * dt }, true); if (g.body.mass() > 40 * this.str) this.carryHeavy = true; }
     }
     this.grabCD[i] -= dt;
     if (g && Math.hypot(hp.x - p.x, hp.y - p.y - 0.27, hp.z - p.z) > 1.6) { this.release(i); return; }
@@ -296,7 +315,7 @@ export class Player {
       let found = null;
       pw.intersectionsWithShape(hp, ID, new R.Ball(0.165), c => {
         if (c.isSensor()) return true; const ob = c.parent(); if (!ob || this.parts.has(ob.handle)) return true;
-        const meta = this.w.meta.get(ob.handle); if (meta && meta.nograb) return true; if ((c.collisionGroups() >>> 16) === 0x8000) return true;
+        const meta = this.w.meta.get(ob.handle); if (meta && meta.nograb) return true; if (this.w.noMantle && ob.isFixed() && this.w.noMantle(this)) return true; if ((c.collisionGroups() >>> 16) === 0x8000) return true;
         found = { c, ob }; return !ob.isFixed() ? false : true;
       }, R.QueryFilterFlags.EXCLUDE_SENSORS);
       if (found) {
@@ -312,6 +331,7 @@ export class Player {
             if (pr) { const nx = hp.x - pr.point.x, ny = hp.y - pr.point.y, nz = hp.z - pr.point.z, nl = Math.hypot(nx, ny, nz) || 1; if (Math.abs(ny / nl) < 0.55) ok = false; }
           }
         }
+        if (ok && this.tapT && this.tapT[i] < 0.2 && this.w.isPlayerPart(ob)) ok = false; // a quick tap is a slap, not a hug
         if (ok) {
           if (ledge !== null) { hb.setTranslation({ x: ax, y: ay, z: az }, true); hb.setLinvel({ x: 0, y: 0, z: 0 }, true); }
           const t = ob.translation(), q = ob.rotation();
@@ -330,7 +350,7 @@ export class Player {
   // drop grabs that reference a body (when it gets removed/teleported)
   dropBody(handle) { for (let i = 0; i < 2; i++) if (this.grab[i] && this.grab[i].body.handle === handle) this.release(i); }
   teleport(x, y, z) {
-    this.releaseAll();
+    this.releaseAll(); if (this.resetPower) this.resetPower();
     this.body.setTranslation({ x, y, z }, true); this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.hands.forEach((h, i) => { h.setTranslation({ x: x + (i ? 0.4 : -0.4), y, z }, true); h.setLinvel({ x: 0, y: 0, z: 0 }, true); });
     this.vel.set(0, 0, 0); this.lastVy = 0; this.readCur(); this.savePrev();
@@ -340,13 +360,14 @@ export class Player {
   state(alpha) {
     const a = alpha;
     const q = this.flop > 0 ? this.body.rotation() : null;
-    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, launched: this.launched > 0, sit: !!this.seat, swim: this.swim && !this.seat, mag: this.magOn ? (this.pol || 1) : 0, hookAt: this.hook ? [this.hook.h.x, this.hook.h.y, this.hook.h.z] : null };
+    return { pos: new V3().lerpVectors(this.prev.p, this.cur.p, a), hands: [new V3().lerpVectors(this.prev.h[0], this.cur.h[0], a), new V3().lerpVectors(this.prev.h[1], this.cur.h[1], a)], yaw: this.flop > 0 ? this.flopYaw : this.facing, vel: this.vel, gvel: this.gvel, ground: this.ground, grab: this.seat ? [this.seat.i === 0, this.seat.i === 0] : this.item > 12 ? [!!this.aiming, this.gunUp > 0] : [!!this.grab[0], !!this.grab[1]], dizzy: this.dizzy > 0, cheer: this.cheer > 0, look: this.input.pitch, lookYaw: this.input.yaw, flop: this.flop > 0, rot: q ? [q.x, q.y, q.z, q.w] : null, emote: this.emote, fx: this.fxBits ? (this.fxBits() >>> 22) & 1023 : 0, launched: this.launched > 0, sit: !!this.seat, room: this.seat ? this.seat.v.room || 0 : 0, swim: this.swim && !this.seat, sz2: this.szv || 0, mag: this.magOn ? (this.pol || 1) : 0, hookAt: this.hook ? [this.hook.h.x, this.hook.h.y, this.hook.h.z] : null, glide: !!this.gliding, sz: this.sz, towAt: this.tow ? [this.tow.at.x, this.tow.at.y, this.tow.at.z] : null };
   }
 }
 
 /* =====================================================================
    World + level builder
    ===================================================================== */
+export const houseMaker = { fn: null };   // (village.js puts it in, so that nothing has to load in a circle)
 export class World {
   constructor(gfx, opts = {}) {
     this.gfx = gfx; this.client = !!opts.client; this.text = opts.text || (k => k); this.hints = !!opts.hints; this.onEvent = opts.onEvent || (() => {});
@@ -390,7 +411,7 @@ export class World {
   island(x, y, z, w, d, o = {}) {
     const h = o.h || 1.2;
     const col = this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2), x, y - h / 2, z);
-    const g = islandMesh(this.M, w, d, h, o); this.add(g, x, y, z);
+    const g = islandMesh(this.M, w, d, h, Object.assign({ at: [x, z] }, o)); this.add(g, x, y, z);
     if (o.deco !== false && (!o.topMat || o.topMat === 'grass') && o.grass !== false) this.grassAreas.push({ x, y, z, w, d, col: col.handle });
     if (o.deco !== false) this.decorate(x, y, z, w, d, o);
     return g;
@@ -399,12 +420,7 @@ export class World {
     const r = this.rng, fl = [];
     const n = Math.floor(w * d / 6) * (o.flowers ?? 1);
     for (let i = 0; i < n; i++) { const fx = x + (r() - 0.5) * (w - 1), fz = z + (r() - 0.5) * (d - 1); if (o.clear && o.clear.some(c => Math.abs(fx - c[0]) < c[2] && Math.abs(fz - c[1]) < c[3])) continue; fl.push([fx, y, fz, Math.floor(r() * 6)]); }
-    if (fl.length) this.root.add(flowerField(this.M, fl));
-    if (o.topMat && o.topMat !== 'grass') return;
-    const few = this.gfx.quality !== 'low', nt = Math.floor(w * d * 0.55), tm = new THREE.InstancedMesh(tuftGeo(), this.M.get('tuft'), nt), mx = new THREE.Matrix4(), q = new Q(), sc = new V3();
-    let k = 0;
-    for (let i = 0; i < nt; i++) { const edge = r() < 0.55; let fx, fz; if (edge) { const side = Math.floor(r() * 4), u = r() - 0.5; fx = side < 2 ? x + u * (w - 0.6) : x + (side === 2 ? -1 : 1) * (w / 2 - 0.3 - r() * 0.5); fz = side < 2 ? z + (side ? -1 : 1) * (d / 2 - 0.3 - r() * 0.5) : z + u * (d - 0.6); } else { fx = x + (r() - 0.5) * (w - 0.8); fz = z + (r() - 0.5) * (d - 0.8); } if (o.clear && o.clear.some(c => Math.abs(fx - c[0]) < c[2] && Math.abs(fz - c[1]) < c[3])) continue; q.setFromAxisAngle(new V3(0, 1, 0), r() * 6.28); const s2 = 0.6 + r() * 0.8; sc.set(s2, s2 * (0.7 + r() * 0.6), s2); if (few && i % 4) continue; mx.compose(new V3(fx, y, fz), q, sc); tm.setMatrixAt(k++, mx); }
-    tm.count = k; tm.receiveShadow = false; this.root.add(tm);
+    (this.flowerPts || (this.flowerPts = [])).push(...fl);
   }
   block(x, y, z, w, h, d, o = {}) {
     const rot = o.rot ? (o.rot.w !== undefined ? o.rot : qAxis(0, 1, 0, o.rot)) : null;
@@ -412,7 +428,7 @@ export class World {
     const c = this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(o.ice ? 0 : o.friction ?? 0.8), x, y, z, rot);
     if (o.ice) { c.setFriction(0); c.setFrictionCombineRule(R.CoefficientCombineRule.Min); this.icy.add(c.handle); }
     const mat = this.M.get(o.mat || (o.ice ? 'ice' : 'stone'));
-    const geo = o.round === false || mat.map ? boxUV(w, h, d, o.uv || 2) : rbox(w, h, d, o.r ?? 0.06);
+    const lay = mat.userData.layer, geo = lay && lay !== 'plain' ? boxUV(w, h, d, o.uv || 2) : rbox(w, h, d, o.r ?? 0.06);
     const m = new THREE.Mesh(geo, mat); this.shadow(m); if (rot) m.quaternion.set(rot.x, rot.y, rot.z, rot.w);
     return this.add(m, x, y, z);
   }
@@ -437,6 +453,7 @@ export class World {
     this.staticCol(R.ColliderDesc.cuboid(0.08, 0.55, L / 2), (x1 + x2) / 2, y + 0.55, (z1 + z2) / 2, qAxis(0, 1, 0, yaw));
   }
   house(x, y, z, w, d, h, yaw = 0, o = {}) {
+    if (this.gfx.quality !== 'low' && houseMaker.fn && w > 2.6) { const g = houseMaker.fn(this, x, y, z, w, d, h, yaw, o); this.staticCol(R.ColliderDesc.cuboid(w / 2, h / 2, d / 2), x, y + h / 2, z, qAxis(0, 1, 0, yaw)); return g; }
     const g = new THREE.Group(), M = this.M, add = (geo, mat, px, py, pz, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.y = ry; g.add(m); return m; };
     add(rbox(w, h, d, 0.08), M.get('plaster' + (o.wall || '#f4f1ea')), 0, h / 2, 0);
     add(new THREE.BoxGeometry(w + 0.12, 0.42, d + 0.12), M.get('stone'), 0, 0.21, 0);
@@ -473,11 +490,12 @@ export class World {
     const s = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 2, 4), this.M.get('white')); s.position.y = 1.2; g.add(s); this.shadow(g); this.add(g, x, y, z);
     g.userData.noBatch = true; this.anim.push(t => { g.rotation.z = Math.sin(t * 1.3 + x) * 0.08; g.rotation.x = Math.cos(t * 1.1 + z) * 0.06; }); return g;
   }
-  cloud(x, y, z, s = 3) { const c = cloudMesh(this.M, s, Math.floor(x * 3 + z * 7 + y)); this.add(c, x, y, z); c.castShadow = false; c.userData.noBatch = true; const sp = 0.15 + this.rng() * 0.2; this.anim.push(t => { c.position.x = x + Math.sin(t * 0.03 * sp + z) * 6; }); return c; }
-  decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, o); this.add(g, x, y, z); g.userData.noBatch = true; (this.decos || (this.decos = [])).push(g); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); t.position.set(x + (r() - 0.5) * w * 0.7, y, z + (r() - 0.5) * d * 0.7); this.root.add(t); } return g; }
+  cloud(x, y, z, s = 3) { (this.puffs || (this.puffs = [])).push([x, y, z, s * 3.1]); }
+  // (in a cutscene that moves the islands about, their trees go with them; everywhere else both are part of the scenery)
+  decoIsland(x, y, z, w, d, o = {}) { const g = islandMesh(this.M, w, d, o.h || 1, Object.assign({ at: [x, z] }, o)), live = this.liveDecos; this.add(g, x, y, z); g.userData.noBatch = !!live; g.userData.far = true; (this.decos || (this.decos = [])).push(g); const r = this.rng; const nt = Math.floor(w * d / 18) + 1; for (let i = 0; i < nt; i++) { const t = r() > 0.6 ? pineMesh(this.M, 0.7 + r() * 0.5) : treeMesh(this.M, 0.7 + r() * 0.6, i * 17 + x); const px = (r() - 0.5) * w * 0.7, pz = (r() - 0.5) * d * 0.7; t.userData.far = true; t.rotation.y = px * 3; t.position.set(live ? px : x + px, live ? 0 : y, live ? pz : z + pz); (live ? g : this.root).add(t); if (!live) { t.userData.host = g; (g.userData.trees || (g.userData.trees = [])).push(t); } } return g; }
   scenery(cx, cz, rad, n, y0 = -6) { if (this.replica) return; const r = this.rng; for (let i = 0; i < n; i++) { const a = r() * 6.28, d = rad * (0.75 + r() * 0.6); const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 1.3; if (r() > 0.45) this.decoIsland(x, y0 + (r() - 0.5) * 22, z, 5 + r() * 9, 5 + r() * 9); else this.cloud(x, y0 - 14 + (r() - 0.5) * 30, z, 3 + r() * 5); } }
   sign(x, y, z, yaw, key, o = {}) {
-    if (!this.hints && /^s[A-Z]/.test(key)) return null; // tutorial boards only when hints are on: players work it out themselves
+    if (!this.hints && !this.open) return null;   // no boards that explain anything, unless hints are on: players work it out themselves
     const g = new THREE.Group(); const w = o.w || 2.6, h = o.h || 1.3;
     const post = new THREE.Mesh(rbox(0.16, 1.2 + h / 2, 0.14, 0.04), this.M.get('darkwood')); post.position.set(0, (1.2 + h / 2) / 2, -0.13); g.add(post);
     const board = new THREE.Mesh(rbox(w, h, 0.12, 0.05), this.M.get('wood')); board.position.y = 1.2 + h / 2; g.add(board);
@@ -493,7 +511,7 @@ export class World {
   crate(x, y, z, s = 1, o = {}) {
     const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.1).setAngularDamping(0.4).setCcdEnabled(true), x, y + s / 2, z, o.rot ? qAxis(0, 1, 0, o.rot) : null);
     this.pw.createCollider(R.ColliderDesc.roundCuboid(s / 2 - 0.04, s / 2 - 0.04, s / 2 - 0.04, 0.04).setDensity(o.density || 15).setFriction(0.7).setCollisionGroups(G_WORLD), b);
-    const m = new THREE.Mesh(rbox(s, s, s, 0.05), this.M.get('crate')); this.shadow(m); return this.track(b, m);
+    const m = new THREE.Mesh(faceBox(s, s, s), this.M.get('crate')); this.shadow(m); return this.track(b, m);
   }
   barrel(x, y, z, o = {}) {
     const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.15).setAngularDamping(0.3).setCcdEnabled(true), x, y + 0.5, z, o.lying ? qAxis(0, 0, 1, Math.PI / 2) : null);
@@ -514,6 +532,9 @@ export class World {
     this.pw.createCollider(R.ColliderDesc.cuboid(0.45, 0.08, len / 2).setDensity(o.density || 40).setFriction(0.8).setCollisionGroups(G_WORLD), b);
     const m = new THREE.Mesh(boxUV(0.9, 0.16, len, 1.5), this.M.get('wood')); this.shadow(m); return this.track(b, m);
   }
+
+  // how high the water stands here: a pool, or else the sea
+  waterAt(p) { if (this.basins) for (const q of this.basins) if (p.x > q.x0 && p.x < q.x1 && p.z > q.z0 && p.z < q.z1 && p.y > q.b && p.y < q.y + 1.2) return q.y; return this.water; }
 
   /* ---------- devices ---------- */
   massOn(x, y, z, hx, hh, hz) {
@@ -628,8 +649,8 @@ export class World {
     const m = new THREE.Mesh(o.mat === 'wood' ? boxUV(w, h, d, 1.5) : rbox(w, h, d, 0.1), this.M.get(o.mat || 'yellow')); this.shadow(m);
     if (o.mat !== 'wood') { const stripe = new THREE.Mesh(rbox(w * 1.002, 0.08, d * 1.002, 0.03), this.M.get('rubber')); stripe.position.y = -h / 2 + 0.06; m.add(stripe); }
     const tr = this.track(b, m);
-    const path = (o.path || [[0, 0, 0], [0, 4, 0]]).map(p => new V3(x + p[0], y - h / 2 + p[1], z + p[2]));
-    const segL = []; let total = 0; for (let i = 0; i < path.length - 1; i++) { const l = path[i].distanceTo(path[i + 1]); segL.push(l); total += l; }
+    const route = (o.path || [[0, 0, 0], [0, 4, 0]]).map(p => new V3(x + p[0], y - h / 2 + p[1], z + p[2]));
+    const segL = []; let total = 0; for (let i = 0; i < route.length - 1; i++) { const l = route[i].distanceTo(route[i + 1]); segL.push(l); total += l; }
     const spd = o.speed || 2, wait = o.wait ?? 1.2;
     const dv = { kind: 'mover', s: o.offset ? o.offset * total : 0, dir: 1, pause: 0, active: !o.sig, tr,
       step: (dt) => {
@@ -637,7 +658,7 @@ export class World {
         if (dv.active) { if (dv.pause > 0) dv.pause -= dt; else { dv.s += dv.dir * spd * dt; if (dv.s >= total) { dv.s = total; dv.dir = -1; dv.pause = wait; } else if (dv.s <= 0) { dv.s = 0; dv.dir = 1; dv.pause = wait; } } }
         else if (o.sig && !o.latch) { dv.s = Math.max(0, dv.s - spd * dt); dv.dir = 1; }
         let s = dv.s, i = 0; while (i < segL.length - 1 && s > segL[i]) { s -= segL[i]; i++; }
-        const p = path[i].clone().lerp(path[i + 1], segL[i] ? clamp(s / segL[i], 0, 1) : 0);
+        const p = route[i].clone().lerp(route[i + 1], segL[i] ? clamp(s / segL[i], 0, 1) : 0);
         b.setNextKinematicTranslation({ x: p.x, y: p.y, z: p.z });
       } };
     this.devices.push(dv); return dv;
@@ -773,7 +794,7 @@ export class World {
     const cols = [];
     cols.push(this.pw.createCollider(R.ColliderDesc.cuboid(0.25, 0.12, 1.25).setTranslation(0, 0, -1.25).setCollisionGroups(G_WORLD), b));
     const g = new THREE.Group(); const arm = new THREE.Mesh(boxUV(0.5, 0.24, 4.0, 1.5), this.M.get('darkwood')); arm.position.z = -1.6; g.add(arm);
-    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.9, 0.5, 20, 1, true), new THREE.MeshStandardMaterial({ map: tex2(this, 'wood'), side: THREE.DoubleSide, roughness: 0.8 })); bucket.position.set(0, 0.25, -3.4); g.add(bucket);
+    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.9, 0.5, 20, 1, true), new THREE.MeshStandardMaterial({ map: tex('wood'), side: THREE.DoubleSide, roughness: 0.8 })); bucket.position.set(0, 0.25, -3.4); g.add(bucket);
     const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 2.8, 12), this.M.get('metal')); axle.rotation.z = Math.PI / 2; g.add(axle);
     this.shadow(g); const tr = this.track(b, g, { meta: { nograb: true } });
     // bucket floor is static at rest so players can stand
@@ -855,7 +876,7 @@ export class World {
     const b = this.body(R.RigidBodyDesc.dynamic().setLinearDamping(0.02).setAngularDamping(0.05).setCcdEnabled(true), home.x, home.y, home.z);
     this.pw.createCollider(R.ColliderDesc.ball(r).setDensity(o.density || 30).setFriction(1).setRestitution(0.05).setCollisionGroups(G_WORLD), b);
     const geo = new THREE.IcosahedronGeometry(r, 3), pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const v = new V3(pa.getX(i), pa.getY(i), pa.getZ(i)); const n = 1 + Math.sin(v.x * 3.1) * Math.cos(v.z * 2.7) * 0.05 + Math.sin(v.y * 4.3 + v.x) * 0.04; v.multiplyScalar(n); pa.setXYZ(i, v.x, v.y, v.z); } geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, o.snow ? new THREE.MeshStandardMaterial({ color: '#f4f8fc', roughness: 0.95, normalMap: this.M.get('stone').normalMap, normalScale: new THREE.Vector2(0.35, 0.35) }) : new THREE.MeshStandardMaterial({ map: this.M.get('stone').map, normalMap: this.M.get('stone').normalMap, roughness: 0.9, color: '#b9b0a4', flatShading: false }));
+    const m = new THREE.Mesh(geo, o.snow ? new THREE.MeshStandardMaterial({ color: '#f4f8fc', roughness: 0.95, normalMap: texN('stone', 6), normalScale: new THREE.Vector2(0.35, 0.35) }) : new THREE.MeshStandardMaterial({ map: this.M.get('stone').map, normalMap: texN('stone', 6), roughness: 0.9, color: '#b9b0a4', flatShading: false }));
     const tr = this.track(b, m, { respawn: false, meta: { nograb: true } });
     b.setEnabled(false);
     const hitCD = new Map();
@@ -961,14 +982,9 @@ export class World {
   lava(o = {}) {
     const W = o.size || 200, y0 = o.y ?? -4, X = o.x || 0, Z = o.z || 0;
     const b = this.body(R.RigidBodyDesc.kinematicPositionBased(), X, y0, Z);
-    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), r = this.rng;
-    g.fillStyle = '#b3200a'; g.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 64; i++) { const x = r() * 128, y = r() * 128, s = 5 + r() * 15; for (const dx of [-128, 0, 128]) for (const dy of [-128, 0, 128]) { g.save(); g.translate(dx, dy); const gr = g.createRadialGradient(x, y, 0, x, y, s); gr.addColorStop(0, i % 3 ? '#ff9a2a' : '#ffe07a'); gr.addColorStop(0.55, 'rgba(255,90,20,.75)'); gr.addColorStop(1, 'rgba(179,32,10,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, s, 0, 6.29); g.fill(); g.restore(); } }
-    for (let i = 0; i < 26; i++) { g.strokeStyle = 'rgba(40,8,4,.55)'; g.lineWidth = 1 + r() * 2; g.beginPath(); let x = r() * 128, y = r() * 128; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 30; y += (r() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
-    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(W / 10, W / 10); tex.colorSpace = THREE.SRGBColorSpace; tex.userData.perLevel = true;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: '#ff6a1a', emissiveMap: tex, emissiveIntensity: 1.5, roughness: 0.55, toneMapped: false });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(W, W, 1, 1), mat); plane.rotation.x = -Math.PI / 2; plane.receiveShadow = false;
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshBasicMaterial({ color: '#ff7a2a', transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.6;
+    const mat = magma(this.gfx.quality === 'low', { scale: o.scale });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(o.w || W, o.d || W, 1, 1), mat); plane.rotation.x = -Math.PI / 2; plane.receiveShadow = false;
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(o.w || W, o.d || W), new THREE.MeshBasicMaterial({ color: '#ff7a2a', transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.6;
     const grp = new THREE.Group(); grp.add(plane, glow);
     const tr = this.track(b, grp, { respawn: false, meta: { nograb: true } });
     const st = this.lavaObj = { y: y0, wait: o.wait ?? 4, started: false, tr, b };
@@ -984,7 +1000,7 @@ export class World {
       b.setNextKinematicTranslation({ x: X, y: st.y, z: Z });
     } });
     this.anim.push((t, dt) => {
-      tex.offset.set(Math.sin(t * 0.11) * 0.35, t * 0.018); mat.emissiveIntensity = 1.35 + Math.sin(t * 1.9) * 0.22; glow.material.opacity = 0.14 + Math.sin(t * 2.6) * 0.05;
+      magmaTime(t); glow.material.opacity = 0.035 + Math.sin(t * 2.6) * 0.012;
       if (!dt || this.replica && !this.views.size) return;
       const ly = grp.position.y;
       for (const v of this.views.values()) { const p = v.root.position; if (p.y - ly > 30) continue; if (Math.random() < dt * 7) this.gfx.fx.emit({ p: new V3(p.x + (Math.random() - 0.5) * 22, ly + 0.05, p.z + (Math.random() - 0.5) * 22), v: new V3((Math.random() - 0.5) * 0.4, 1.4 + Math.random() * 2.2, (Math.random() - 0.5) * 0.4), life: 1.1 + Math.random() * 0.6, size: 0.12 + Math.random() * 0.12, col: Math.random() < 0.5 ? '#ffb347' : '#ff5a1a', g: -0.15, drag: 0.5 }); break; }
@@ -1130,6 +1146,7 @@ export class World {
   }
   ropeVisuals() {
     const pool = this.ropes || (this.ropes = []); let k = 0; const get = () => pool[k] || (pool[k] = new RopeVis(this.root)), A = new V3(), Bv = new V3();
+    for (const v of this.views.values()) { if (!v.towAt) continue; const r = get(); k++; A.copy(v.hands[1].position); Bv.set(...v.towAt); r.set(A, Bv, 0.02); }
     for (const [id, v] of this.views) { if (!v.hookAt) continue; const r = get(); k++; A.copy(v.hands[1].position); Bv.set(v.hookAt[0], v.hookAt[1] - 0.35, v.hookAt[2]); r.set(A, Bv, 0.05); }
     const pairs = this.tethers ? this.tethers.map(t => [t.a.id, t.b.id]) : this.tetherIds || [];
     for (const [ia, ib] of pairs) { const va = this.views.get(ia), vb = this.views.get(ib); if (!va || !vb) continue; const r = get(); k++; A.copy(va.root.position).y += 0.1; Bv.copy(vb.root.position).y += 0.1; const d = A.distanceTo(Bv); r.set(A, Bv, Math.max(0.04, ((this.tetherLen || 3.6) - d) * 0.45)); }
@@ -1204,7 +1221,7 @@ export class World {
         if (p.seat || (p.runCD || 0) > this.time) continue; const dx = p.cur.p.x - t.x, dz = p.cur.p.z - t.z, dy = p.cur.p.y - t.y; if (Math.abs(dy) > 1.9 || Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
         const along = dx * fx + dz * fz, side = dx * fz - dz * fx; if (Math.abs(along) > 2.5 || Math.abs(side) > 1.35) continue;
         p.runCD = this.time + 1.2; if (p.releaseAll) p.releaseAll(); p.body.setLinvel({ x: lv.x * 1.15 + side * 1.5 * fz, y: 6.5 + sp * 0.18, z: lv.z * 1.15 - side * 1.5 * fx }, true); p.startFlop(2.2); p.launched = 0.5;
-        this.ev('runover', p.cur.p, p.slot, v.driver ? v.driver.slot : -1);
+        this.ev('runover', p.cur.p, p.slot, v.driver ? v.driver.slot : -1); if (this.mortal && p.hurt && !p.dead && !(p.safe > 0)) { p.hp = (p.hp ?? 100) - Math.max(0, sp - 9) * (p.foe ? 13 : 6); p.hpT = 3.5; if (p.hp <= 0) p.die(lv.x / sp, lv.z / sp, v.driver, 0, 0, 0); }
       }
     }
   }
@@ -1239,8 +1256,8 @@ export class World {
     }
     for (const [id, m] of this.thVis) if (!live.has(id)) { this.root.remove(m); m.material.dispose(); this.thVis.delete(id); }
   }
-  extraSnap(s, full) { if (this.open && !this.surv) s.hs = this.hide && this.hide.snap ? this.hide.snap() : 0; if (this.throws.length) s.th = this.throws.map(b => [b.id, r3(b.x), r3(b.y), r3(b.z), r3(b.vx), r3(b.vy), r3(b.vz)]); if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; if (this.pzl) s.pz = this.pzl.map(d => d.save()); }
-  applyExtra(s) { if (s.hs !== undefined) { if (s.hs) { if (!this.hide) this.hide = new HideSeekView(); this.hide.apply(s.hs); } else this.hide = null; } { const L = s.th || [], seen = new Set(); for (const [id, x, y, z, vx, vy, vz] of L) { seen.add(id); let b = this.throws.find(o => o.id === id); if (!b) { b = { id, x, y, z, vx, vy, vz }; this.throws.push(b); } Object.assign(b, { tx: x, ty: y, tz: z, vx, vy, vz }); } this.throws = this.throws.filter(b => seen.has(b.id)); } if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; if (s.pz && this.pzl) s.pz.forEach((v, i) => { if (this.pzl[i]) this.pzl[i].load(v); }); }
+  extraSnap(s, full) { if (this.bond) s.bd = this.bond.pack(); if (this.lvSnap) s.lv = this.lvSnap(); if (this.party) this.partySnap(s, full); if (this.trainState) s.ts = [r3(this.trainState.s || 0), r3(this.trainState.brake || 0)]; if (this.powers) for (const p of this.players) if (p.tow) (s.tw || (s.tw = {}))[p.id] = [r3(p.tow.at.x), r3(p.tow.at.y), r3(p.tow.at.z)]; if (this.open && !this.surv) s.hs = this.hide && this.hide.snap ? this.hide.snap() : 0; if (this.throws.length) s.th = this.throws.map(b => [b.id, r3(b.x), r3(b.y), r3(b.z), r3(b.vx), r3(b.vy), r3(b.vz)]); if (full && this.stars) s.sg = this.stars.filter(o => o.got).map(o => o.idx); if (full && this.gifts) s.gg = this.gifts.filter(o => o.got).map(o => o.idx); if (full && this.golds) s.gd = this.golds.filter(o => o.got).map(o => o.idx); if (full && this.coins) s.cg = this.coins.filter(c => c.got).map(c => c.i); if (this.tethers) s.tp = this.tethers.map(t => [t.a.id, t.b.id]); if (this.surv) this.surv.snap(s, full); s.wx = WX.indexOf(this.wx); if (this.road) s.ro = this.road.open ? 1 : 0; if (this.pzl) s.pz = this.pzl.map(d => d.save()); }
+  applyExtra(s) { if (this.bond) this.bond.net = s.bd || []; if (s.lv !== undefined && this.lvApply) this.lvApply(s.lv); if (this.party) this.partyApply(s); this.tows = s.tw || null; if (s.ts && this.trainState) { this.trainState.net = s.ts[0]; if (s.ts[1] && !this.trainState.brake) this.trainState.brake = s.ts[1]; } if (s.hs !== undefined) { if (s.hs) { if (!this.hide) this.hide = new HideSeekView(); this.hide.apply(s.hs); } else this.hide = null; } { const L = s.th || [], seen = new Set(); for (const [id, x, y, z, vx, vy, vz] of L) { seen.add(id); let b = this.throws.find(o => o.id === id); if (!b) { b = { id, x, y, z, vx, vy, vz }; this.throws.push(b); } Object.assign(b, { tx: x, ty: y, tz: z, vx, vy, vz }); } this.throws = this.throws.filter(b => seen.has(b.id)); } if (s.gd && this.golds) this.setGolds(s.gd); if (s.sg) this.setStars(s.sg); if (s.gg) this.setGifts(s.gg); if (s.cg) for (const i of s.cg) this.gotCoin(i); if (s.tp) this.tetherIds = s.tp; if (this.surv) this.surv.apply(s); if (s.wx != null && WX[s.wx]) this.wx = WX[s.wx]; if (this.road && s.ro != null) this.road.open = !!s.ro; if (s.pz && this.pzl) s.pz.forEach((v, i) => { if (this.pzl[i]) this.pzl[i].load(v); }); }
   /* ---------- gold coins sprinkled along the way from flag to flag (placed on solid ground only) ---------- */
   placeCoins() {
     if (this.coins || this.replica) return;
@@ -1257,8 +1274,10 @@ export class World {
       }
     }
     if (!list.length) return;
-    const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.07, 22); geo.rotateX(Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({ color: '#ffcc33', metalness: 0.9, roughness: 0.22, emissive: '#b37400', emissiveIntensity: 0.35 });
+    // a fat coin with a raised rim and a star on both sides
+    const star = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.2832 + Math.PI / 2, q = i % 2 ? 0.065 : 0.15; star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); }
+    const geo = mergeGeometries([new THREE.CylinderGeometry(0.27, 0.27, 0.06, 26).rotateX(Math.PI / 2), new THREE.TorusGeometry(0.27, 0.045, 7, 28), new THREE.ExtrudeGeometry(star, { depth: 0.1, bevelEnabled: false }).translate(0, 0, -0.05)].map(g => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; }));
+    const mat = new THREE.MeshStandardMaterial({ color: '#ffd24d', metalness: 0.55, roughness: 0.28, emissive: '#ffa91f', emissiveIntensity: 0.42 });
     const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = true; im.userData.noBatch = true; im.frustumCulled = false; this.root.add(im);
     this.coins = list.map((c, i) => ({ ...c, i, got: false })); this.coinMesh = im; this.coinGot = 0;
     const m4 = new THREE.Matrix4(), q = new Q(), sc = new V3(), pos = new V3(), up = new V3(0, 1, 0);
@@ -1270,9 +1289,9 @@ export class World {
   updateGuide(dt) {
     if (!this.guide || this.replica) return;
     if (!this.beacon) {
-      const mat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+      const mat = bent(new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
         vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-        fragmentShader: 'uniform float uT,uA; varying vec2 vUv; void main(){ float a=(1.-vUv.y)*(0.55+0.45*sin(vUv.y*18.-uT*3.)); a*=smoothstep(0.,0.08,vUv.y); gl_FragColor=vec4(vec3(1.,0.82,0.42)*a*uA,1.); }' });
+        fragmentShader: 'uniform float uT,uA; varying vec2 vUv; void main(){ float a=(1.-vUv.y)*(0.55+0.45*sin(vUv.y*18.-uT*3.)); a*=smoothstep(0.,0.08,vUv.y); gl_FragColor=vec4(vec3(1.,0.82,0.42)*a*uA,1.); }' }));
       const g = new THREE.Group(), beam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.75, 22, 20, 1, true), mat); beam.position.y = 11; g.add(beam);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.2, 40), new THREE.MeshBasicMaterial({ color: '#ffd36b', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; g.add(ring);
       g.userData.noBatch = true; this.root.add(g); this.beacon = { g, mat, ring, a: 0 };
@@ -1290,9 +1309,10 @@ export class World {
     for (const v of this.vehicles) { const t = v.body.translation(), d = Math.hypot(t.x - p.cur.p.x, t.z - p.cur.p.z); if (d < (v.kind === 'boat' ? 3.7 : 3.3) && Math.abs(t.y - p.cur.p.y) < 2.6 && d < bd && v.freeSeat() >= 0) { best = v; bd = d; } }
     return best;
   }
-  useAction(p) { if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; if (this.surv && this.surv.nearAction(p)) return; const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
-  enterSeat(p, v) {
-    const i = v.freeSeat(); if (i < 0) return;
+  useAction(p) { if (this.party && this.partyUse(p)) return; if (this.magnetic) return; if (p.seat) { this.leaveSeat(p); return; } if (p.flop > 0) return; if (this.surv && this.surv.nearAction(p)) return; if (this.spots) { const s = this.nearSpot(p.cur.p); if (s) { this.ev('spot', s, p.slot, s.i); s.on(p); return; } } const v = this.nearVehicle(p); if (v) this.enterSeat(p, v); }
+  enterSeat(p, v, want) {
+    if (v.ai && this.takeCar) this.takeCar(v, p);
+    const i = want != null && !v.seats[want] ? want : v.freeSeat(); if (i < 0) return;
     p.releaseAll(); for (const o of this.players) for (let k = 0; k < 2; k++) if (o.grab[k] && p.parts.has(o.grab[k].body.handle)) o.release(k);
     if (p.flop > 0) p.getUp();
     v.seats[i] = p; p.seat = { v, i }; p.swim = false; p.emote = 0;
@@ -1302,7 +1322,7 @@ export class World {
   }
   leaveSeat(p) {
     const st = p.seat; if (!st) return; const v = st.v, i = st.i; v.seats[i] = null; p.seat = null;
-    const sp = v.seatPos(i, new V3()), side = i === 0 && v.kind === 'boat' ? 1 : Math.sign(st.v.kind !== 'boat' ? [-1, 1, -1, 1][i] : [1, -1, 1, 1][i]);
+    const sp = v.seatPos(i, new V3()), side = i === 0 && v.kind === 'boat' ? 1 : Math.sign(st.v.kind === 'car' ? (i & 1 ? -1 : 1) : st.v.kind !== 'boat' ? (i & 1 ? 1 : -1) : [1, -1, 1, 1][i]);
     const t = v.body.translation(), q = v.body.rotation(), rq = new Q(q.x, q.y, q.z, q.w);
     const cands = [[side * 1.7, 0.1], [-side * 1.7, 0.1], [0, 2.2]].map(([lx, ly]) => { const o = new V3(lx, ly, 0).applyQuaternion(rq); return new V3(sp.x + o.x, Math.max(sp.y + ly, sp.y + o.y), sp.z + o.z); });
     let out = cands[2];
@@ -1317,7 +1337,7 @@ export class World {
   isPlayerPart(b) { for (const p of this.players) if (p.parts.has(b.handle)) return true; return false; }
   checkpoint(x, y, z, idx, o = {}) {
     const w = o.w || 6, d = o.d || 6;
-    const cp = { idx, x, y, z, w, d, yaw: o.yaw || 0, spark: o.spark };
+    const cp = { idx, x, y, z, w, d, yaw: o.yaw || 0, spark: o.spark, zx: o.zone ? o.zone[0] : x, zz: o.zone ? o.zone[1] : z, zh: o.zh || 4 };
     this.checkpoints[idx] = cp;
     if (idx > 0 && !o.hidden) {
       const g = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.6, 8), this.M.get('white')); pole.position.y = 1.3; g.add(pole);
@@ -1340,16 +1360,16 @@ export class World {
   exit(x, y, z, o = {}) {
     const g = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.18, 16, 48), new THREE.MeshStandardMaterial({ color: '#fff6c8', emissive: '#ffcc55', emissiveIntensity: 2.2, roughness: 0.3 })); ring.position.y = 1.8; g.add(ring);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.45, 48), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.45, 48), bent(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'uniform float t; varying vec2 vUv; void main(){ vec2 p=vUv-.5; float r=length(p)*2.; float a=atan(p.y,p.x); float s=sin(a*5.+t*3.-r*9.)*.5+.5; vec3 c=mix(vec3(1.,.82,.45),vec3(.55,.85,1.),s); float al=(1.-smoothstep(.7,1.,r))*.75+(s*.2); gl_FragColor=vec4(c*1.6,al); }' }));
+      fragmentShader: 'uniform float t; varying vec2 vUv; void main(){ vec2 p=vUv-.5; float r=length(p)*2.; float a=atan(p.y,p.x); float s=sin(a*5.+t*3.-r*9.)*.5+.5; vec3 c=mix(vec3(1.,.82,.45),vec3(.55,.85,1.),s); float al=(1.-smoothstep(.7,1.,r))*.75+(s*.2); gl_FragColor=vec4(c*1.6,al); }' })));
     disc.position.y = 1.8; g.add(disc);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 0.25, 32), this.M.get('stoneplain')); base.position.y = 0.12; g.add(base);
     for (const s of [-1, 1]) { const p = new THREE.Mesh(rbox(0.3, 0.7, 0.3, 0.06), this.M.get('stoneplain')); p.position.set(s * 1.55, 0.4, 0); g.add(p); }
     this.shadow(g); g.userData.noBatch = true; g.rotation.y = o.yaw || 0; this.add(g, x, y, z);
-    this.staticCol(R.ColliderDesc.cylinder(0.12, 1.8), x, y + 0.12, z);
-    this.anim.push((t) => { disc.material.uniforms.t.value = t; ring.rotation.z = t * 0.3; if (Math.random() < 0.3) this.gfx.fx.emit({ p: new V3(x + (Math.random() - 0.5) * 2.4, y + 0.6 + Math.random() * 2.4, z + (Math.random() - 0.5) * 0.6), v: new V3(0, 0.6, 0), life: 1.2, size: 0.05, col: '#fff2a8', drag: 0.5 }); });
-    this.zones.push({ kind: o.kind || 'exit', x, y, z, r: 1.5, lv: o.lv });
+    const col = this.staticCol(R.ColliderDesc.cylinder(0.12, 1.8), x, y + 0.12, z);
+    this.anim.push((t) => { const { x, y, z } = g.position; disc.material.uniforms.t.value = t; ring.rotation.z = t * 0.3; if (Math.random() < 0.3) this.gfx.fx.emit({ p: new V3(x + (Math.random() - 0.5) * 2.4, y + 0.6 + Math.random() * 2.4, z + (Math.random() - 0.5) * 0.6), v: new V3(0, 0.6, 0), life: 1.2, size: 0.05, col: '#fff2a8', drag: 0.5 }); });
+    this.zones.push({ kind: o.kind || 'exit', x, y, z, r: 1.5, lv: o.lv, need: o.need, col }); if (o.need) this.anim.push(() => { g.visible = !!o.need(); }); (this.gateVis || (this.gateVis = [])).push(g);
     return g;
   }
   spark(x, y, z) {
@@ -1476,40 +1496,72 @@ export class World {
         for (let k = 0; k < n; k++) pts.push([cx + (r() - 0.5) * cell, A.y, cz + (r() - 0.5) * cell, r()]);
       }
     }
-    if (pts.length) { const m = grassField(this.M, pts, this.gfx.theme); m.userData.noBatch = true; this.root.add(m); this.grassMesh = m; }
+    if (pts.length) { const m = grassField(this.M, pts, this.gfx.theme); m.userData.noBatch = true; this.root.add(m); }
     return pts.length;
   }
 
-  /* ---------- static batching: merge non-moving meshes by material ---------- */
+  // lay the level along a winding path (see bend.js): gentle where it is wide, tight where it is narrow
+  windUp(id, o) {
+    this.pw.step(); this.qpReady = true; let z0 = 1e9, z1 = -1e9; const W = new Float32Array(path.N); this.pw.forEachCollider(c => { const t = c.translation(), s = c.shape, h = s.halfExtents, r = h ? Math.hypot(h.x, h.z) : s.radius ? s.radius + (s.halfHeight || 0) : 1; if (r > 46 || t.y < this.killY - 4) return; const a = Math.floor(t.z - r + path.O), b = Math.ceil(t.z + r + path.O), m = Math.abs(t.x) + (h ? h.x : r); for (let i = Math.max(0, a); i <= Math.min(path.N - 1, b); i++) W[i] = Math.max(W[i], m); if (c.parent() && c.parent().isFixed()) { z0 = Math.min(z0, t.z - r); z1 = Math.max(z1, t.z + r); } });
+    const S = this.checkpoints[0]; z0 = Math.max(z0, (S ? S.z : 0) + 4); if (!wind(id, z0, Math.min(z1, path.N - path.O - 4), z => W[Math.max(0, Math.min(path.N - 1, Math.round(z + path.O)))], o)) return;
+    // the far-off islands keep their distance from the path, wherever it goes now
+    const P = []; for (let z = z0; z < z1; z += 5) { const q = path.at(z, {}); P.push([q.x, q.z, W[Math.max(0, Math.min(path.N - 1, Math.round(z + path.O)))]]); } const v = new V3(), near = (x, z) => { let d = 1e9; for (const [a, b, w] of P) d = Math.min(d, Math.hypot(a - x, b - z) - Math.min(w, 20)); return d; };
+    for (const c of [...this.root.children]) if (c.userData.far && c.isGroup && !c.userData.live && !c.userData.host) { const p = c.position, T = c.userData.trees || []; path.put(v.copy(p)); let k = 0; for (; k < 12 && near(v.x, v.z) < 15; k++) { const a = k * 2.4; v.x += Math.cos(a) * 9; v.z += Math.sin(a) * 9; } if (k >= 12) { this.root.remove(c, ...T); continue; } for (const t of T) { t.position.x += v.x - p.x; t.position.z += v.z - p.z; } p.x = v.x; p.z = v.z; } if (this.puffs) for (const q of this.puffs) { path.put(v.set(q[0], q[1], q[2])); q[0] = v.x; q[1] = v.y; q[2] = v.z; }
+  }
+  /* ---------- static batching: everything that never moves becomes a few big meshes with baked, bounced light ---------- */
   batchStatic() {
-    const root = this.root; root.updateMatrixWorld(true);
-    const groups = new Map(), victims = [];
-    const visit = (o) => {
-      if (o.userData.noBatch) return;
-      if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry && !o.onBeforeRender.toString().includes('pos')) {
-        const g = o.geometry, attrs = Object.keys(g.attributes).sort().join(','), C = this.chunkSize, me = o.matrixWorld.elements;
-        const ck = C ? Math.floor(me[12] / C) + ',' + Math.floor(me[14] / C) : '', key = matKey(o.material) + '|' + attrs + '|' + (g.index ? 1 : 0) + '|' + ck;
-        let e = groups.get(key); if (!e) { e = { mat: o.material, list: [], cast: false, recv: false, ck }; groups.set(key, e); }
-        e.list.push(o); e.cast = e.cast || o.castShadow; e.recv = e.recv || o.receiveShadow;
+    const root = this.root, solid = new Map(), other = new Map(), victims = [], C = this.chunkSize || 56, none = THREE.Object3D.prototype.onBeforeRender, q = this.gfx.quality; let merged = 0;
+    if (this.flowerPts && this.flowerPts.length) root.add(flowerField(this.M, this.flowerPts));
+    if (this.puffs && this.puffs.length) { const c = cloudPuffs(this.gfx, this.puffs); c.userData.far = true; root.add(c); }
+    root.updateMatrixWorld(true);
+    const into = (map, key, o, mat) => { let e = map.get(key); if (!e) map.set(key, e = { mat, list: [], recv: false }); e.list.push(o); e.recv = e.recv || o.receiveShadow; if (key.includes('|far')) e.far = true; };
+    const visit = (o, far) => {
+      if (o.userData.noBatch) { this.fuse(o); return; }
+      far = far || !!o.userData.far; if (!far && path.on && o.isMesh && o.geometry) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); far = o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() > 46; }
+      if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry && o.onBeforeRender === none) {
+        const me = o.matrixWorld.elements, m = o.material, leaf = m.defines && m.defines.PK_LEAF !== undefined, D = far ? C * 2 : C, ck = (far ? 'far' : '') + Math.floor(me[12] / D) + ',' + Math.floor(me[14] / D);
+        if (leaf) { into(other, 'leaf|' + ck, o, this.M.get('leafall')); return; }
+        if (canUber(m) && !o.geometry.attributes.tid) into(solid, (m.userData.cached || o.geometry.attributes.aP ? '' : '?' + matKey(m)) + '|' + ck + '|' + (o.castShadow ? 1 : 0), o, m);
+        else into(other, matKey(m) + '|' + Object.keys(o.geometry.attributes).sort().join(',') + '|' + (o.geometry.index ? 1 : 0) + '|' + ck + '|' + (o.castShadow ? 1 : 0), o, m);
       }
-      for (const c of o.children) visit(c);
+      for (const c of [...o.children]) visit(c, far);
     };
-    for (const c of root.children) visit(c);
-    let merged = 0;
-    for (const e of groups.values()) {
-      if (e.list.length < 2 && !e.ck) continue;
-      const geos = e.list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); return g; });
-      let geo = null; try { geo = mergeGeometries(geos, false); } catch (err) { geo = null; }
-      geos.forEach(g => g.dispose()); if (!geo) continue;
-      const mesh = new THREE.Mesh(geo, e.mat); mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.userData.noBatch = true; if (e.mat.userData.fellDepth && geo.attributes.tid) mesh.customDepthMaterial = e.mat.userData.fellDepth; root.add(mesh);
-      if (e.ck) { geo.computeBoundingSphere(); (this.chunkMeshes || (this.chunkMeshes = [])).push(mesh); }
-      e.list.forEach(m => victims.push(m)); merged += e.list.length;
+    for (const c of [...root.children]) visit(c, false);
+    // a surface with a material of its own may be animated by whoever made it, unless it comes in several copies
+    const jobs = new Map(); for (const [k, e] of solid) { const own = k[0] === '?'; if (own && e.list.length < 2) continue; const key = own ? k.slice(k.indexOf('|', k.lastIndexOf('|', k.lastIndexOf('|') - 1))) : k; let j = jobs.get(key); if (!j) jobs.set(key, j = { list: [], cast: key.endsWith('1'), far: key.startsWith('|far') }); j.list.push(...e.list); }
+    const area = g => { const P = g.attributes.position.array, I = g.index.array; let A = 0; for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2]; A += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; } return A; };
+    const place = (geo, mat, cast, recv, far) => { if (far && path.on) { mat = flatMat(mat); cast = false; } const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = recv; m.userData.noBatch = true; if (far) m.userData.far = true; root.add(m); this.gfx.still(m); if (this.chunkSize) { geo.computeBoundingSphere(); (this.chunkMeshes || (this.chunkMeshes = [])).push(m); } return m; };
+    let geos = [...jobs.values()].map(j => { victims.push(...j.list); merged += j.list.length; return { g: mergeUber(j.list.map(o => ({ geo: o.geometry, mat: o.material, m: o.matrixWorld }))), cast: j.cast, far: j.far }; });
+    const leaves = [];
+    for (const e of other.values()) {
+      const leaf = e.mat.defines && e.mat.defines.PK_LEAF !== undefined; if (e.list.length < 2 && !this.chunkSize && !leaf) { if (e.list[0].castShadow) this.gfx.still(e.list[0]); continue; }
+      const gs = e.list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); if (leaf) { const K = g.attributes.color.array, c = m.material.color; for (let i = 0; i < K.length; i += 3) { K[i] *= c.r; K[i + 1] *= c.g; K[i + 2] *= c.b; } } return g; });
+      let geo = null; try { geo = mergeGeometries(gs, false); } catch (err) { geo = null; } gs.forEach(g => g.dispose()); if (!geo) continue;
+      const mesh = place(geo, e.mat, e.list[0].castShadow, e.recv, e.far); if (e.mat.userData.fellDepth && geo.attributes.tid) mesh.customDepthMaterial = e.mat.userData.fellDepth; if (leaf && !e.list[0].userData.farLeaf) leaves.push(geo);
+      victims.push(...e.list); merged += e.list.length;
     }
+    if (geos.some(e => !e.far) && !this.open && q !== 'low') {
+      const T0 = performance.now(), lap = n => { if (globalThis.PKT) console.log(n, Math.round(performance.now() - T0), 'ms', performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + 'MB' : ''); };
+      const near = geos.filter(e => !e.far); let A = 0; for (const e of near) A += area(e.g); const L = Math.max(1.05, Math.min(3, Math.sqrt(A / (q === 'high' ? 22000 : 13000))));
+      const bb = new THREE.Box3(), t = this.gfx.theme, lin = c => { c = new THREE.Color(c); return [c.r, c.g, c.b]; }, sky = lin(t.hemiSky), gnd = lin(t.hemiGround), sun = lin(t.sun), ei = t.env * 0.9, amb = sky.map((v, i) => (v * 0.6 + gnd[i] * 0.4) * (t.hemiInt + ei));
+      lap('area ' + Math.round(A) + ' L ' + L.toFixed(2) + ' tris ' + near.reduce((a, e) => a + e.g.index.count / 3, 0)); for (const e of near) { e.g = refine(e.g, L); e.g.computeBoundingBox(); bb.union(e.g.boundingBox); } lap('refined to ' + near.reduce((a, e) => a + e.g.index.count / 3, 0) + ' tris, ' + near.reduce((a, e) => a + e.g.attributes.position.count, 0) + ' points, box ' + [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z].map(Math.round));
+      const vox = new Vox(bb.min, bb.max, 0.5); for (const e of near) vox.mesh(e.g); for (const g of leaves) vox.mesh(g, [96, 132, 70]);
+      lap('blocks ' + vox.cells.length / 4 + ' bricks ' + vox.n + ' top ' + vox.top.length);
+      vox.light(this.gfx.sunDir, sun.map(v => v * t.sunInt), amb); const k = t.hemiInt + ei; for (const e of near) vox.bake(e.g, [...gnd.map(v => v * k), ...sky.map(v => v * k)]); this.vox = vox; lap('baked');
+    }
+    for (const e of geos) place(e.g, mergedMat(), e.cast, true, e.far);
     for (const m of victims) { if (m.parent) m.parent.remove(m); }
     // drop empty groups
     const prune = (o) => { for (const c of [...o.children]) { prune(c); if (c.isGroup && c.children.length === 0 && !c.userData.noBatch) o.remove(c); } };
     prune(root);
     return merged;
+  }
+  // a moving thing made of many parts: the parts that sit still on it become one mesh (parts marked `live` move by themselves)
+  fuse(o) {
+    if (o.userData.live) return; for (const c of [...o.children]) if (c.children.length) this.fuse(c);
+    const L = o.children.filter(c => c.isMesh && !c.isInstancedMesh && !c.children.length && !c.userData.live && c.visible && !Array.isArray(c.material) && c.material.userData.cached && canUber(c.material) && c.onBeforeRender === THREE.Object3D.prototype.onBeforeRender); if (L.length < 2) return;
+    for (const c of L) c.updateMatrix(); const m = new THREE.Mesh(mergeUber(L.map(c => ({ geo: c.geometry, mat: c.material, m: c.matrix }))), mergedMat()); m.castShadow = L.some(c => c.castShadow); m.receiveShadow = true;
+    for (const c of L) o.remove(c); o.add(m);
   }
 
   /* ---------- simulation ---------- */
@@ -1530,16 +1582,18 @@ export class World {
     const v = this.views.get(id); if (v) { v.dispose(); this.views.delete(id); }
   }
   // on the sky road a fall ends a few metres under the stretch you are on, not far down at the bottom of the world
-  killFor() { const R = this.road; if (R && R.floor && this.cp >= R.cpStart) { const f = R.floor[this.cp]; if (f != null) return Math.max(this.killY, f); } return this.killY; }
+  killFor() { const R = this.road; if (R && R.floor && this.cp >= R.cpStart) { const f = R.floor[this.cp]; if (f != null) return R.own ? f : Math.max(this.killY, f); } if (this.hard && this.cp >= this.hard.cp) return this.hard.floor; return R && R.kill0 != null ? R.kill0 : this.killY; }
+  // you come back from above; under a ceiling only from as high as it goes
+  dropFrom(sp) { if (!this.qpReady) return 9; const h = this.pw.castRay(new R.Ray({ x: sp.x, y: sp.y, z: sp.z }, { x: 0, y: 1, z: 0 }), 10.4, true, R.QueryFilterFlags.EXCLUDE_SENSORS | R.QueryFilterFlags.EXCLUDE_DYNAMIC); return h ? Math.max(0, Math.min(9, h.timeOfImpact - 1.1)) : 9; }
   respawnPlayer(p) {
     if (p.seat) this.leaveSeat(p);
-    if (p.hook) this.unhook(p);
-    const sp = this.spawnPoint(this.cp, p.slot);
+    if (p.hook) this.unhook(p); if (p.clearFx) p.clearFx();
+    const sp = this.mode && this.mode.spawn ? this.mode.spawn(p) : this.bond && this.bond.spawn(p) || this.spawnPoint(this.cp, p.slot), up = Math.min(this.mode ? 2.4 : 9, this.dropFrom(sp));
     for (const o of this.players) for (let i = 0; i < 2; i++) if (o !== p && o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i);
     p.stats.falls++;
-    p.teleport(sp.x + (this.rng() - 0.5) * 0.6, sp.y + 9, sp.z + (this.rng() - 0.5) * 0.6); p.dropIn = true;
+    p.teleport(sp.x + (this.rng() - 0.5) * 0.6, sp.y + up, sp.z + (this.rng() - 0.5) * 0.6); p.dropIn = true;
     p.input.yaw = sp.yaw; p.facing = sp.yaw; p.respawnYaw = sp.yaw;
-    const mate = this.tetherMate && this.tetherMate(p); if (mate) { if (mate.hook) this.unhook(mate); if (mate.seat) this.leaveSeat(mate); mate.teleport(sp.x + Math.cos(sp.yaw) * 1.2, sp.y + 9.5, sp.z - Math.sin(sp.yaw) * 1.2); mate.dropIn = true; }
+    const mate = this.tetherMate && this.tetherMate(p); if (mate) { if (mate.hook) this.unhook(mate); if (mate.seat) this.leaveSeat(mate); mate.teleport(sp.x + Math.cos(sp.yaw) * 1.2, sp.y + up + (up > 3 ? 0.5 : 0), sp.z - Math.sin(sp.yaw) * 1.2); mate.dropIn = true; }
     this.ev('respawn', { x: sp.x, y: sp.y, z: sp.z }, p.slot);
   }
   step() {
@@ -1554,6 +1608,8 @@ export class World {
     if (this.throws.length) this.stepThrows(dt);
     for (const f of this.ferries) f.step(dt);
     for (const p of this.players) { p.savePrev(); p.step(dt); }
+    if (this.party) this.partyStep(dt);
+    if (this.mode && this.mode.step) this.mode.step(dt);
     if (this.magnetic) this.magnetStep(dt);
     if (this.hooks) this.hookStep(dt);
     if (this.tetherLen) this.tetherStep();
@@ -1562,7 +1618,7 @@ export class World {
     if (this.wxAuto) this.weatherStep(dt);
     this.highFives();
     for (const o of this.sync) { o.prev.p.copy(o.cur.p); o.prev.q.copy(o.cur.q); }
-    this.pw.step();
+    this.pw.step(); this.qpReady = true;
     for (const v of this.vehicles) v.postStep(dt);
     for (const p of this.players) p.readCur();
     for (const o of this.sync) {
@@ -1583,10 +1639,15 @@ export class World {
   checkZones() {
     for (const p of this.players) {
       const pp = p.cur.p;
-      for (let i = this.cp + 1; i < this.checkpoints.length; i++) { const c = this.checkpoints[i]; if (!c) continue; if (Math.abs(pp.x - c.x) < c.w / 2 && Math.abs(pp.z - c.z) < c.d / 2 && pp.y > c.y - 1 && pp.y < c.y + 4) { this.cp = i; this.ev('checkpoint', c.flagPos || pp, p.slot, i); } }
-      if (!this.finished) for (const z of this.zones) if ((z.kind === 'exit' || z.kind === 'gate') && Math.hypot(pp.x - z.x, pp.z - z.z) < z.r && pp.y > z.y - 0.5 && pp.y < z.y + 4) { if (z.kind === 'gate') { if (!this.road || this.road.open) { this.finish(p); break; } } else { this.reachExit(p); break; } }
+      for (let i = this.cp + 1; i < this.checkpoints.length; i++) { const c = this.checkpoints[i]; if (!c) continue; if (Math.abs(pp.x - (c.zx ?? c.x)) < c.w / 2 && Math.abs(pp.z - (c.zz ?? c.z)) < c.d / 2 && pp.y > c.y - 1 && pp.y < c.y + (c.zh || 4)) { this.cp = i; this.ev('checkpoint', c.flagPos || pp, p.slot, i); } }
+      if (!this.finished) for (const z of this.zones) if ((z.kind === 'exit' || z.kind === 'gate') && !(z.need && !z.need()) && Math.hypot(pp.x - z.x, pp.z - z.z) < z.r && pp.y > z.y - 0.5 && pp.y < z.y + (z.h || 4)) { if (z.kind === 'gate' ? (!this.road || this.road.open) : !(this.road && this.road.open)) { if (!this.allHere(p, z)) break; if (z.kind === 'gate') this.finish(p); else this.reachExit(p); break; } }
     }
     if (!this.finished && !(this.road && this.road.open) && this.sparkObj) for (const z of this.zones) if (z.kind === 'lantern' && this.sparkObj.cur.p.distanceTo(new V3(z.x, z.y, z.z)) < z.r) { this.reachExit(null); this.ev('lit', z); }
+  }
+  // whoever came together leaves together: the way out waits until everybody stands there
+  allHere(p, z) {
+    if (this.mode || this.together === false) return true; const L = this.players.filter(q => !q.away && !q.bot); if (L.length < 2) return true; let n = 0; for (const q of L) { const c = q.cur.p; if (Math.hypot(c.x - z.x, c.z - z.z) < z.r + 2.6 && Math.abs(c.y - z.y) < 5) n++; }
+    if (n >= L.length) return true; if (!(this.waitT > this.time)) { this.waitT = this.time + 2.6; this.ev('waitall', p.cur.p, p.slot, [n, L.length]); } return false;
   }
   // the old finish: with a sky road it opens the road to the next level's gate, otherwise the level is done
   reachExit(p) {
@@ -1633,23 +1694,26 @@ export class World {
     if (!this.chunkMeshes) return;
     for (const m of this.chunkMeshes) { const bs = m.geometry.boundingSphere; let vis = false; for (const c of cams) { const dx = bs.center.x - c.position.x, dz = bs.center.z - c.position.z; if (dx * dx + dz * dz < (D + bs.radius) * (D + bs.radius)) { vis = true; break; } } m.visible = vis; }
   }
-  // big maps: vehicles and the small things that aren't merged into chunks stop drawing when far away (or past the fog).
+  // big maps: vehicles and the small things that aren't merged into chunks become one single mesh from some way off, and stop
+  // drawing when they are far away (or past the fog).
   // Culled objects move to layer 1, which no camera draws, so a game's own visible flags are left alone.
   cullProps(cams, D) {
-    if (((this._cullN = (this._cullN || 0) + 1) % 5) !== 1) return;
+    if (((this._cullN = (this._cullN || 0) + 1) % 5) !== 1) return; const q = this.gfx.quality;
     if (!this.cullList) {
       this.cullList = []; const box = new THREE.Box3(), sph = new THREE.Sphere();
       const meshesOf = o => { const out = []; o.traverse(c => { if (c.isMesh || c.isPoints || c.isSprite || c.isLine) out.push(c); }); return out; };
-      const add = (o, far) => { box.setFromObject(o); if (box.isEmpty()) return; box.getBoundingSphere(sph); if (sph.radius > 30) return; this.cullList.push({ o, r: sph.radius, far, ms: meshesOf(o), on: true, dx: sph.center.x - o.position.x, dz: sph.center.z - o.position.z }); };
+      const add = (o, far) => { box.setFromObject(o); if (box.isEmpty()) return; box.getBoundingSphere(sph); const r = sph.radius, e = { o, r, far: r > 30 ? 360 : Math.min(far, 45 + r * 80), near: 24 + r * 9, ms: meshesOf(o), on: 2, dx: sph.center.x - o.position.x, dz: sph.center.z - o.position.z }; if (o.userData.fine) { e.part = new Set([...meshesOf(o.userData.fine), ...meshesOf(o.userData.sw)]); e.near = 38; e.far = 260; } /* a car from afar only loses its small parts */ else if (e.ms.length > 3 && r < 30) { const l = meld(o); if (l.length) { e.low = l[0]; e.low.castShadow = r > 1.5; e.low.layers.mask = 2; o.add(e.low); } } this.cullList.push(e); };
       const vm = new Set(this.vehicles.map(v => v.mesh));
       for (const v of this.vehicles) add(v.mesh, 170);
-      for (const n of this.npcs || []) if (n.view && n.view.root) this.cullList.push({ o: n.view.root, r: 1.5, far: 120, ms: meshesOf(n.view.root), on: true, dx: 0, dz: 0 });
-      for (const c of this.root.children) { if (vm.has(c) || (this.chunkMeshes && this.chunkMeshes.includes(c)) || c.userData.noCull) continue; if (c.userData.noBatch || c.isGroup) add(c, 210); }
+      for (const n of this.npcs || []) if (n.view && n.view.root) this.cullList.push({ o: n.view.root, r: 1.5, far: 120, near: 1e9, ms: meshesOf(n.view.root), on: 2, dx: 0, dz: 0 });
+      for (const c of this.root.children) { if (vm.has(c) || (this.chunkMeshes && this.chunkMeshes.includes(c)) || c.userData.noCull) continue; if (c.userData.big !== undefined && !c.userData.room) { const bs = c.geometry.boundingSphere; if (bs && bs.radius > 0) this.cullList.push({ o: c, cell: true, x: bs.center.x, z: bs.center.z, r: bs.radius, on: 2, far: q === 'low' ? 330 : q === 'medium' ? 560 : 900 }); } else if (c.userData.noBatch || c.isGroup) add(c, 210); }
     }
     for (const e of this.cullList) {
-      const o = e.o, x = o.position.x + e.dx, z = o.position.z + e.dz, lim = Math.min(e.far, D) + e.r; let vis = false;
-      for (const c of cams) { const dx = x - c.position.x, dz = z - c.position.z; if (dx * dx + dz * dz < lim * lim) { vis = true; break; } }
-      if (vis !== e.on) { e.on = vis; for (const m of e.ms) m.layers.mask = vis ? 1 : 2; }
+      if (e.cell) { let d = 1e9; for (const c of cams) d = Math.min(d, Math.hypot(e.x - c.position.x, e.z - c.position.z) - e.r); const v = d > Math.min(e.far, D) ? 0 : d > (e.on === 2 ? 132 : 120) ? 1 : 2, G = e.o.geometry; if (v !== e.on || e.g !== G) { e.on = v; e.g = G; e.o.layers.mask = v ? 1 : 2; G.setDrawRange(0, v === 2 ? Infinity : e.o.userData.big); } continue; } // houses: from far away only their big pieces
+      const o = e.o, x = o.position.x + e.dx, z = o.position.z + e.dz, lim = Math.min(e.far, D) + e.r; let d = 1e9;
+      for (const c of cams) d = Math.min(d, Math.hypot(x - c.position.x, z - c.position.z));
+      const vis = d >= lim ? 0 : (e.low || e.part) && d > e.near + (e.on === 2 ? 4 : 0) ? 1 : 2;
+      if (vis !== e.on) { e.on = vis; for (const m of e.ms) m.layers.mask = vis === 2 || (vis === 1 && e.part && !e.part.has(m)) ? 1 : 2; if (e.low) e.low.layers.mask = vis === 1 ? 1 : 2; }
     }
   }
   visuals(dt) {
@@ -1657,16 +1721,18 @@ export class World {
     for (const d of this.devices) if (d.visual) d.visual();
     { const at = this.rtime ?? this.time; for (const f of this.anim) f(at, dt); }
     this.updateGuide(dt || 0.016);
-    if (this.hooks || this.tetherLen) this.ropeVisuals();
+    if (this.hooks || this.tetherLen || this.powers) this.ropeVisuals();
     if (this.surv) this.surv.visual(dt || 0.016, !!this.isClient);
     if (this.throws.length || this.thVis.size) this.throwVisuals(dt || 0.016);
+    if (this.party && this.partyVisuals) this.partyVisuals(dt || 0.016);
+    if (this.mode && this.mode.visual) this.mode.visual(dt || 0.016);
     for (const f of this.ropesVis) f();
     for (const c of this.checkpoints) if (c && c.flagMat) { const on = c.idx <= this.cp; c.flagMat.color.set(on ? '#ff6b57' : '#b9c2cf'); }
   }
 
   /* ---------- networking ---------- */
   snapshot(full) {
-    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | (p.grab[0] ? 2 : 0) | (p.grab[1] ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0) | (p.magOn ? 2048 : 0) | ((p.pol || 1) < 0 ? 4096 : 0) | (p.hook ? 8192 : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
+    const ps = this.players.map(p => { const s = p.cur, fl = p.flop > 0, f = (p.ground ? 1 : 0) | ((p.item > 12 ? p.aiming : p.grab[0]) ? 2 : 0) | ((p.item > 12 ? p.gunUp > 0 : p.grab[1]) ? 4 : 0) | (p.dizzy > 0 ? 8 : 0) | (p.cheer > 0 ? 16 : 0) | (fl ? 32 : 0) | ((p.emote & 3) << 6) | (p.launched > 0 ? 256 : 0) | (p.seat ? 512 : 0) | (p.swim ? 1024 : 0) | (p.magOn ? 2048 : 0) | ((p.pol || 1) < 0 ? 4096 : 0) | (p.hook ? 8192 : 0) | (p.gliding ? 16384 : 0) | (p.sz > 1 ? 32768 : 0) | (p.sz < 1 ? 65536 : 0) | (p.tow ? 131072 : 0) | (p.fxBits ? p.fxBits() : 0); const a = [p.id, r3(s.p.x), r3(s.p.y), r3(s.p.z), r3(fl ? p.flopYaw : p.facing), r3(s.h[0].x), r3(s.h[0].y), r3(s.h[0].z), r3(s.h[1].x), r3(s.h[1].y), r3(s.h[1].z), f, r3(p.vel.x), r3(p.vel.y), r3(p.vel.z), r3(p.input.pitch), r3(p.gvel.x), r3(p.gvel.z), r3(p.input.yaw)]; if (fl) { const q = p.body.rotation(); a.push(r4(q.x), r4(q.y), r4(q.z), r4(q.w)); } else if (p.seat) a.push(p.seat.v.idx, p.seat.i); return a; });
     const os = [];
     for (const o of this.sync) {
       const c = o.cur; const s = o.sent;
@@ -1695,6 +1761,7 @@ export class World {
     for (const id of [...this.ghosts.keys()]) if (!seen.has(id)) this.ghosts.delete(id);
   }
   renderClient(now, dt, delay = 0.11) {
+    if (this.client && !this.qpReady) { this.qpReady = true; this.pw.step(); } // a friend's world never moves by itself, but its camera has to find the walls
     this.isClient = true; this.rtime = null;
     const rt = now - delay;
     const pick = (buf) => { if (!buf.length) return null; if (buf.length === 1 || rt <= buf[0].t) return [buf[0], buf[0], 0]; for (let i = buf.length - 1; i > 0; i--) { if (buf[i - 1].t <= rt) { const a = buf[i - 1], b = buf[i]; if (rt >= b.t) return [b, b, 0]; return [a, b, (rt - a.t) / Math.max(1e-4, b.t - a.t)]; } } return [buf[buf.length - 1], buf[buf.length - 1], 0]; };
@@ -1702,7 +1769,8 @@ export class World {
     for (const [id, g] of this.ghosts) {
       const v = this.views.get(id); if (!v) continue; const r = pick(g.buf); if (!r) continue; const [a, b, k] = r;
       let rot = null; if (b.q) { const qq = a.q ? new Q().slerpQuaternions(a.q, b.q, k) : b.q; rot = [qq.x, qq.y, qq.z, qq.w]; }
-      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: (b.f >> 6) & 3, launched: !!(b.f & 256), sit: !!(b.f & 512), swim: !!(b.f & 1024), seat: b.seat, mag: (b.f & 2048) ? ((b.f & 4096) ? -1 : 1) : 0, hookAt: (b.f & 8192) ? this.nearHook(b.p) : null };
+      const st = { pos: new V3().lerpVectors(a.p, b.p, k), hands: [new V3().lerpVectors(a.h[0], b.h[0], k), new V3().lerpVectors(a.h[1], b.h[1], k)], yaw: b.yaw, vel: b.v, gvel: b.gv, ground: !!(b.f & 1), grab: b.f & 512 ? [!!(b.seat && b.seat[1] === 0), !!(b.seat && b.seat[1] === 0)] : [!!(b.f & 2), !!(b.f & 4)], dizzy: !!(b.f & 8), cheer: !!(b.f & 16), look: b.look, lookYaw: b.ly, flop: !!(b.f & 32), rot, emote: ((b.f >> 6) & 3) | ((b.f >> 18) & 15) << 2, fx: (b.f >>> 22) & 1023, launched: !!(b.f & 256), sit: !!(b.f & 512), room: b.seat && this.vehicles[b.seat[0]] ? this.vehicles[b.seat[0]].room || 0 : 0, swim: !!(b.f & 1024), seat: b.seat, mag: (b.f & 2048) ? ((b.f & 4096) ? -1 : 1) : 0, glide: !!(b.f & 16384), sz: b.f & 32768 ? 1.5 : b.f & 65536 ? 0.5 : 1, towAt: (b.f & 131072) && this.tows ? this.tows[id] : null, hookAt: (b.f & 8192) ? this.nearHook(b.p) : null };
+      if (this.gzv && this.gzv[id]) st.sz2 = this.gzv[id][1];
       v.update(st, dt); g.state = st;
     }
     for (const v of this.vehicles) v.visualClient(dt);
@@ -1712,11 +1780,10 @@ export class World {
     for (const p of this.players) p.destroy();
     for (const v of this.views.values()) v.dispose();
     this.views.clear(); this.players = [];
-    if (this.npcs) for (const n of this.npcs) n.view.dispose();
+    if (this.npcs) for (const n of this.npcs) n.view.dispose(); if (this.folkView) this.folkView.dispose();
     try { this.pw.free(); } catch (e) {}
   }
 }
-function tex2(w, name) { return w.M.get(name).map; }
 let CRACK = null;
 function crackTex() {
   if (CRACK) return CRACK;

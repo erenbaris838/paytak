@@ -204,7 +204,7 @@ function buildWilds(B) {
   { const K = new Kit(B, P.radio.x, P.radio.y - 0.1, P.radio.z, 0.3); K.block(9, 0.35, 9, 0, -0.2, 0, { mat: remainsMat('concrete'), k: 0.2, moss: 0.3 }); K.wall(-6, 3, -6, -5, 1.6, r, { t: 0.3, gaps: 0.3 }); K.wall(-5, -6, 4, -6, 1.3, r, { t: 0.3, seed: 2, gaps: 0.35 });
     for (let k = 0; k < 10; k++) { const a = k / 10 * PI * 2; if (k === 2 || k === 7) continue; K.mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6), remainsMat('rust'), Math.cos(a) * 8, 0.8, Math.sin(a) * 8, [r() * 0.3, 0, r() * 0.3]); }
     B.svRadio = { x: P.radio.x + 1.5, z: P.radio.z + 1.5, f: 1 }; }
-  P.cars.forEach((C, i) => { if (C.live) B.car(C.x, C.y + 1.05, C.z, C.yaw, { color: ['#5f6b45', '#7b6a4a', '#4d5f6b'][i % 3] }); else carWreck(B, C, i); });
+  P.cars.forEach((C, i) => { if (C.live) B.car(C.x, C.y + 1.05, C.z, C.yaw, { color: ['#5f6b45', '#7b6a4a', '#4d5f6b'][i % 3], model: i % 2 ? 'pickup' : 'suv' }); else carWreck(B, C, i); });
   P.boats.forEach((S, i) => B.boat(S.x, 0.35, S.z, S.yaw, { color: ['#8a9096', '#9b7b55'][i % 2] }));
   // forests, meadows, rocks
   const forest = T.forest, slope = (x, z) => Math.abs(T.at(x + 3, z) - T.at(x - 3, z)) + Math.abs(T.at(x, z + 3) - T.at(x, z - 3));
@@ -235,7 +235,7 @@ function buildWilds(B) {
   if (q !== 'low') {
     const dens = (x, z) => { const h = T.at(x, z); if (h < 1.8 || h > 60) return 0; const sl = slope(x, z); return sst(2.6, 1.2, sl) * sst(1.8, 3, h) * (1 - forest(x, z) * 0.55) * sst(60, 48, h); };
     const g = grassCarpet(T, dens, { count: q === 'high' ? 52000 : 26000, radius: q === 'high' ? 34 : 26, c1: '#3d5a21', c2: '#859b47' }); B.root.add(g); B.grassCarpet = g;
-    B.anim.push(() => { const cams = B.gfx._cams; if (cams && cams[0]) g.userData.follow(cams[0]); });
+    B.anim.push(() => { const cams = B.gfx._cams; if (cams && cams[0]) g.userData.follow(cams[0], cams.length > 1); });
   }
   // gulls over the beaches
   for (const W of P.wrecks) for (let k = 0; k < 2; k++) { const gl = gullMesh(), rr = 12 + k * 7, sp2 = 0.22 + r() * 0.15, ph = r() * 6; gl.userData.noBatch = true; B.root.add(gl); B.anim.push(t => { const a = t * sp2 + ph; gl.position.set(W.x + Math.cos(a) * rr, 14 + Math.sin(t * 0.7 + k) * 2, W.z + Math.sin(a) * rr); gl.rotation.set(0, -a, 0.35); const fl = Math.sin(t * 9 + k) * 0.5; gl.userData.wings[0].rotation.z = fl; gl.userData.wings[1].rotation.z = -fl; }); }

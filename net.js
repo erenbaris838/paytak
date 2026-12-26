@@ -3,20 +3,25 @@
 // so Quick Match and the open-room list can find them without any server of our own.
 const QS = new URLSearchParams(location.search);
 const PREFIX = 'paytak-coop-';
-export const PROTO = 14;
+export const PROTO = 15;
 export const SLOTS = 8;
 const slotId = n => 'paytak-pub2-' + n;
 // STUN servers plus PeerJS' own TURN relays (used when a direct connection is impossible)
-const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }] };
+export const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }] };
 export function genCode() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
 async function loadPeer() {
   if (window.Peer) return;
   await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js'; s.onload = res; s.onerror = () => rej(new Error('peerjs')); document.head.appendChild(s); });
 }
 const mkPeer = id => id ? new window.Peer(id, { debug: 0, config: ICE }) : new window.Peer({ debug: 0, config: ICE });
+// One message of a connection may not be longer than 16 kilobytes. Those that can be (the ones with a photo face in them, or with very many moving things) go in pieces and
+// are put together again on the other side.
+const BIG = new Set(['hello', 'welcome', 'faces', 'face', 'lobby', 'lv', 'ro', 'pho', 'ph', 'party', 'cine']), PIECE = 4000; let serial = 0;
+const pieces = raw => m => { if (m && (BIG.has(m.t) || (m.o && m.o.length > 150))) { const s = JSON.stringify(m); if (s.length > 9000) { const n = Math.ceil(s.length / PIECE), i = ++serial; for (let k = 0; k < n; k++) raw({ t: '~', i, n, k, s: s.slice(k * PIECE, (k + 1) * PIECE) }); return; } } raw(m); };
+const whole = deliver => { const P = new Map(); return m => { if (!m || m.t !== '~') { deliver(m); return; } if (!(m.n > 0 && m.n <= 160 && m.k >= 0 && m.k < m.n) || typeof m.s !== 'string' || m.s.length > PIECE) return; let q = P.get(m.i); if (!q) { if (P.size > 3) P.delete(P.keys().next().value); P.set(m.i, q = { n: m.n, got: 0, L: [] }); } if (m.n !== q.n) return; if (q.L[m.k] === undefined) { q.L[m.k] = m.s; q.got++; } if (q.got < q.n) return; P.delete(m.i); let o = null; try { o = JSON.parse(q.L.join('')); } catch (e) {} if (o) deliver(o); }; };
 function wrapConn(c) {
-  const conn = { id: c.peer + ':' + (c.connectionId || ''), onmsg: null, onclose: null, send(m) { try { if (c.open) c.send(m); } catch (e) {} }, close() { try { c.close(); } catch (e) {} } };
-  c.on('data', d => conn.onmsg && conn.onmsg(d));
+  const conn = { id: c.peer + ':' + (c.connectionId || ''), onmsg: null, onclose: null, send: pieces(m => { try { if (c.open) c.send(m); } catch (e) {} }), close() { try { c.close(); } catch (e) {} } };
+  c.on('data', whole(d => conn.onmsg && conn.onmsg(d)));
   const cl = () => { if (conn.onclose) { const f = conn.onclose; conn.onclose = null; f(); } };
   c.on('close', cl); c.on('error', cl);
   return conn;
@@ -41,17 +46,17 @@ function bcHost(name, cb) {
   ch.onmessage = e => {
     const m = e.data; if (m.to !== 'host') return;
     let c = conns.get(m.from);
-    if (m.type === 'open') { c = { id: m.from, onmsg: null, onclose: null, send: d => ch.postMessage({ to: m.from, from: 'host', type: 'data', d }), close: () => ch.postMessage({ to: m.from, from: 'host', type: 'close' }) }; conns.set(m.from, c); ch.postMessage({ to: m.from, from: 'host', type: 'opened' }); cb.conn(c); }
-    else if (m.type === 'data' && c && c.onmsg) c.onmsg(m.d);
+    if (m.type === 'open') { c = { id: m.from, onmsg: null, onclose: null, send: pieces(d => ch.postMessage({ to: m.from, from: 'host', type: 'data', d })), got: whole(d => c.onmsg && c.onmsg(d)), close: () => ch.postMessage({ to: m.from, from: 'host', type: 'close' }) }; conns.set(m.from, c); ch.postMessage({ to: m.from, from: 'host', type: 'opened' }); cb.conn(c); }
+    else if (m.type === 'data' && c) c.got(m.d);
     else if (m.type === 'close' && c) { conns.delete(m.from); c.onclose && c.onclose(); }
   };
   return { close() { try { for (const id of conns.keys()) ch.postMessage({ to: id, from: 'host', type: 'close' }); ch.close(); } catch (e) {} } };
 }
 function bcJoin(name, cb, wait = 2500) {
   const id = 'c' + Math.random().toString(36).slice(2), ch = new BroadcastChannel(name);
-  const conn = { id: 'host', onmsg: null, onclose: null, send: d => { try { ch.postMessage({ to: 'host', from: id, type: 'data', d }); } catch (e) {} }, close: () => { try { ch.postMessage({ to: 'host', from: id, type: 'close' }); } catch (e) {} } };
-  const to = setTimeout(() => cb.error('peer-unavailable'), wait);
-  ch.onmessage = e => { const m = e.data; if (m.to !== id) return; if (m.type === 'opened') { clearTimeout(to); cb.open(conn); } else if (m.type === 'data' && conn.onmsg) conn.onmsg(m.d); else if (m.type === 'close' && conn.onclose) conn.onclose(); };
+  const conn = { id: 'host', onmsg: null, onclose: null, send: pieces(d => { try { ch.postMessage({ to: 'host', from: id, type: 'data', d }); } catch (e) {} }), close: () => { try { ch.postMessage({ to: 'host', from: id, type: 'close' }); } catch (e) {} } };
+  const got = whole(d => conn.onmsg && conn.onmsg(d)), to = setTimeout(() => cb.error('peer-unavailable'), wait);
+  ch.onmessage = e => { const m = e.data; if (m.to !== id) return; if (m.type === 'opened') { clearTimeout(to); cb.open(conn); } else if (m.type === 'data') got(m.d); else if (m.type === 'close' && conn.onclose) conn.onclose(); };
   ch.postMessage({ to: 'host', from: id, type: 'open' });
   return { close() { try { conn.close(); ch.close(); } catch (e) {} } };
 }

@@ -1,7 +1,7 @@
 {
   "name": "paytak",
   "productName": "Paytak",
-  "version": "12.0.1",
+  "version": "13.0.0",
   "description": "Paytak — Wobbly Co-op Adventure",
   "author": "Miava",
   "license": "UNLICENSED",
@@ -46,7 +46,7 @@
       "publisherDisplayName": "Miava",
       "applicationId": "Paytak",
       "displayName": "Paytak – Wobbly Co-op Adventure",
-      "backgroundColor": "#9fd3f5",
+      "backgroundColor": "#12695c",
       "showNameOnTiles": false,
       "languages": [
         "en-US"

@@ -7,6 +7,7 @@
 import R from './vendor/rapier.mjs';
 import { THREE, mulberry, rbox, rockGeo } from './gfx.js';
 import './puzzles.js';
+import { bent } from './bend.js';
 const V3 = THREE.Vector3;
 const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const PORTAL_FS = 'uniform float t, on; varying vec2 vUv; void main(){ vec2 p=vUv-.5; float r=length(p)*2.; float a=atan(p.y,p.x); float s=sin(a*5.+t*3.-r*9.)*.5+.5; vec3 c=mix(vec3(1.,.82,.45),vec3(.55,.85,1.),s); c=mix(vec3(.45,.5,.6)*(.6+s*.4),c,on); float al=(1.-smoothstep(.7,1.,r))*(.35+.45*on)+(s*.2*on); gl_FragColor=vec4(c*(.7+on),al); }';
@@ -17,10 +18,10 @@ function portal(B, x, y, z, yaw, scale, getOn) {
   for (const s of [-1, 1]) { const p = new THREE.Mesh(rbox(0.7 * scale, H, 0.7 * scale, 0.08), stone); p.position.set(s * (W / 2 + 0.2), H / 2, 0); g.add(p); const cap = new THREE.Mesh(rbox(0.95 * scale, 0.35, 0.95 * scale, 0.06), stone); cap.position.set(s * (W / 2 + 0.2), H + 0.15, 0); g.add(cap); }
   const top = new THREE.Mesh(rbox(W + 1.6 * scale, 0.6 * scale, 0.8 * scale, 0.08), stone); top.position.y = H + 0.3; g.add(top);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(W * 0.48, 0.14 * scale, 12, 48), new THREE.MeshStandardMaterial({ color: '#fff6c8', emissive: '#ffcc55', emissiveIntensity: 1.8, roughness: 0.3 })); ring.position.y = H * 0.48; g.add(ring);
-  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, on: { value: 0 } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: PORTAL_FS });
+  const mat = bent(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, on: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: PORTAL_FS }));
   const disc = new THREE.Mesh(new THREE.CircleGeometry(W * 0.46, 48), mat); disc.position.y = H * 0.48; g.add(disc);
-  B.shadow(g); disc.castShadow = false; g.userData.noBatch = true; g.rotation.y = yaw; B.add(g, x, y, z);
+  B.shadow(g); disc.castShadow = false; g.userData.noBatch = true; g.rotation.y = yaw; B.add(g, x, y, z); (B.gateVis || (B.gateVis = [])).push(g);
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   for (const s of [-1, 1]) B.staticCol(R.ColliderDesc.cuboid(0.35 * scale, H / 2, 0.35 * scale), x + cy * s * (W / 2 + 0.2), y + H / 2, z - sy * s * (W / 2 + 0.2));
   B.anim.push((t, dt) => { mat.uniforms.t.value = t; const want = getOn() ? 1 : 0; mat.uniforms.on.value += (want - mat.uniforms.on.value) * Math.min(1, (dt || 0.016) * 3); ring.material.emissiveIntensity = 0.4 + mat.uniforms.on.value * 1.8; ring.rotation.z = t * 0.25;
