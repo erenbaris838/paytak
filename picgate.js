@@ -4,6 +4,7 @@ import R from './vendor/rapier.mjs';
 import { THREE } from './gfx.js';
 import { fuse } from './gadgets.js';
 import { movedAt } from './hard.js';
+import { roomDoor, gable } from './door.js';
 const PI = Math.PI, H = PI / 2, V3 = THREE.Vector3, XS = R.QueryFilterFlags.EXCLUDE_SENSORS, ASPECT = 1.6;
 
 /* ---------------- the pictures (made by .github/store/cards.py) ---------------- */
@@ -56,8 +57,10 @@ const free = (B, x, y, z, yaw, w, h, d) => !B.pw.intersectionWithShape({ x, y, z
 export function pictureOf(B, id, next) {
   if (B.picGate) return B.picGate; if (id === 'train') return B.picGate = trainPicture(B, next);
   const Z = B.zones.find(z => z.kind === 'gate') || B.zones.find(z => z.kind === 'exit'), A = AT[id] || {}, C = B.checkpoints.filter(Boolean).sort((a, b) => a.idx - b.idx), l = C[C.length - 1]; if (!Z && A.x == null) return null; let yaw = PI;
-  if (A.x != null) { const [x, y, z, a] = movedAt(B, A.x, A.y, A.z); return B.picGate = hangPicture(B, next, x, y, z, PI + a, A.w, { float: true, pitch: A.pitch, still: A.still, big: true }); }
+  if (A.x != null) { const [x, y, z, a] = movedAt(B, A.x, A.y, A.z); if (id === 'toys' && next === 'attic') return B.picGate = gable(B, next, x, y, z, PI + a); return B.picGate = hangPicture(B, next, x, y, z, PI + a, A.w, { float: true, pitch: A.pitch, still: A.still, big: true }); }
   if (l) { yaw = Math.atan2(l.x - Z.x, l.z - Z.z); const q = Math.round(yaw / H) * H; if (Math.abs(yaw - q) < 0.6) yaw = q; }
+  // from one room of the giant house into the next: a real door
+  { const D = roomDoor(B, id, next, Z, yaw); if (D) return B.picGate = D; }
   // on the ground just behind the spot that takes you on, as big as there is room for; if there is no ground it floats
   B.pw.step(); B.qpReady = true; const bx = Math.sin(yaw), bz = Math.cos(yaw), far = 0.9, x = Z.x - bx * far, z = Z.z - bz * far, hit = B.pw.castRay(new R.Ray({ x, y: Z.y + 2.4, z }, { x: 0, y: -1, z: 0 }), 5, true, XS), y0 = hit ? Z.y + 2.4 - hit.timeOfImpact : null; for (const v of B.gateVis || []) if (Math.hypot(v.position.x - Z.x, v.position.z - Z.z) < 3) v.visible = false;
   if (y0 == null) return B.picGate = hangPicture(B, next, x, Z.y + 2, z, yaw, A.w || 6.4, { float: true, big: true }); let w = A.w || 0; if (!w) { w = 4.6; for (const q of [7.4, 6.6, 5.8, 5.2]) if (free(B, x, y0 + 0.9 + q / ASPECT / 2, z, yaw, q + 0.9, q / ASPECT, 0.12)) { w = q; break; } }

@@ -25,7 +25,7 @@ export function* all(M, test, one) { yield* M.until(() => { const L = M.live.fil
 // somebody flies in an arc and lands at `to`, T seconds later
 export function toss(w, p, to, T) { const c = p.cur.p; p.releaseAll(); if (p.flop > 0) p.getUp(true); const v = { x: (to[0] - c.x) / T, y: (to[1] + 0.8 - c.y) / T + 9 * T, z: (to[2] - c.z) / T }; p.body.setLinvel(v, true); p.hands.forEach(h => h.setLinvel(v, true)); p.vel.set(v.x, v.y, v.z); p.launched = T * 0.97; p.facing = Math.atan2(v.x, v.z); p.umb = 0; p.screamed = true; w.ev('whee', c, p.slot); }
 // whoever gets lost comes back to where he stood last. out(p): is he lost? how: what one sees and hears of it
-export const lost = (M, w, out, how = 'poof') => { for (const p of M.crew) { if (p.dead || p.busy || !out(p)) continue; const c = p.cur.p; w.ev('tkl', { x: c.x, y: c.y, z: c.z }, p.slot, how); w.respawnPlayer(p); } };
+export const lost = (M, w, out, how = 'poof') => { M.out = M.wet ? p => M.wet(p) || out(p) : out; for (const p of M.crew) { if (p.dead || p.busy || !out(p) || w.tied(p)) continue; const c = p.cur.p; w.ev('tkl', { x: c.x, y: c.y, z: c.z }, p.slot, how); w.respawnPlayer(p); } };
 
 /* ---------- a slide: whoever gets on goes all the way ---------- */
 // pts: the way; o: { r: how near one has to come, v0, k: how much the slope pulls, end: what happens at the bottom }

@@ -42,6 +42,7 @@ import { Weather, WX, WX_ICON } from './weather.js';
 import { buildSkyRoad } from './skyroad.js';
 import { buildJourney } from './journey.js';
 import { wipe } from './wipe.js';
+import { HOUSE, mapHTML, pass } from './housemap.js';
 import { path } from './bend.js';
 import { CITY_WORLD } from './city.js';
 import { ISLE_WORLD, SAGA_WORLD } from './isle.js';
@@ -81,7 +82,7 @@ LEVELS.push(ENDLESS); const ENDLESS_N = LEVELS.length - 1;
 const $ = s => document.querySelector(s);
 const LANGS = window.PAYTAK_LANGS;
 const QS = new URLSearchParams(location.search);
-const VERSION = '13.0.0';
+const VERSION = '13.1.0';
 // Paytak is free everywhere; shared results point to its (free) Microsoft Store page
 const STORE_URL = 'https://apps.microsoft.com/detail/9P7QDRHNJV98';
 const store = {
@@ -144,7 +145,7 @@ loadHumans();
 async function boot() {
   canvas = $('#view');
   $('#loadTxt').textContent = t('loading');
-  try { gfx = new Gfx(canvas); gfx.heads = cam => { const w = App.world; if (w) for (const L of App.locals) { const v = w.views.get(L.id); if (v && v.mask) v.mask(!!cam && cam === L.cam && (L.fpk || 0) > 0.5); } }; } catch (e) { $('#loadTxt').textContent = 'WebGL is not available on this device.'; return; }
+  try { gfx = new Gfx(canvas); gfx.heads = cam => { const w = App.world; if (w) for (const L of App.locals) { const v = w.views.get(L.id); if (!v) continue; const own = !!cam && cam === L.cam; if (v.mask) v.mask(own && (L.fpk || 0) > 0.5); if (v.label) v.label.material.visible = !own; if (App.locals.length > 1) { const h = own && !!L.near; if (h || v.nh) { v.inner.visible = !h; v.nh = h; } } } }; /* (nobody needs his own name above his head, or his own back in the camera) */ } catch (e) { $('#loadTxt').textContent = 'WebGL is not available on this device.'; return; }
   gfx.weather = new Weather(gfx); gfx.weather.capture(); gfx.weather.onThunder = d => setTimeout(() => { if ((settings.wxVol ?? 1) > 0.05) sfx('thunder'); }, d);
   env.gfx = gfx; cine = new Cine(env);
   partyUI = new PartyUI({ gfx, t, esc, dev: devKind, pick, say, shake, shakeAll, toast, viewOf: viewOfSlot, isLocal: isLocalSlot, sfx: (a, p, s, k) => sfx(a, p, s, k), nameOf: slotName, colorOf: s => { const r = App.roster.find(q => q.slot === s); return r ? r.color : '#ffffff'; }, big: s => bigText(s), near: v => Math.min(...App.locals.map(L => { const q = App.world && App.world.views.get(L.id); return q ? q.root.position.distanceTo(v) : 1e9; })), closet: () => newClothes(), hair: () => newClothes(1), night: () => { if (cine && !cine.active) cine.fade('#05060c', 1, 0.35).then(() => cine.fade('#05060c', 0, 0.9)); } });
@@ -219,7 +220,7 @@ function makeWorld(def, client) {
   if (!QS.has('nohard')) harden(w, def.id);
   if ((def.story || def.free) && !def.world && !def.noRoad) { const o = { id: def.id, next: roadNextKey(def) }; if (!buildJourney(w, o)) buildSkyRoad(w, o); if (!def.puzzle) { buildSides(w, def.id); if (!QS.has('nofill')) buildFill(w, def.id); } }
   if (!QS.has('nohard')) harden(w, def.id);   // (where the last step came with the road)
-  if (w.nextId) pictureOf(w, def.id, w.nextId); if (w.prevId && def.begin !== 'fall') pictureBack(w, w.prevId); tidyPictures([w.nextId + '.big', w.prevId]);
+  if (w.nextId) pictureOf(w, def.id, w.nextId); if (w.prevId && def.begin !== 'fall' && !HOUSE.includes(def.id)) pictureBack(w, w.prevId); tidyPictures([w.nextId + '.big', w.prevId]); if (HOUSE.includes(def.id)) setTimeout(() => { if (App.world === w) pass.warm([def.id, w.nextId]); }, 4000);
   if (def.wind !== false && !def.world && !def.photo && !QS.has('straight') && def !== MENU_LEVEL && def !== PROLOGUE) w.windUp(def.id, def.wind);
   w.grass(QS.has('nograss') ? 0 : { high: 13, medium: 8, low: 3 }[gfx.quality] ?? 8);
   if (!QS.has('nobatch')) w.batchStatic();
@@ -259,7 +260,7 @@ function warmTick(rendered) {
   if (!warm.until && warm.frames && rendered && --warm.frames === 0) { const fs = warm.then; warm.then = []; fs.forEach(f => { try { f(); } catch (e) {} }); }
 }
 function goMenu() {
-  svSave(); wipe.end();
+  svSave(); wipe.end(); pass.end();
   if (cine && cine.active) cine.finish(true);
   const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; $('#credits').hidden = true; if (App.chatting) closeChat();
   leaveNet(); App.mode = 'menu'; App.level = -1; App.done = false; App.paused = false; $('#done').hidden = true;
@@ -279,7 +280,7 @@ function startLevel(n, o = {}) {
   if (LEVELS[n].party === 'duo') App.runSeed = 1 + Math.floor(Math.random() * 99999);
   if (cine && cine.active) cine.finish(true);
   App.fromWorld = o.fromWorld ?? null; App.race = null; engineSet(null);
-  App.level = n; App.done = false; App.paused = false; $('#done').hidden = true;
+  App.level = n; App.done = false; App.paused = false; $('#done').hidden = true; if (LEVELS[n].id === HOUSE[0] && !o.cp && !o.seamless) progress.hrun = null;
   if (App.mode !== 'client') App.faces[1] = App.roster.some(r => r.id === 1 && r.kind === 'local') ? myFace : App.faces[1];
   const def = LEVELS[n], w = makeWorld(def, false); if (!def.survival) w.initParty();
   w.wx = o.wx || chooseWeather(def); if (App.trip && !def.world && w.wx !== 'storm') { w.wxLater = w.wx; w.wx = 'clear'; } else if (def.wxThen && w.wx === 'rain') [w.wxLater, w.wxAt] = def.wxThen; w.wxAuto = !!def.world && !App.shot; if (def.world) w.wxPool = w.festive ? ['snow', 'snow', 'snow', 'cloudy', 'clear', 'snow', 'cloudy'] : null; gfx.weather.set(w.wx, true);
@@ -295,7 +296,7 @@ function startLevel(n, o = {}) {
   if (!def.world && !def.run && !def.party) progress.last = n; if ((def.story || def.puzzle) && App.mode !== 'client') progress.cp = { lv: n, cp }; saveProgress();
   if (def.tale) { const pw = def.pow || 'hop'; w.powersFix = pw; for (const p of w.players) p.pwid = pw; for (const L of App.locals) L.selfie = false; w.saga.start(0, (o.ph ?? o.cp) | 0); }
   if (def.saga) { const q = o.saga || progress.saga || { m: 0, p: 0 }; for (const L of App.locals) L.selfie = false; w.saga.start(Math.min(q.m | 0, MISSIONS.length - 1), q.m < MISSIONS.length ? q.p | 0 : 0); }
-  { if (App.trip) App.trip.title = n; else if (!def.saga) showTitle(n); unfade(); grabMouse(); }
+  { if (App.trip) App.trip.title = n; else if (!def.saga && !pass.on) showTitle(n); unfade(); grabMouse(); }
 }
 // friends in the giant house hang on one rope
 function tieUp(w, def) { if (bondOK(def) && !w.tetherLen) new Bond(w, () => settings.bond !== false); }
@@ -318,13 +319,13 @@ function clientStartLevel(n, roster, cp = 0) {
   for (const r of App.roster) w.addView(infoOf(r, true));
   if (def.party && def.party !== 'duo') makeMode(w, def, {}); else if (def.party) duoHello(w); if (!def.world) { w.guide = !!settings.hints; if (!def.photo && !def.adventure && !def.party) w.placeCoins(); if (w.hadGolds) w.hadGolds((progress.gold || {})[def.id] || []); }
   setupLocals(); if (def.begin === 'fall' && !cp) beginFall();
-  App.levelTime = 0; App.screen = 'game'; hideUI(); if (App.trip) App.trip.title = n; else if (!def.saga) showTitle(n); musicPlay(def.music); if (def.tunes) musicLoad(def.tunes); unfade();
+  App.levelTime = 0; App.screen = 'game'; hideUI(); if (App.trip) App.trip.title = n; else if (!def.saga && !pass.on) showTitle(n); musicPlay(def.music); if (def.tunes) musicLoad(def.tunes); unfade();
   if (!touch.on) requestLock();
 }
 /* ---------------- once per frame: whoever is talking, and weather that comes later ---------------- */
 function sceneTick(dt) { voice.update(App.paused && App.screen === 'pause' ? 0 : dt); const w = App.world; if (w && w.wxLater && App.levelTime > (w.wxAt || 26)) { w.wx = w.wxLater; w.wxLater = null; w.ev('wx', null, -1, WX.indexOf(w.wx)); } }
 const grabMouse = () => { if (App.locals.some(l => l.dev === 'km' || l.dev === 'any') && !touch.on) requestLock(); };
-function unfade() { whenWarm(() => { if (wipe.busy) { const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; wipe.reveal(); return; } const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }); }
+function unfade() { whenWarm(() => { if (pass.on) { const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; wipe.end(); pass.reveal(); return; } if (wipe.busy) { const f = $('#fade'); f.style.transition = 'none'; f.style.opacity = 0; f.hidden = true; wipe.reveal(); return; } const f = $('#fade'); if (!f.hidden && +getComputedStyle(f).opacity > 0) cine.fade(f.style.background || '#fff', 0, 0.7); }); }
 /* ---------------- story flow: intros, outros, prologue, finale ---------------- */
 function cineStart(k) { App.screen = 'cine'; voice.load(); exitLock(); showTouch(false); $('#guide').hidden = true; if (App.mode === 'host') broadcast({ t: 'cine', k, n: App.level }); }
 function cineEnd() { if (App.mode === 'host') broadcast({ t: 'cineEnd' }); }
@@ -366,13 +367,13 @@ function setupLocals() {
 // a level that starts in the sky: the camera looks down until you have landed
 function beginFall() { for (const L of App.locals) { L.dive = 1; L.pitch = -0.86; L.dist = L.cd = 7.4; } }
 function showTitle(n) {
-  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc([CHAIN.includes(L.id) ? t('level', { n: CHAIN.indexOf(L.id) + 1 }) : '', L.party ? t('partyTag') : L.world ? t('worldTag') : L.photo ? '📸 ' + t('photoTag') : L.puzzle ? '🧩 ' + t('puzzleTag') : ''].filter(Boolean).join(' · ') || t('bonus'))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
+  const L = LEVELS[n], el = $('#title'); el.innerHTML = L.run ? `<small>${esc(L.run === 'daily' ? '#' + dailyNo(App.runSeed) + ' · ' + t('dailySub') : t('endlessSub'))}</small>${esc(t('lv_' + L.id))}` : `<small>${esc([CHAIN.includes(L.id) ? HOUSE.includes(L.id) ? t('roomNo', { n: HOUSE.indexOf(L.id) + 1, m: HOUSE.length }) : t('level', { n: CHAIN.indexOf(L.id) + 1 }) : '', L.party ? t('partyTag') : L.world ? t('worldTag') : L.photo ? '📸 ' + t('photoTag') : L.puzzle ? '🧩 ' + t('puzzleTag') : ''].filter(Boolean).join(' · ') || t('bonus'))}</small>${esc(t('lv_' + L.id))}`; el.classList.add('show');
   clearTimeout(showTitle.t); showTitle.t = setTimeout(() => el.classList.remove('show'), 3200);
   if (LEVELS[n].id === 'magnet') setTimeout(() => { if (App.world && App.world.magnetic && !App.shot) toast(t('h_mag', { k: devKind() === 'gp' ? 'Y' : devKind() === 'touch' ? '🧲' : 'R' }), 6000); }, 3400);
 }
 // the levels form one long journey: each level's sky road ends at a gate into the next one
 // the way through the game: first the giant house, then the pictures one walks into. The islands of the older versions are still there, on a page of their own
-const HOUSE = ['t1', 't2', 'shade', 'tube', 'cook', 'attic', 'home', 'toys', 'house'], PICS = ['frame', 'sideways', 'copies', 'scissors', 'portals', 'nested', 'selfie', 'gallery'], CHAIN = [...HOUSE, ...PICS], OLD = ['drop', 'meadow', 'windmill', 'train', 'temple', 'castle', 'chroma', 'storm', 'laser', 'lighthouse', 'park', 'chase', 'rhythm', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
+const PICS = ['frame', 'sideways', 'copies', 'scissors', 'portals', 'nested', 'selfie', 'gallery'], CHAIN = [...HOUSE, ...PICS], OLD = ['drop', 'meadow', 'windmill', 'train', 'temple', 'castle', 'chroma', 'storm', 'laser', 'lighthouse', 'park', 'chase', 'rhythm', 'magnet', 'ropes', 'gauntlet', 'sky', 'lava', 'moon', 'pirate', 'snow', 'clock'];
 const chainOf = id => OLD.includes(id) ? OLD : CHAIN;
 function chainNext(i) { const id = LEVELS[i] && LEVELS[i].id, c = chainOf(id), k = c.indexOf(id); if (k < 0) return -1; const to = k + 1 < c.length ? c[k + 1] : c === OLD ? CHAIN[0] : null; return to ? LEVELS.findIndex(L => L.id === to) : -1; }
 function stationOf(id) { return STATIONS.findIndex(s => s.lv === id); }
@@ -426,7 +427,17 @@ function tripCam(dt) {
   else if (T.hid) { T.hid = false; show(true); if (B && !fall) { sfx('outPic', B.c); gfx.fx.sparkle(B.c.clone().addScaledVector(B.n, 0.5), 26, '#fff2a8'); if (App.mode !== 'client') for (const p of w.players) { const s = w.spawnPoint(w.cp, p.slot), c = p.body.translation(), T1 = B.high ? 0.78 : 0.58, v = { x: (s.x - c.x) / T1, y: (s.y - 0.5 - c.y) / T1 + 9 * T1, z: (s.z - c.z) / T1 }; p.body.setLinvel(v, true); p.hands.forEach(h => h.setLinvel(v, true)); p.vel.set(v.x, v.y, v.z); p.launched = 0.5; p.facing = Math.atan2(v.x, v.z); } } }
   if (T.title != null && T.t > 0.55) { showTitle(T.title); T.title = null; } if (T.t > 1.95) { App.trip = null; L.tripT = null; }
 }
+// the rooms of the house hang together: no result page and no menu in between. How it went is told on the way into the next room
+function houseNext(awards) {
+  if (App.done || App.shot) return; App.done = true; App.doneT = 99; const def = LEVELS[App.level], id = def.id, w = App.world, tm = App.levelTime, nx = chainNext(App.level), to = nx >= 0 ? LEVELS[nx].id : null, inside = HOUSE.includes(to), res = award() || [], run = progress.hrun || (progress.hrun = { t: {}, f: 0 });
+  sfx('finish'); for (const v of w.views.values()) gfx.fx.confetti(v.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 50); run.t[id] = Math.round(tm); run.f += myFalls2();
+  if (App.mode !== 'client') { if (!progress.best[id] || tm < progress.best[id]) progress.best[id] = Math.round(tm); if (nx >= 0) progress.cp = { lv: nx, cp: 0 }; } saveProgress();
+  const all = HOUSE.every(q => run.t[q] != null), sum = HOUSE.reduce((n, q) => n + (run.t[q] || 0), 0), who = App.roster.filter(r => !r.away && !r.mate), end = inside ? null : { t: t('houseDone'), s: all ? t('houseSum', { t: fmtTime(sum), n: run.f }) : '', go: App.mode === 'client' ? '' : t('cont') };
+  setTimeout(() => { if (App.world !== w || App.screen === 'menu') return; $('#awards').hidden = true; passTo(id, inside ? to : null, { end, chips: res.map(([k, on, s]) => [ic(k), s, on]), aw: who.length > 1 ? awardHTML(awards) : '' }, () => { if (App.mode === 'client' || App.world !== w || nx < 0) return; startLevel(nx, { intro: false, seamless: true }); }); }, 900);
+}
+function passTo(from, to, o, then) { const k = HOUSE.indexOf(to); wipe.end(); sfx('whee'); pass.go(Object.assign({ from, to, room: to ? t('roomNo', { n: k + 1, m: HOUSE.length }) : '', name: to ? t('lv_' + to) : '', colors: App.roster.filter(r => !r.away && !r.mate).map(r => r.color) }, o), then); }
 function levelDone(awards) {
+  if (LEVELS[App.level] && HOUSE.includes(LEVELS[App.level].id) && App.fromWorld == null) { houseNext(awards); return; }
   if (LEVELS[App.level] && LEVELS[App.level].run) { runDone(); return; }
   if (App.world && (App.world.road || App.world.picGate)) { seamlessNext(); return; }
   if (App.done || App.shot) return; App.done = true; App.doneT = awards && awards.length ? 9 : 6;
@@ -444,9 +455,13 @@ function levelDone(awards) {
 function showAwards(list) {
   const box = $('#awards'); if (!list || !list.length) { box.hidden = true; return; }
   const who = slot => App.roster.find(r => r.slot === slot) || null;
-  box.innerHTML = list.slice(0, 3).map(([slot, id, v], i) => { const r = who(slot); const name = r ? r.name : t('player', { n: slot + 1 });
-    return `<div class="aw" style="animation-delay:${0.5 + i * 0.35}s"><span class="ic">${AW_ICON[id] || '🏅'}</span><span class="dot" style="background:${r ? r.color : '#ccc'}"></span><div>${esc(t('aw_' + id))}<small>${esc(name)} · ${esc(t('awv_' + id, { n: v }))}</small></div></div>`; }).join('');
+  box.innerHTML = awardHTML(list);
   box.hidden = false;
+}
+function awardHTML(list) {
+  const who = slot => App.roster.find(r => r.slot === slot) || null;
+  return (list || []).slice(0, 3).map(([slot, id, v], i) => { const r = who(slot); const name = r ? r.name : t('player', { n: slot + 1 });
+    return `<div class="aw" style="animation-delay:${0.5 + i * 0.35}s"><span class="ic">${AW_ICON[id] || '🏅'}</span><span class="dot" style="background:${r ? r.color : '#ccc'}"></span><div>${esc(t('aw_' + id))}<small>${esc(name)} · ${esc(t('awv_' + id, { n: v }))}</small></div></div>`; }).join('');
 }
 function afterDone() {
   $('#done').hidden = true; $('#awards').hidden = true; $('#done').style.top = '';
@@ -800,11 +815,11 @@ function playEvent(e) {
   else if (!quiet || ['jump', 'land', 'grab', 'bonk', 'getup', 'boing'].includes(e.type)) sfx(snd, p, Math.max(0, e.s || 0), e.type === 'tame' ? 1 : e.type === 'pet' ? 2 : typeof e.k === 'number' ? e.k : 1);
   const fx = gfx.fx, v3 = new THREE.Vector3(e.x, e.y, e.z), view = viewOfSlot(e.s);
   switch (e.type) {
-    case 'jump': fx.puff(v3.clone().setY(e.y - 0.65), 4, '#ffffff', 1.0, 0.09); fx.dust(v3.clone().setY(e.y - 0.66), 3, dustCol(), 0.8, 0.09); break;
-    case 'land': fx.puff(v3.clone().setY(e.y - 0.65), 6, '#ffffff', 1.8, 0.12); fx.dust(v3.clone().setY(e.y - 0.66), 6, dustCol(), 1.6, 0.13); if ((e.k ?? 0) > 0.6) fx.bits(v3.clone().setY(e.y - 0.66), 8, grassCols()); break;
-    case 'bonk': fx.puff(v3.clone().setY(e.y - 0.65), 12, '#ffffff', 2.6, 0.16); fx.dust(v3.clone().setY(e.y - 0.66), 10, dustCol(), 2.4, 0.16); fx.bits(v3.clone().setY(e.y - 0.66), 14, grassCols()); fx.stars(v3.clone().setY(e.y + 0.9), 6); shake(e.s, 0.5); break;
+    case 'jump': if (!inRoom()) fx.puff(v3.clone().setY(e.y - 0.65), 4, '#ffffff', 1.0, 0.09, true); fx.dust(v3.clone().setY(e.y - 0.66), 3, dustCol(), 0.8, 0.09); break;
+    case 'land': fx.puff(v3.clone().setY(e.y - 0.65), inRoom() ? 2 : 6, '#ffffff', 1.8, 0.12, true); fx.dust(v3.clone().setY(e.y - 0.66), inRoom() ? 4 : 6, dustCol(), 1.6, 0.13); if ((e.k ?? 0) > 0.6 && !inRoom()) fx.bits(v3.clone().setY(e.y - 0.66), 8, grassCols()); break;
+    case 'bonk': fx.puff(v3.clone().setY(e.y - 0.65), 12, '#ffffff', 2.6, 0.16, true); fx.dust(v3.clone().setY(e.y - 0.66), 10, dustCol(), 2.4, 0.16); if (!inRoom()) fx.bits(v3.clone().setY(e.y - 0.66), 14, grassCols()); fx.stars(v3.clone().setY(e.y + 0.9), 6); shake(e.s, 0.5); break;
     case 'flop': fx.dust(v3.clone().setY(e.y - 0.5), 6, dustCol(), 1.4, 0.12); if (e.k) say(view, pick('flopTxt', 4)); shake(e.s, 0.18); break;
-    case 'getup': fx.puff(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1, 0.1); break;
+    case 'getup': fx.puff(v3.clone().setY(e.y - 0.6), 4, '#ffffff', 1, 0.1, true); break;
     case 'shout': say(view, t('shout' + ((e.k | 0) % 8))); break;
     case 'emote': say(view, ['', '👋', '🎶', '😂'][e.k | 0] || '', 1.2); if (e.k === 2) fx.sparkle(v3, 10, '#ffd6f0'); break;
     case 'scream': say(view, 'AAAAA!', 1.3); break;
@@ -1009,6 +1024,7 @@ function viewOfSlot(slot) { const w = App.world; if (!w || slot == null) return 
 function slotName(s) { const r = App.roster.find(q => q.slot === s); return r ? r.name || t('player', { n: r.slot + 1 }) : '?'; }
 function say(view, text, dur) { if (view && text && !App.shot) view.say(text, dur); }
 function pick(key, n) { return t(key + Math.floor(Math.random() * n)); }
+const inRoom = () => ['attic', 'kitchen', 'parlor', 'nursery', 'hearth', 'room'].includes(gfx.themeName);   // no grass on these floors, and less dust
 function dustCol() { const th = gfx.themeName; return th === 'dusk' ? '#b7a9c9' : th === 'sunset' ? '#e2b99a' : '#d9c8a8'; }
 function grassCols() { const T = gfx.theme; return [T.grass, T.grass2, '#9bd46e']; }
 function shake(slot, k) { const r = App.roster.find(x => x.slot === slot); const L = r && App.locals.find(l => l.id === r.id); if (L) { L.shake = Math.max(L.shake || 0, k); haptic(L, k); } }
@@ -1255,7 +1271,7 @@ function updateCameras(dt) {
     { const wy = w.waterAt(L.cam.position); if (wy != null && L.cam.position.y < wy + 0.4) L.cam.position.y = wy + 0.4; }
     if (lift) L.cam.lookAt(L.cam.position.x + Math.sin(cyaw) * Math.cos(lift), L.cam.position.y + Math.sin(lift), L.cam.position.z + Math.cos(cyaw) * Math.cos(lift)); else L.cam.lookAt(_t); const eyeK = eyeStep(L, v, vm, dt, sb === 0 && !gzH && !App.trip && !w.finished && !(L.ph && L.ph.k > 0.02), vm && seat.v.kind);
     // squeezed against a wall the camera would sit inside your own back: then you are not drawn
-    if (App.locals.length === 1) { const c = L.cam.position, near = !vm && !inEye && !(eyeK > 0.02) && Math.hypot(c.x - p.x, c.z - p.z) < (L.near ? 0.92 : 0.80) * ks && c.y > p.y - 0.9 * ks && c.y < p.y + 1.45 * ks; if (near !== !!L.near) { L.near = near; v.inner.visible = !near; } } else if (L.near) { L.near = false; v.inner.visible = true; }
+    { const c = L.cam.position, near = !vm && !inEye && !(eyeK > 0.02) && Math.hypot(c.x - p.x, c.z - p.z) < (L.near ? 0.92 : 0.80) * ks && c.y > p.y - 0.9 * ks && c.y < p.y + 1.45 * ks; if (near !== !!L.near) { L.near = near; if (App.locals.length === 1) v.inner.visible = !near; } }
     // speed kick + shake
     const pl = w.players.find(q => q.id === L.id), sp = pl ? pl.vel.length() : (w.ghosts.get(L.id)?.state?.vel?.length() || 0);
     if (L.dive > 0) { const vy = pl ? pl.vel.y : w.ghosts.get(L.id)?.state?.vel?.y || 0; if (p.y < 13 || w.cp > 0) { L.dive -= dt * 0.7; const k = Math.min(1, dt * 2.6); L.pitch += (-0.24 - L.pitch) * k; L.dist += (5.6 - L.dist) * k; } if (vy < -9 && App.screen === 'game') { L.wsp = (L.wsp || 0) + dt * 46; while (L.wsp > 1) { L.wsp--; const a = Math.random() * 6.28, r = 1.6 + Math.random() * 5.5; gfx.fx.emit({ p: new THREE.Vector3(p.x + Math.cos(a) * r, p.y - 4 - Math.random() * 9, p.z + Math.sin(a) * r), v: new THREE.Vector3(0, -3, 0), life: 0.55, size: 0.05 + Math.random() * 0.06, col: '#ffffff', drag: 0, k: 1, al: 0.75 }); } } }
@@ -1429,6 +1445,7 @@ function hostMsg(conn, m) {
     conn.send({ t: 'pong', c: m.c });
   } else if (m.t === 'chat') {
     const r = App.roster.find(x => x.conn === conn); if (!r) return;
+    if (m.q != null) { const i = m.q | 0; if (qSay(i)) { broadcast({ t: 'chat', id: r.id, q: i }); showChat(r.id, qSay(i)); } return; } if (App.pub) return;
     const txt = String(m.s || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80); if (!txt) return;
     broadcast({ t: 'chat', id: r.id, s: txt }); showChat(r.id, txt);
   }
@@ -1479,7 +1496,7 @@ function clientMsg(m) {
   else if (m.t === 'faces' && m.f && typeof m.f === 'object') { for (const k in m.f) setFace(+k, m.f[k]); }
   else if (m.t === 'face') setFace(m.id, m.f); else if (m.t === 'lk' && m.look && typeof m.look === 'object') wear1(m.id | 0, m.look);
   else if (m.t === 'pong') { App.rtt = Math.round(performance.now() - m.c); showNet(); }
-  else if (m.t === 'chat') showChat(m.id, String(m.s || '').slice(0, 80));
+  else if (m.t === 'chat') { if (m.q != null) showChat(m.id, qSay(m.q | 0)); else if (!App.pub) showChat(m.id, String(m.s || '').slice(0, 80)); }
   else if (m.t === 'cine') {
     if (!STORY) { if (cine.active) skipCine(); } else if (m.k === 'prologue') playPrologue(null); else if (String(m.k).startsWith('after:') && SCENES[m.k.slice(6)]) { const S = SCENES[m.k.slice(6)]; if (!cine.active) cine.fade('#ffffff', 1, 0.3).then(() => playScene(S, m.k, null)); }
   }
@@ -1549,8 +1566,11 @@ function initChat() {
   });
   inp.addEventListener('blur', () => { if (App.chatting) closeChat(); });
 }
-function openChat() { App.chatting = true; const box = $('#chat'); box.classList.add('open'); const inp = $('#chatin'); inp.hidden = false; exitLock(); setTimeout(() => inp.focus(), 0); }
-function closeChat() { const inp = $('#chatin'); inp.hidden = true; $('#chat').classList.remove('open'); setTimeout(() => { App.chatting = false; }, 50); if (App.screen === 'game') grabMouse(); }
+// with strangers there is nothing to type: eight things to say, and everybody reads them in their own language
+const qSay = i => (t('qsay').split('|')[i] || ''), qOnly = () => App.pub && (App.mode === 'host' || App.mode === 'client');
+function sendQuick(i) { if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'chat', q: i }); return; } const id = App.locals[0] ? App.locals[0].id : 1; if (App.mode === 'host') broadcast({ t: 'chat', id, q: i }); showChat(id, qSay(i)); }
+function openChat() { App.chatting = true; const box = $('#chat'); box.classList.add('open'); if (qOnly()) { const q = $('#chatq'); q.innerHTML = t('qsay').split('|').map((x, i) => `<button data-q="${i}"><b>${i + 1}</b> ${esc(x)}</button>`).join(''); q.hidden = false; exitLock(); q.onclick = e => { const b = e.target.closest('[data-q]'); if (b) { closeChat(); sendQuick(+b.dataset.q); } }; return; } const inp = $('#chatin'); inp.hidden = false; exitLock(); setTimeout(() => inp.focus(), 0); }
+function closeChat() { const inp = $('#chatin'); inp.hidden = true; $('#chatq').hidden = true; $('#chat').classList.remove('open'); setTimeout(() => { App.chatting = false; }, 50); if (App.screen === 'game') grabMouse(); }
 function sendChat(s) {
   if (App.mode === 'client') { if (App.hostConn) App.hostConn.send({ t: 'chat', s }); return; }
   const id = App.locals[0] ? App.locals[0].id : 1;
@@ -1694,15 +1714,15 @@ function goalList(L, w) { const id = L.id, M = (progress.medals || {})[id] | 0, 
 function levelsScreen(mode) {
   App.screen = 'levels'; App.menuPage = 'levels'; const unlocked = mode === 'solo' ? progress.unlocked : Math.max(progress.unlocked, 1), list = [...CHAIN, ...OLD].map(id => ({ L: LEVELS.find(q => q.id === id), i: LEVELS.findIndex(q => q.id === id), k: chainOf(id).indexOf(id) + 1 })).filter(q => q.L), F = KINDS; { const c = progress.cp && LEVELS[progress.cp.lv], h = c && list.find(q => q.L === c); if (App.lbSeen !== (c && c.id) && h && kindOf(c) !== 'old') lbFilter = kindOf(c); App.lbSeen = c && c.id; }
   const card = q => { const id = q.L.id, lock = !levelOpen(q.L, q.i, q.k - 1, unlocked), here = progress.cp && progress.cp.lv === q.i, M = (progress.medals || {})[id] | 0; return `<button class="lc${lock ? ' lock' : ''}" data-i="${q.i}" style="--c:${LV_COLORS[q.k % LV_COLORS.length]}"${here ? ' data-focus' : ''}><span class="e">${LV_ICON[id] || '🏝️'}</span><img src="cards/${id}.webp" alt="" loading="lazy" onerror="this.remove()">${here ? `<span class="pin">${esc(t('youHere'))}</span>` : ''}<span class="md">${medals(M)}</span>${lock ? `<span class="lk">${ic('lock')}</span>` : ''}<b><i>${q.k}</i>${esc(t('lv_' + id))}</b></button>`; };
-  const shown = list.filter(q => kindOf(q.L) === lbFilter), total = list.length * 3, have = list.map(q => q.L.id).reduce((n, id) => n + bits((progress.medals || {})[id] | 0), 0);
-  ui.className = ''; ui.innerHTML = `<div class="lb"><header><button class="rb" id="bBack" aria-label="${esc(t('back'))}">${ic('back')}</button><h2>${esc(t('levels'))}</h2><div class="fl">${F.map(([k, n]) => `<button data-f="${k}" class="${k === lbFilter ? 'sel' : ''}">${esc(t(n))}</button>`).join('')}</div><span class="sp"></span>${STORY && mode !== 'local' ? `<button class="rb" id="bPro" title="${esc(t('prologue'))}" aria-label="${esc(t('prologue'))}">${ic('film')}</button>` : ''}<span class="chip2">${ic('trophy')} ${have} / ${total}</span><span class="chip2">${ic('star', 'f')} ${starTotal(progress)}</span></header><div class="lg">${shown.map(card).join('')}</div><aside class="ld" id="ld" hidden></aside></div>`; ui.hidden = false;
-  const ld = $('#ld'); let cur = -1; const here = i => { const c = progress.cp; return !!(c && c.lv === i && c.cp > 0); }, go = (n, fresh) => { const o = !fresh && here(n) ? { cp: progress.cp.cp } : {}; if (mode === 'solo') startSolo(() => startLevel(n, o)); else { if (mode === 'host') App.lobbyLevel = n; startLevel(n, o); } };
-  const pick = el => { const i = +el.dataset.i; if (i === cur) return; cur = i; const L = LEVELS[i], lock = el.classList.contains('lock'); ui.querySelectorAll('.lc.on').forEach(x => x.classList.remove('on')); el.classList.add('on'); ld.style.setProperty('--c', el.style.getPropertyValue('--c')); ld.hidden = false; ld.innerHTML = `<div class="pic"><span>${LV_ICON[L.id] || '🏝️'}</span><img src="cards/${L.id}.webp" alt="" onerror="this.remove()"></div><div class="in"><small class="tg">${esc(t(KINDS.find(q => q[0] === kindOf(L))[1]))}</small><h3>${esc(t('lv_' + L.id))}</h3>${goalList(L)}${lock ? `<div class="small" style="text-align:left">${ic('lock')} ${esc(t('lvLocked'))}</div>` : here(i) ? btn('bGo', ic('play') + esc(t('cont')), 'primary') + btn('bNew', esc(t('restart'))) : btn('bGo', ic('play') + esc(t('playIt')), 'primary')}</div>`; on('#bGo', () => go(i)); on('#bNew', () => go(i, true)); };
-  let tap = false; ui.querySelectorAll('.lc').forEach(el => { el.addEventListener('pointerdown', e => { tap = e.pointerType === 'touch'; }); el.addEventListener('mouseenter', () => { if (!tap) pick(el); }); el.addEventListener('focus', () => { if (!tap) pick(el); }); });
-  on('.lc', (e, el) => { const same = +el.dataset.i === cur; pick(el); if (el.classList.contains('lock')) { sfx('nopw'); return; } if (!tap || same) go(+el.dataset.i); });
-  on('.fl button', (e, el) => { lbFilter = el.dataset.f; levelsScreen(mode); }); on('#bPro', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } playPrologue(() => startLevel(LEVELS.findIndex(L => L.id === CHAIN[0]))); });
+  const house = lbFilter === 'house', shown = list.filter(q => kindOf(q.L) === lbFilter), total = list.length * 3, have = list.map(q => q.L.id).reduce((n, id) => n + bits((progress.medals || {})[id] | 0), 0);
+  ui.className = ''; ui.innerHTML = `<div class="lb"><header><button class="rb" id="bBack" aria-label="${esc(t('back'))}">${ic('back')}</button><h2>${esc(t('levels'))}</h2><div class="fl">${F.map(([k, n]) => `<button data-f="${k}" class="${k === lbFilter ? 'sel' : ''}">${esc(t(n))}</button>`).join('')}</div><span class="sp"></span>${STORY && mode !== 'local' ? `<button class="rb" id="bPro" title="${esc(t('prologue'))}" aria-label="${esc(t('prologue'))}">${ic('film')}</button>` : ''}<span class="chip2">${ic('trophy')} ${have} / ${total}</span><span class="chip2">${ic('star', 'f')} ${starTotal(progress)}</span></header><div class="lg${house ? ' hous' : ''}">${house ? mapHTML(shown.map(q => ({ id: q.L.id, i: q.i, k: q.k, name: t('lv_' + q.L.id), here: !!(progress.cp && progress.cp.lv === q.i), done: !!progress.best[q.L.id], md: medals((progress.medals || {})[q.L.id] | 0) })), { soon: t('soon'), old: t('fOld') }) : shown.map(card).join('')}</div><aside class="ld" id="ld" hidden></aside></div>`; ui.hidden = false;
+  const ld = $('#ld'); let cur = -1; const here = i => { const c = progress.cp; return !!(c && c.lv === i && c.cp > 0); }, go = (n, fresh) => { const o = !fresh && here(n) ? { cp: progress.cp.cp } : {}, id = LEVELS[n].id, run = () => { if (HOUSE.includes(id) && !pass.on) passTo(null, id, {}, () => startLevel(n, o)); else startLevel(n, o); }; if (mode === 'solo') startSolo(run); else { if (mode === 'host') App.lobbyLevel = n; run(); } };
+  const pick = el => { const i = +el.dataset.i; if (i === cur) return; cur = i; const L = LEVELS[i], lock = el.classList.contains('lock'); ui.querySelectorAll('.lc.on,.hroom.on').forEach(x => x.classList.remove('on')); el.classList.add('on'); ld.style.setProperty('--c', el.style.getPropertyValue('--c') || '#8a5a34'); ld.hidden = false; ld.innerHTML = `<div class="pic"><span>${LV_ICON[L.id] || '🏝️'}</span><img src="cards/${L.id}.webp" alt="" onerror="this.remove()"></div><div class="in"><small class="tg">${esc(t(KINDS.find(q => q[0] === kindOf(L))[1]))}</small><h3>${esc(t('lv_' + L.id))}</h3>${house ? `<p class="hh">${esc(t('houseHint'))}</p>` : ''}${goalList(L)}${lock ? `<div class="small" style="text-align:left">${ic('lock')} ${esc(t('lvLocked'))}</div>` : here(i) ? btn('bGo', ic('play') + esc(t('cont')), 'primary') + btn('bNew', esc(t('restart'))) : btn('bGo', ic('play') + esc(t('playIt')), 'primary')}</div>`; on('#bGo', () => go(i)); on('#bNew', () => go(i, true)); };
+  let tap = false; const LC = '.lc,.hroom[data-i]'; ui.querySelectorAll(LC).forEach(el => { el.addEventListener('pointerdown', e => { tap = e.pointerType === 'touch'; }); el.addEventListener('mouseenter', () => { if (!tap) pick(el); }); el.addEventListener('focus', () => { if (!tap) pick(el); }); });
+  on(LC, (e, el) => { const same = +el.dataset.i === cur; pick(el); if (el.classList.contains('lock')) { sfx('nopw'); return; } if (!tap || same) go(+el.dataset.i); });
+  on('.fl button,.hroom.old', (e, el) => { lbFilter = el.dataset.f; levelsScreen(mode); }); on('#bPro', () => { if (mode === 'solo') { App.mode = 'solo'; App.roster = [me()]; } playPrologue(() => startLevel(LEVELS.findIndex(L => L.id === CHAIN[0]))); });
   on('#bBack', () => { if (mode === 'local') localLobby(true); else if (mode === 'host') { if (App.level >= 0) { App.screen = 'game'; openPause(); } else lobbyScreen(); } else menuScreen(); });
-  const f = ui.querySelector('.lc[data-focus]') || ui.querySelector('.lc'); if (f) { pick(f); if (!matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true }); const g = f.parentElement; g.scrollTop = f.offsetTop - g.offsetTop - g.clientHeight / 2 + f.offsetHeight / 2; }
+  const f = ui.querySelector('.lc[data-focus],.hroom[data-focus]') || ui.querySelector('.lc') || ui.querySelector(`.hroom[data-i="${LEVELS.findIndex(L => L.id === HOUSE[0])}"]`); if (f) { pick(f); if (!matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true }); if (house) f.scrollIntoView({ block: 'center', inline: 'center' }); else { const g = f.parentElement; g.scrollTop = f.offsetTop - g.offsetTop - g.clientHeight / 2 + f.offsetHeight / 2; } }
 }
 function onlineScreen(err) {
   App.screen = 'online'; if (App.mode !== 'menu') { leaveNet(); App.mode = 'menu'; }
@@ -1954,6 +1974,7 @@ function finaleScreen() {
 /* ---------------- keyboard + gamepad menu navigation ---------------- */
 function onKey(e) {
   if ((cine && cine.active) || App.screen === 'credits') { if (['Escape', 'Enter', 'Space', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); e.stopPropagation(); skipCine(); if (App.screen === 'game') grabMouse(); } return; }
+  if (App.chatting && !$('#chatq').hidden) { const d = /^(?:Digit|Numpad)([1-8])$/.exec(e.code); if (d) { e.preventDefault(); closeChat(); sendQuick(d[1] - 1); } else if (['Escape', 'Enter', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); closeChat(); } return; }
   if (App.chatting) return;
   if (App.screen === 'title') { if (!e.repeat && !['F5', 'F11', 'F12', 'Tab', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'MetaLeft'].includes(e.code)) { e.preventDefault(); leaveTitle(); return; } }
   else if (App.screen !== 'game' && !ui.hidden && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS'].includes(e.code) && !['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) { e.preventDefault(); moveFocus(e.code === 'ArrowUp' || e.code === 'KeyW' ? [0, -1] : e.code === 'ArrowDown' || e.code === 'KeyS' ? [0, 1] : e.code === 'ArrowLeft' ? [-1, 0] : [1, 0]); return; }

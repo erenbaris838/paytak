@@ -28,7 +28,7 @@ export class Tale extends Saga {
   *say() { /* nor this */ }
   obj() { /* nor writes it down */ }
   *flow() {
-    const M = this.ch; for (; this.ph < M.phases.length; this.ph++) { this.env.save(M.n, this.ph); this.sp = null; this.clearPulls(); if (!this.ph) this.retry = true; yield* M.phases[this.ph](this, this.w); this.retry = false; }
+    const M = this.ch; for (; this.ph < M.phases.length; this.ph++) { this.env.save(M.n, this.ph); this.sp = null; this.out = this.wet = null; this.clearPulls(); if (!this.ph) this.retry = true; yield* M.phases[this.ph](this, this.w); this.retry = false; }
     this.mark(null); this.bar(null); this.run = null; this.w.finish(this.live.find(p => !p.idle) || this.live[0] || this.w.players[0]);
   }
   // big letters: the chapter begins
@@ -36,15 +36,17 @@ export class Tale extends Saga {
   // everybody gets what he needs: the first and the third the one, the others the other
   give(a, b) { this.tools = a ? [a, b] : null; for (const p of this.crew) { p.item = a ? this.tools[p.slot & 1] : 0; p.itemN = a ? 1 : 0; p.umb = 0; } }
   arm() {}
-  clear() { super.clear(); this.clearPulls(); this.spawnFn = this.onBlown = this.helper = this.danger = null; this.riding = false; this.callIf = null; this.callOK = true; for (const p of this.crew) { p.frame = null; p.busy = false; } if (this.tools) this.give(...this.tools); }
+  clear() { super.clear(); this.clearPulls(); this.spawnFn = this.onBlown = this.helper = this.danger = this.out = this.wet = null; this.riding = false; this.callIf = null; this.callOK = true; for (const p of this.crew) { p.frame = null; p.busy = false; } if (this.tools) this.give(...this.tools); }
   // who is on which side: those with the first tool, those with the second
   side(k) { return this.crew.filter(p => (p.slot & 1) === k); }
   get many() { return this.crew.filter(p => !p.idle).length; }
 
   /* ---------- where one comes back ---------- */
-  spawn(p) { if (this.spawnFn) return this.spawnFn(p); const s = p.okAt; if (s && !this.sp0) return s; const m = this.live.find(q => q !== p && q.flop <= 0 && q.ground); if (m) return { x: m.cur.p.x - S(m.facing) * 1.2, y: m.cur.p.y - 0.68, z: m.cur.p.z - C(m.facing) * 1.2, yaw: m.facing }; const q = this.sp0 || this.sp; return q ? { x: q.x, y: q.y ?? this.floor(q.x, q.z), z: q.z, yaw: q.yaw } : null; }
+  spawn(p) { if (this.spawnFn) return this.spawnFn(p); const t = this.t, again = t - (p.spT ?? -9) < 3.5; p.spN = again ? (p.spN || 0) + 1 : 0; p.spT = t; const s = p.spN > 1 && p.okF || p.okAt; if (p.spN > 1 && p.okF) p.okAt = p.okN = p.okF; /* (twice in a row from the same narrow place: then from where there is room to stand) */ if (s && !this.sp0) return s; const m = this.live.find(q => q !== p && q.flop <= 0 && q.ground); if (m) return { x: m.cur.p.x - S(m.facing) * 1.2, y: m.cur.p.y - 0.68, z: m.cur.p.z - C(m.facing) * 1.2, yaw: m.facing }; const q = this.sp0 || this.sp; return q ? { x: q.x, y: q.y ?? this.floor(q.x, q.z), z: q.z, yaw: q.yaw } : null; }
+  // is there floor all round him?
+  firm(c, p) { let n = 0; for (const [x, z] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) { const h = this.w.pw.castRay(new R.Ray({ x: c.x + x, y: c.y, z: c.z + z }, { x: 0, y: -1, z: 0 }), 1.1, true, XF, undefined, undefined, undefined, p.filterOwn); if (h && h.timeOfImpact > 0.3 && !(h.collider.parent() && !h.collider.parent().isFixed())) n++; } return n > 3; }
   died(p) { this.falls = (this.falls || 0) + 1; if (p) p.okN = null; if (!this.run || this.bad || this.gentle) return; if (this.crew.every(q => q.dead || q.idle)) this.fail('sgDead'); }
-  place(x, z, yaw, o = {}) { super.place(x, z, yaw, o); for (const p of this.crew) { p.okAt = p.okN = { x, y: (o.y ?? this.floor(x, z)) + 0.05, z, yaw }; p.umb = 0; if (this.tools) { p.item = this.tools[p.slot & 1]; p.itemN = 1; } } }
+  place(x, z, yaw, o = {}) { super.place(x, z, yaw, o); for (const p of this.crew) { p.okAt = p.okN = p.okF = p.okFn = { x, y: (o.y ?? this.floor(x, z)) + 0.05, z, yaw }; p.umb = 0; if (this.tools) { p.item = this.tools[p.slot & 1]; p.itemN = 1; } } }
   // the one who waits comes over
   call(id) {
     const p = this.w.players.find(q => q.id === id); if (!p || p.dead || this.frozen || !this.callOK || !p.ground || p.seat || this.callIf && this.crew.some(q => q !== p && q.idle && !this.callIf(p, q))) { if (p) this.w.ev('tlno', p.cur.p, p.slot); return; } const f = p.facing; let n = 0;
@@ -107,7 +109,7 @@ export class Tale extends Saga {
   step(dt) {
     for (const p of this.crew) if (p.idle) this.mate(p); else p.kept = null;
     // the last solid ground somebody stood on
-    for (const p of this.crew) { if (p.ground && p.flop <= 0 && !p.dead && !p.busy && !p.groundBody && !this.softs.has(p.groundCol)) { if ((p.okT = (p.okT || 0) + dt) > 0.28) { p.okT = 0; const c = p.cur.p; if (p.okN) p.okAt = p.okN; p.okN = { x: c.x, y: c.y - 0.66, z: c.z, yaw: p.facing }; if (!p.okAt) p.okAt = p.okN; } } else p.okT = Math.min(0, p.okT || 0); if (this.tools && !p.dead && p.item !== this.tools[p.slot & 1]) { p.item = this.tools[p.slot & 1]; p.itemN = 1; } }
+    for (const p of this.crew) { if (p.ground && p.flop <= 0 && !p.dead && !p.busy && !p.groundBody && !this.softs.has(p.groundCol)) { if ((p.okT = (p.okT || 0) + dt) > 0.28) { p.okT = 0; const c = p.cur.p; if (p.okN) p.okAt = p.okN; p.okN = { x: c.x, y: c.y - 0.66, z: c.z, yaw: p.facing }; if (!p.okAt) p.okAt = p.okN; if (this.firm(c, p)) { p.okF = p.okFn || p.okN; p.okFn = p.okN; } } } else p.okT = Math.min(0, p.okT || 0); if (this.tools && !p.dead && p.item !== this.tools[p.slot & 1]) { p.item = this.tools[p.slot & 1]; p.itemN = 1; } }
     if (this.later && this.later.length) { const L = this.later; this.later = []; for (const q of L) if (q[0] <= this.t) q[1](); else this.later.push(q); }
     this.pullStep(dt); super.step(dt);
   }

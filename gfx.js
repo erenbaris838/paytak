@@ -20,6 +20,7 @@ export const FEET = { value: [new THREE.Vector4(0, -999, 0, 0), new THREE.Vector
 export function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 /* ---------------- themes ---------------- */
+const DUST_LIT = { attic: 0.60, kitchen: 0.62, parlor: 0.5, nursery: 0.36, hearth: 0.8, room: 0.86, museum: 0.5, space: 0.62, storm: 0.7, dusk: 0.85 };
 export const THEMES = {
   morning: { top: '#3f8fe0', horizon: '#cfe6f5', bottom: '#eaf4fb', sun: '#ffe9c4', sunDir: [0.5, 0.55, 0.42], sunInt: 3.5, hemiSky: '#cfe4ff', hemiGround: '#b7c99a', hemiInt: 1.15, fog: '#cfe3f2', fogNear: 60, fogFar: 420, grass: '#a5cf62', grass2: '#7fb653', dirt: '#c99f74', rock: '#d6c3a8', rock2: '#a48d76', cloud: '#fffaf2', cloudShade: '#a9c0dc', env: 0.5, exposure: 1.0, lamps: 0, grade: { sat: 0.99, con: 0.18 } },
   noon: { top: '#2f86dd', horizon: '#d2e8f4', bottom: '#f3efe2', sun: '#fff0d2', sunDir: [-0.38, 0.74, 0.34], sunInt: 3.7, hemiSky: '#d2e8ff', hemiGround: '#d0b987', hemiInt: 1.1, fog: '#d3e6f1', fogNear: 60, fogFar: 420, grass: '#b9d062', grass2: '#93b84f', dirt: '#d3a878', rock: '#e0c6a0', rock2: '#b0916d', cloud: '#fffdf8', cloudShade: '#b3c6dc', env: 0.5, exposure: 1.0, lamps: 0, grade: { sat: 0.99, con: 0.20 } },
@@ -303,7 +304,7 @@ export class Gfx {
     this.setTheme('morning');
   }
   setTheme(name) {
-    this._dayBase = null; this._envK = null; this.nightK = 0; const t = THEMES[name] || THEMES.morning; this.theme = t; this.themeName = name;
+    this._dayBase = null; this._envK = null; this.nightK = 0; const t = THEMES[name] || THEMES.morning; this.theme = t; this.themeName = name; if (this.fx) this.fx.lit = DUST_LIT[name] ?? 1;
     this.mats = new Mats(t);
     const u = this.skyMat.uniforms; u.top.value.set(t.top); u.horizon.value.set(t.horizon); u.bottom.value.set(t.bottom); u.sunCol.value.set(t.sun); u.sunDir.value.set(...t.sunDir).normalize(); u.stars.value = t.stars || 0; u.clouds.value = t.clouds ?? 0.9; u.cTint.value.setRGB(1, 1, 1);
     this.lightning = 0;
@@ -434,7 +435,7 @@ export class Gfx {
 /* ---------------- particles ---------------- */
 class Particles {
   constructor(scene) {
-    this.max = 900; this.list = []; this.soft = [];
+    this.max = 900; this.list = []; this.soft = []; this.lit = 1;   // lit: how bright dust is in this place
     const g = new THREE.IcosahedronGeometry(1, 0);
     this.mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: '#ffffff' }), this.max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0;
@@ -444,13 +445,13 @@ class Particles {
     const q = new THREE.InstancedBufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]);
     this.sP = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4); this.sK = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4); this.sC = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 3), 3); for (const [k, v] of [['aP', this.sP], ['aK', this.sK], ['aT', this.sC]]) { v.setUsage(THREE.DynamicDrawUsage); q.setAttribute(k, v); } q.instanceCount = 0;
     const m = bent(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: {},
-      vertexShader: 'attribute vec4 aP,aK; attribute vec3 aT; varying vec2 vU; varying vec4 vK; varying vec3 vC; void main(){ vU=position.xy; vK=aK; vC=aT; vec4 c=viewMatrix*vec4(pkBend(aP.xyz),1.); float s=sin(aK.x),o=cos(aK.x); vec2 p=aK.z>1.5?vec2(position.x,position.y*1.45+1.):aK.z>.5?position.xy:mat2(o,s,-s,o)*position.xy; c.xy+=p*aP.w; c.z+=aP.w*.4; gl_Position=projectionMatrix*c; }',
-      fragmentShader: `varying vec2 vU; varying vec4 vK; varying vec3 vC;
+      vertexShader: 'attribute vec4 aP,aK; attribute vec3 aT; varying vec2 vU; varying vec4 vK; varying vec3 vC; varying float vF; void main(){ vU=position.xy; vK=aK; vC=aT; vec4 c=viewMatrix*vec4(pkBend(aP.xyz),1.); float s=sin(aK.x),o=cos(aK.x); vec2 p=aK.z>1.5?vec2(position.x,position.y*1.45+1.):aK.z>.5?position.xy:mat2(o,s,-s,o)*position.xy; vF=aK.z<0.?(-aK.z-.001+p.y*aP.w*viewMatrix[1][1]+.4*aP.w*viewMatrix[1][2])/(aP.w*.75+.02):1.; c.xy+=p*aP.w; c.z+=aP.w*.4; gl_Position=projectionMatrix*c; }',
+      fragmentShader: `varying vec2 vU; varying vec4 vK; varying vec3 vC; varying float vF;
         float h(vec2 p){ return fract(sin(dot(p,vec2(41.7,289.3)))*43758.5); } float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
         void main(){ vec3 c; float a;
           if(vK.z>1.5){ float y=vU.y*.5+.5, k=n(vec2(vU.x*2.1+vK.x*3.,vU.y*1.7-vK.w))*.62+n(vec2(vU.x*4.6-vK.x*2.,vU.y*3.4-vK.w*1.7))*.38, w=mix(.78,.10,smoothstep(.1,1.,y)), b=smoothstep(1.,.1,abs(vU.x+(k-.5)*.7*y)/w)*smoothstep(0.,.2,y)*smoothstep(1.,.45,y+(k-.5)*1.1); a=b*vK.y; float q=clamp(b*1.45-.3*y,0.,1.); c=mix(mix(vec3(.62,.05,.01),vec3(1.,.30,.03),smoothstep(.1,.5,q)),vec3(1.,.80,.34),smoothstep(.55,1.,q)); gl_FragColor=vec4(c*vC*a*2.3,a*.3); }
           else if(vK.z>.5){ vec2 u=abs(vU); float d=length(vU), s=max(0.,1.-u.x*7.)*max(0.,1.-u.y)+max(0.,1.-u.y*7.)*max(0.,1.-u.x); a=(s*s*1.6+exp(-d*d*9.)*.8)*max(0.,1.-d)*vK.y; gl_FragColor=vec4(vC*a*1.7,a*.15); }
-          else { float r=length(vU), k=n(vU*2.1+vK.w)*.6+n(vU*4.6-vK.w)*.4; a=smoothstep(1.,.25,r+(k-.5)*.75)*vK.y; float sh=.80+.2*smoothstep(-.7,.8,vU.y+(k-.5)*1.1); gl_FragColor=vec4(vC*sh*a,a); }
+          else { float r=length(vU), k=n(vU*2.1+vK.w)*.6+n(vU*4.6-vK.w)*.4; a=smoothstep(1.,.25,r+(k-.5)*.75)*vK.y*smoothstep(0.,1.,vF); float sh=.80+.2*smoothstep(-.7,.8,vU.y+(k-.5)*1.1); gl_FragColor=vec4(vC*sh*a,a); }
           if(gl_FragColor.a<.004&&vK.z<.5) discard;
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -460,9 +461,9 @@ class Particles {
   }
   clear() { this.list.length = 0; this.mesh.count = 0; this.softMesh.geometry.instanceCount = 0; }
   emit(o) { if (this.list.length >= this.max) this.list.shift(); this.list.push(Object.assign({ t: 0, life: 1, size: 0.1, g: 0, drag: 1, spin: 0, rx: Math.random() * 6, ry: Math.random() * 6, grow: 0 }, o)); }
-  puff(p, n = 8, col = '#ffffff', spd = 1.6, size = 0.16) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; this.emit({ p: new V3(p.x, p.y, p.z), v: new V3(Math.cos(a) * spd * (0.5 + Math.random()), 0.6 + Math.random() * 0.8, Math.sin(a) * spd * (0.5 + Math.random())), life: 0.55 + Math.random() * 0.5, size: size * (1.5 + Math.random() * 1.1), col, drag: 3, grow: 1.1, k: 1, al: 0.62, spin: Math.random() - 0.5 }); } }
+  puff(p, n = 8, col = '#ffffff', spd = 1.6, size = 0.16, low) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; this.emit({ p: new V3(p.x, p.y, p.z), v: new V3(Math.cos(a) * spd * (0.5 + Math.random()), 0.6 + Math.random() * 0.8, Math.sin(a) * spd * (0.5 + Math.random())), life: 0.55 + Math.random() * 0.5, size: size * (1.5 + Math.random() * 1.1), col, drag: 3, grow: 1.1, k: 1, al: 0.62, spin: Math.random() - 0.5, fl: low ? p.y - 0.03 : null }); } }
   confetti(p, n = 60) { const cols = ['#ff5f57', '#ffd04d', '#3fcf86', '#4f9dff', '#ff8ac2', '#a67cff']; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = 3 + Math.random() * 5; this.emit({ p: new V3(p.x, p.y, p.z), v: new V3(Math.cos(a) * s * 0.6, 6 + Math.random() * 7, Math.sin(a) * s * 0.6), life: 2.2 + Math.random(), size: 0.09, col: cols[i % cols.length], g: -9, drag: 0.6, spin: 8, flat: true }); } }
-  dust(p, n = 8, col = '#d9c7a6', spd = 1.4, size = 0.14) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; this.emit({ p: new V3(p.x + Math.cos(a) * 0.2, p.y, p.z + Math.sin(a) * 0.2), v: new V3(Math.cos(a) * spd * (0.4 + Math.random()), 0.3 + Math.random() * 0.7, Math.sin(a) * spd * (0.4 + Math.random())), life: 0.7 + Math.random() * 0.8, size: size * (1.6 + Math.random() * 1.4), col, drag: 3.2, grow: 1.7, k: 1, al: 0.5, spin: Math.random() - 0.5 }); } }
+  dust(p, n = 8, col = '#d9c7a6', spd = 1.4, size = 0.14) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; this.emit({ p: new V3(p.x + Math.cos(a) * 0.2, p.y, p.z + Math.sin(a) * 0.2), v: new V3(Math.cos(a) * spd * (0.4 + Math.random()), 0.3 + Math.random() * 0.7, Math.sin(a) * spd * (0.4 + Math.random())), life: 0.7 + Math.random() * 0.8, size: size * (1.6 + Math.random() * 1.4), col, drag: 3.2, grow: 1.7, k: 1, al: 0.5, spin: Math.random() - 0.5, fl: p.y - 0.03 }); } }
   bits(p, n = 10, cols = ['#6dbb55', '#8fd06a', '#4f9a45']) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = 1 + Math.random() * 2.5; this.emit({ p: new V3(p.x, p.y + 0.05, p.z), v: new V3(Math.cos(a) * s, 2.5 + Math.random() * 3, Math.sin(a) * s), life: 0.7 + Math.random() * 0.5, size: 0.05, col: cols[i % cols.length], g: -12, drag: 0.8, spin: 10, flat: true }); } }
   stars(p, n = 6) { for (let i = 0; i < n; i++) { const a = i / n * 6.28; this.emit({ p: new V3(p.x + Math.cos(a) * 0.45, p.y, p.z + Math.sin(a) * 0.45), v: new V3(-Math.sin(a) * 1.6, 0.2, Math.cos(a) * 1.6), life: 0.9, size: 0.24, col: '#ffd84a', drag: 0.4, k: 2, al: 1 }); } }
   sparkle(p, n = 14, col = '#fff2a8') { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, r = 0.3 + Math.random() * 0.6; this.emit({ p: new V3(p.x + Math.cos(a) * r, p.y + Math.random() * 1.2, p.z + Math.sin(a) * r), v: new V3(Math.cos(a) * 0.6, 1.2 + Math.random() * 1.5, Math.sin(a) * 0.6), life: 0.7 + Math.random() * 0.5, size: 0.11 + Math.random() * 0.11, col, drag: 1.5, k: 2, al: 0.9, blink: i % 3 ? 0 : 16 }); } }
@@ -490,7 +491,7 @@ class Particles {
     for (const o of L) {
       if (o.t < 0) continue; const k = o.t / o.life, bl = o.blink ? Math.max(0, Math.sin(o.t * o.blink + o.rx)) : 1; this.c.set(o.col); if (o.to) this.c.lerp(this.c2.set(o.to), Math.min(1, k * (o.fast || 1)));
       if (o.k === 3) { if (s >= this.max) continue; const i = s++, a = i * 4; P[a] = o.p.x; P[a + 1] = o.p.y; P[a + 2] = o.p.z; P[a + 3] = o.size * (1 + o.grow * Math.sqrt(k)) * (k > 0.5 ? 1 - (k - 0.5) * 1.3 : 1); K[a] = o.rx; K[a + 1] = o.al * Math.min(1, k * 7) * (k > 0.55 ? (1 - k) / 0.45 : 1); K[a + 2] = 2; K[a + 3] = o.ry * 7; C[i * 3] = this.c.r; C[i * 3 + 1] = this.c.g; C[i * 3 + 2] = this.c.b; continue; }
-      if (o.k) { if (s >= this.max) continue; const i = s++, a = i * 4; P[a] = o.p.x; P[a + 1] = o.p.y; P[a + 2] = o.p.z; P[a + 3] = o.size * (1 + o.grow * Math.sqrt(k)) * (o.k === 2 ? (k > 0.6 ? (1 - k) / 0.4 : 1) * bl : 1); K[a] = o.rx; K[a + 1] = o.al * (o.k === 2 ? 1 : Math.min(1, k * 12) * (1 - k) * (1 - k * 0.3)); K[a + 2] = o.k === 2 ? 1 : 0; K[a + 3] = o.ry * 7; C[i * 3] = this.c.r; C[i * 3 + 1] = this.c.g; C[i * 3 + 2] = this.c.b; continue; }
+      if (o.k) { if (s >= this.max) continue; const i = s++, a = i * 4; P[a] = o.p.x; P[a + 1] = o.p.y; P[a + 2] = o.p.z; P[a + 3] = o.size * (1 + o.grow * Math.sqrt(k)) * (o.k === 2 ? (k > 0.6 ? (1 - k) / 0.4 : 1) * bl : 1); K[a] = o.rx; K[a + 1] = o.al * (o.k === 2 ? 1 : Math.min(1, k * 12) * (1 - k) * (1 - k * 0.3)); K[a + 2] = o.k === 2 ? 1 : o.fl != null ? -Math.max(0, o.p.y - o.fl) - 0.001 : 0; K[a + 3] = o.ry * 7; if (o.k === 1 && !o.to && this.lit !== 1) this.c.multiplyScalar(this.lit); C[i * 3] = this.c.r; C[i * 3 + 1] = this.c.g; C[i * 3 + 2] = this.c.b; continue; }
       if (n >= this.max) continue;
       const sz = o.size * (1 + o.grow * k) * (k > 0.7 ? (1 - k) / 0.3 : 1) * bl;
       this.e.set(o.rx, o.ry, 0); this.q.setFromEuler(this.e); this.s.set(sz, o.flat ? sz * 0.25 : sz, sz);
@@ -692,11 +693,11 @@ export function signTexture(lines, opts = {}) {
 
 /* name label sprite */
 export function labelSprite(text, color) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
-  g.font = '800 34px ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif'; const tw = Math.min(240, g.measureText(text).width + 30);
-  g.fillStyle = 'rgba(20,35,60,.6)'; const x = 128 - tw / 2; g.beginPath(); g.roundRect(x, 8, tw, 48, 24); g.fill();
-  g.fillStyle = color; g.beginPath(); g.arc(x + 20, 32, 8, 0, 7); g.fill();
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128 + 8, 33);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d'); g.scale(2, 2);
+  g.font = '800 33px ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif'; const nw = Math.min(196, g.measureText(text).width), tw = nw + 54, x = 128 - tw / 2;
+  g.fillStyle = 'rgba(20,35,60,.6)'; g.beginPath(); g.roundRect(x, 8, tw, 48, 24); g.fill();
+  g.fillStyle = color; g.beginPath(); g.arc(x + 22, 32, 8.5, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(text, x + 36, 33.5, nw);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.perLevel = true;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true })); s.scale.set(1.6, 0.4, 1); s.renderOrder = 5; return s;
 }

@@ -150,6 +150,7 @@ body.ingame #view,body.mlock #view{cursor:none}
 #chat{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(90px,env(safe-area-inset-bottom));width:min(420px,70vw);z-index:8;pointer-events:none}
 #chatlog .cl{background:rgba(15,25,45,.55);color:#fff;border-radius:12px;padding:5px 10px;margin-top:4px;font:700 14px var(--font);width:max-content;max-width:100%;transition:opacity .8s}
 #chatlog .cl.old{opacity:0}
+#chatq{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;pointer-events:auto}#chatq[hidden]{display:none}#chatq button{font:800 14px var(--font);color:#fff;background:rgba(15,25,45,.82);border:1px solid rgba(255,255,255,.28);border-radius:11px;padding:8px 12px;cursor:pointer}#chatq button:hover,#chatq button:focus-visible{background:#ff7a3d}#chatq b{opacity:.6;margin-right:3px}
 #chatin{width:100%;margin-top:6px;font:700 15px var(--font);padding:9px 12px;border-radius:12px;border:2px solid rgba(255,255,255,.7);background:rgba(15,25,45,.8);color:#fff;pointer-events:auto;outline:none}
 .spinner{width:42px;height:42px;margin:16px auto;border-radius:50%;border:5px solid #dfe7f1;border-top-color:var(--accent);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -275,7 +276,7 @@ body.ingame #view,body.mlock #view{cursor:none}
 <button type="button" id="fWatch" data-t="watch">Watch the video</button></div></section>
 <section class="fg">
 <figure><img data-src="promo/rope.webp" width="1280" height="800" loading="lazy" decoding="async" alt=""><h2 data-t="a.0">Four friends, one rope</h2><p data-t="a.1">Pull a friend up, fling him across, or all fall down together. Online or on one screen.</p></figure>
-<figure><img data-src="promo/house.webp" width="1280" height="800" loading="lazy" decoding="async" alt=""><h2 data-t="b.0">A house as big as a city</h2><p data-t="b.1">A kitchen to fly through, a television to jump into, shadows to walk on: 39 levels, and they get hard.</p></figure>
+<figure><img data-src="promo/house.webp" width="1280" height="800" loading="lazy" decoding="async" alt=""><h2 data-t="b.0">A house as big as a city</h2><p data-t="b.1">A kitchen to fly through, a television to jump into, shadows to walk on: nine rooms that lead into one another, 39 levels in all, and they get hard.</p></figure>
 <figure><img data-src="promo/people.webp" width="1280" height="800" loading="lazy" decoding="async" alt=""><h2 data-t="c.0">Make yourself</h2><p data-t="c.1">Real people with your hair and your clothes. Add a photo and your hero gets your face.</p></figure>
 <figure><img data-src="promo/party.webp" width="1280" height="800" loading="lazy" decoding="async" alt=""><h2 data-t="d.0">Or play against them</h2><p data-t="d.1">Races full of traps, two against two in the arena, and a new parkour every day.</p></figure>
 </section>
@@ -304,7 +305,7 @@ body.ingame #view,body.mlock #view{cursor:none}
 <div id="guide" hidden></div>
 <div id="photo" hidden></div>
 <div id="big" hidden></div>
-<div id="chat"><div id="chatlog"></div><input id="chatin" maxlength="80" autocomplete="off" spellcheck="false" hidden></div>
+<div id="chat"><div id="chatlog"></div><div id="chatq" hidden></div><input id="chatin" maxlength="80" autocomplete="off" spellcheck="false" hidden></div>
 <div id="ui"></div>
 <div id="cine" hidden><div class="skipc">⏭</div></div>
 <div id="sub"></div>

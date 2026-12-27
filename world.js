@@ -198,7 +198,7 @@ export class Player {
       if (this.ground && bottom > ledge - 0.15) for (let i = 0; i < 2; i++) { const g = this.grab[i]; if (g && g.ledge != null) { const h = this.hands[i].translation(); const behind = (h.x - p.x) * Math.sin(f) + (h.z - p.z) * Math.cos(f); if (behind < -0.15) this.release(i); } }
     }
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z);
-    if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
+    if (this.cur.p.y < this.w.killFor() && !this.w.tied(this)) this.w.respawnPlayer(this);
   }
   stepSwim(dt) {
     const b = this.body, inp = this.input, m = b.mass(), v = b.linvel(), p = b.translation(), W = this.w.waterAt(p);
@@ -215,7 +215,7 @@ export class Player {
     this.jumpHeld = inp.jump; this.walk += dt * 6;
     for (let i = 0; i < 2; i++) this.stepHand(i, dt, i === 0 ? inp.gl : inp.gr);
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z); this.lastVy = cv.y;
-    if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
+    if (this.cur.p.y < this.w.killFor() && !this.w.tied(this)) this.w.respawnPlayer(this);
   }
   landed(vy) {
     if (this.w.softs && this.w.softs.has(this.groundCol)) vy = Math.max(vy, -8);
@@ -256,7 +256,7 @@ export class Player {
     const sp = Math.hypot(v.x, v.y, v.z), av = b.angvel(), spin = Math.hypot(av.x, av.y, av.z);
     if (this.flop <= 0) { if ((this.ground && sp < 2.2 && spin < 3) || this.flopT > 6) this.getUp(); else this.flop = 0.05; }
     const cv = b.linvel(); this.vel.set(cv.x, cv.y, cv.z); this.lastVy = cv.y; this.walk += dt * 9;
-    if (this.cur.p.y < this.w.killFor()) this.w.respawnPlayer(this);
+    if (this.cur.p.y < this.w.killFor() && !this.w.tied(this)) this.w.respawnPlayer(this);
   }
   getUp() {
     const b = this.body, p = b.translation(), v = b.linvel();
@@ -995,7 +995,7 @@ export class World {
         const cp = this.checkpoints[this.cp] || this.checkpoints[0], cap = Math.min(o.top ?? 1e9, cp.y - (o.gap ?? 1.8)), lag = cap - st.y;
         if (lag > 0) st.y = Math.min(cap, st.y + (lag > 7 ? o.fast || 1.1 : o.rate || 0.34) * dt);
       }
-      for (const p of this.players) { const q = p.cur.p; if (!p.seat && q.y < st.y + 0.15) { this.ev('lava', { x: q.x, y: st.y, z: q.z }, p.slot); this.respawnPlayer(p); } }
+      for (const p of this.players) { const q = p.cur.p; if (!p.seat && q.y < st.y + 0.15 && !this.tied(p)) { this.ev('lava', { x: q.x, y: st.y, z: q.z }, p.slot); this.respawnPlayer(p); } }
       this.killY = st.y - 0.6;
       b.setNextKinematicTranslation({ x: X, y: st.y, z: Z });
     } });
@@ -1583,15 +1583,17 @@ export class World {
   }
   // on the sky road a fall ends a few metres under the stretch you are on, not far down at the bottom of the world
   killFor() { const R = this.road; if (R && R.floor && this.cp >= R.cpStart) { const f = R.floor[this.cp]; if (f != null) return R.own ? f : Math.max(this.killY, f); } if (this.hard && this.cp >= this.hard.cp) return this.hard.floor; return R && R.kill0 != null ? R.kill0 : this.killY; }
+  // a friend holds him by the rope, or is just about to: it is not over yet
+  tied(p) { return !!this.bond && this.bond.saves(p); }
   // you come back from above; under a ceiling only from as high as it goes
   dropFrom(sp) { if (!this.qpReady) return 9; const h = this.pw.castRay(new R.Ray({ x: sp.x, y: sp.y, z: sp.z }, { x: 0, y: 1, z: 0 }), 10.4, true, R.QueryFilterFlags.EXCLUDE_SENSORS | R.QueryFilterFlags.EXCLUDE_DYNAMIC); return h ? Math.max(0, Math.min(9, h.timeOfImpact - 1.1)) : 9; }
   respawnPlayer(p) {
     if (p.seat) this.leaveSeat(p);
     if (p.hook) this.unhook(p); if (p.clearFx) p.clearFx();
-    const sp = this.mode && this.mode.spawn ? this.mode.spawn(p) : this.bond && this.bond.spawn(p) || this.spawnPoint(this.cp, p.slot), up = Math.min(this.mode ? 2.4 : 9, this.dropFrom(sp));
+    const own = !!(this.mode && this.mode.spawn), by = own ? null : this.bond && this.bond.spawn(p), sp = own ? this.mode.spawn(p) : by || this.spawnPoint(this.cp, p.slot), up = Math.min(this.tale || by ? 1.3 : this.mode ? 2.4 : 9, this.dropFrom(sp)), rnd = this.tale || by ? 0.06 : 0.6;   // (exactly where he stood, or beside the friend: there may not be much room)
     for (const o of this.players) for (let i = 0; i < 2; i++) if (o !== p && o.grab[i] && p.parts.has(o.grab[i].body.handle)) o.release(i);
     p.stats.falls++;
-    p.teleport(sp.x + (this.rng() - 0.5) * 0.6, sp.y + up, sp.z + (this.rng() - 0.5) * 0.6); p.dropIn = true;
+    p.teleport(sp.x + (this.rng() - 0.5) * rnd, sp.y + up, sp.z + (this.rng() - 0.5) * rnd); p.dropIn = true;
     p.input.yaw = sp.yaw; p.facing = sp.yaw; p.respawnYaw = sp.yaw;
     const mate = this.tetherMate && this.tetherMate(p); if (mate) { if (mate.hook) this.unhook(mate); if (mate.seat) this.leaveSeat(mate); mate.teleport(sp.x + Math.cos(sp.yaw) * 1.2, sp.y + up + (up > 3 ? 0.5 : 0), sp.z - Math.sin(sp.yaw) * 1.2); mate.dropIn = true; }
     this.ev('respawn', { x: sp.x, y: sp.y, z: sp.z }, p.slot);
@@ -1646,7 +1648,7 @@ export class World {
   }
   // whoever came together leaves together: the way out waits until everybody stands there
   allHere(p, z) {
-    if (this.mode || this.together === false) return true; const L = this.players.filter(q => !q.away && !q.bot); if (L.length < 2) return true; let n = 0; for (const q of L) { const c = q.cur.p; if (Math.hypot(c.x - z.x, c.z - z.z) < z.r + 2.6 && Math.abs(c.y - z.y) < 5) n++; }
+    if (this.mode || this.together === false || z.any) return true; const L = this.players.filter(q => !q.away && !q.bot); if (L.length < 2) return true; let n = 0; const up = Math.max(5, (z.h || 4) + 1); for (const q of L) { const c = q.cur.p; if (Math.hypot(c.x - z.x, c.z - z.z) < z.r + (z.near || 2.6) && c.y > z.y - 5 && c.y < z.y + up) n++; }
     if (n >= L.length) return true; if (!(this.waitT > this.time)) { this.waitT = this.time + 2.6; this.ev('waitall', p.cur.p, p.slot, [n, L.length]); } return false;
   }
   // the old finish: with a sky road it opens the road to the next level's gate, otherwise the level is done

@@ -80,8 +80,8 @@ function skate(B, T, M) {
   B.anim.push((t, dt) => { rv.s += (rv.v - rv.s) * Math.min(1, dt * 8); for (const g of wh) g.rotation.x += rv.s * dt / 0.84; });
   B.devices.push({ kind: 'ride', step: dt => {
     if (!ride.on) { rv.v = 0; return; } const L = T.crew.filter(p => M.aboard(p)); ride.boost = Math.max(0, ride.boost - dt * 0.30); ride.slow = Math.max(0, ride.slow - dt); const end = W.L - 1.2, left = end - ride.s, k = cl(left / 26);
-    // whoever stands on the left pulls it to the left
-    let n = 0, m = 0; for (const p of L) if (!p.idle && p.flop <= 0) { m += loc(p)[0]; n++; } const lean = n ? cl(m / n / 1.0, -1, 1) : 0, lim = UM * Math.min(1, left / 18), tv = ride.slow > 0 ? 4.6 : 9.3 + 6.0 * Math.min(1, ride.boost), dn = S(W.at(ride.s).up); ride.v += cl(tv - dn * 9 - ride.v, -15 * dt, 5.5 * dt); ride.s = Math.min(end, ride.s + ride.v * dt); ride.u = cl(ride.u + lean * 5.4 * cl(ride.v / 8) * dt, -lim, lim); ride.bank += ((-lean * 0.11 + cl(ride.w * 0.10, -0.16, 0.16)) * k - ride.bank) * Math.min(1, dt * 5);
+    // whoever stands on the left pulls it to the left; who stands in the middle does not count
+    let n = 0, m = 0; for (const p of L) if (!p.idle && p.flop <= 0) { const x = loc(p)[0]; if (Math.abs(x) > 0.3) { m += x; n++; } } const mx = n ? m / n : 0, lean = Math.sign(mx) * cl((Math.abs(mx) - 0.24) / 0.76), lim = UM * Math.min(1, left / 18), tv = ride.slow > 0 ? 4.6 : 9.3 + 6.0 * Math.min(1, ride.boost), dn = S(W.at(ride.s).up); ride.v += cl(tv - dn * 9 - ride.v, -15 * dt, 5.5 * dt); ride.s = Math.min(end, ride.s + ride.v * dt); ride.u = cl(ride.u + lean * 5.4 * cl(ride.v / 8) * dt, -lim, lim); ride.bank += ((-lean * 0.11 + cl(ride.w * 0.10, -0.16, 0.16)) * k - ride.bank) * Math.min(1, dt * 5);
     // and the marbles behind: never far, never quite there
     const vm = 9.7 + Math.max(0, ride.gap - 24) * 0.4; ride.gap = Math.min(34, ride.gap + (ride.v - vm) * dt); rs.v = ride.s; rg.v = ride.gap; rv.v = ride.v; M.pose(false); M.blocks(dt);
     for (const p of T.crew) { if (!M.aboard(p)) { p.frame = null; if ((p.offR = (p.offR || 0) + dt) > 1.6 && !p.dead) { p.offR = 0; B.respawnPlayer(p); } continue; } p.offR = 0; const c = p.cur.p, x = c.x - ride.x, z = c.z - ride.z; p.frame = { x: ride.vx + ride.w * z, z: ride.vz - ride.w * x }; if (p.input) p.facing += ride.w * dt; if (p.idle) p.input.yaw += ride.w * dt; }
@@ -164,7 +164,7 @@ function monkey() {
 }
 const ZK = 1.42;
 function zilbaz(B, T, M) {
-  const q = monkey(), za = T.val(0), zy = T.val(PI), zf = T.val(0), rings = [0, 1, 2, 3].map(() => T.val(0)), Z = M.zil = { q, za, zy, zf, rings, R: [], st: 'sleep', round: 0 }; q.g.position.set(GR.x, GR.y, GR.z); q.g.scale.setScalar(ZK); B.root.add(q.g); B.staticCol(D3.cylinder(1.6, 1.9), GR.x, GR.y + 1.6, GR.z); B.staticCol(D3.ball(1.7), GR.x, GR.y + 5.6, GR.z);
+  const q = monkey(), za = T.val(0), zy = T.val(PI), zf = T.val(0), rings = [0, 1, 2, 3].map(() => T.val(0)), Z = M.zil = { q, za, zy, zf, rings, R: [], st: 'sleep', round: 0 }; q.g.position.set(GR.x, GR.y, GR.z); q.g.scale.setScalar(ZK); B.root.add(q.g); B.staticCol(D3.cylinder(2.8, 1.95), GR.x, GR.y + 2.8, GR.z); B.staticCol(D3.ball(1.9), GR.x, GR.y + 5.6, GR.z); /* (nothing under his chin where somebody who flies up gets stuck) */
   // what one pulls at when he is dizzy
   M.tas = T.pull(GR.x, GR.y + 9.7, GR.z, { len: 0.01, bare: true, drop: 1.3, on: () => { Z.got = true; } }); M.tas.g.children.forEach((c, i) => { if (i !== M.tas.g.children.length - 1) c.visible = false; });
   // the air trembles when he plays
@@ -256,12 +256,12 @@ function* boss(M, w) {
   while (Z.round < 3) {
     const r = Z.round; q.want = [0.28, 0.5, 0.8][r]; w.ev('tcv', null, -1, [RATE[r], 1.6]); D.arm.on = r; Z.bump = false; Z.hits = 0; let tired = 0; Z.za.v = 1; yield* M.wait(1.1);
     // until something of his own comes back at him, or he runs out of breath
-    while (!Z.bump && tired < 5 + r * 2) {
+    while (!Z.bump && tired < 4 + r) {
       tired++; const n = r + 1; for (let i = 0; i < n && !Z.bump; i++) { Z.za.v = 2; yield* M.wait(i ? 0.30 : 0.72 - r * 0.08); if (Z.bump) break; Z.za.v = 3; strike(6.6 + r * 1.1); yield* M.wait(0.30); } Z.za.v = 1; yield* M.wait(1.2 - r * 0.2); const A = M.live.filter(p => !p.idle); if (!A.length) { yield* M.wait(0.3); continue; }
       for (let i = 0; i <= r && !Z.bump; i++) { const p = A[(tired + i) % A.length]; if (p.dead) continue; look(p); Z.za.v = 4; yield* M.wait(0.62); if (Z.bump) break; look(p); Z.za.v = 5; throwAt(p); yield* M.wait(0.35); } let t = 0; while (t < 1.5 && !Z.bump) { t += DT; yield; }
     }
     // now: up, and pull
-    Z.za.v = 6; q.want = 0.10; w.ev('tcv', null, -1, [0.72, 1.3]); D.arm.on = 0; for (const o of Z.R) if (o) { o.on = false; } Z.rings.forEach(v => { v.v = 0; }); Z.got = false; M.hang2(D.tas); w.ev('tcd', { x: N.x, y: N.y + 7, z: N.z }, -1); M.obj('t1o9'); if (!r && !again) M.line('p1', 't1h7'); let t = 0; while (t < 13 && !Z.got) { t += DT; yield; } M.hang2(D.tas, false); M.obj('t1o8'); if (!Z.got) continue;
+    Z.za.v = 6; q.want = 0.10; w.ev('tcv', null, -1, [0.72, 1.3]); D.arm.on = 0; for (const o of Z.R) if (o) { o.on = false; } Z.rings.forEach(v => { v.v = 0; }); Z.got = false; M.hang2(D.tas); w.ev('tcd', { x: N.x, y: N.y + 7, z: N.z }, -1); M.obj('t1o9'); if (!r && !again) M.line('p1', 't1h7'); let t = 0; while (t < 20 && !Z.got) { t += DT; yield; } M.hang2(D.tas, false); M.obj('t1o8'); if (!Z.got) continue;
     Z.round++; Z.za.v = 7; Z.zf.v = 1; w.ev('tcp', { x: N.x, y: N.y + 6.5, z: N.z }, -1, Z.round); if (Z.round < 3) { yield* M.wait(1.9); Z.zf.v = 0; M.line('zil', 't1zr' + Z.round); }
   }
   w.ev('tcv', null, -1, [0.12, 2.6]); yield* M.wait(2.6); M.music(null); M.tick = null; M.danger = null; M.gentle = true; D.rk.v = 3; q.want = 0; for (const d of D.discs) { d.on = false; put(d.q, 0, -240, 0, 0, 0, 0, true); } for (const p of M.crew) { if (p.dead) p.revive(100); p.hp = 100; } M.music('cozy'); M.place(N.x, N.z - 6.4, 0, { y: N.y + 0.05 }); Z.za.v = 0; Z.zf.v = 0; Z.zy.v = PI; yield* M.cut('t1y'); yield* M.shot(1); Z.za.v = 8; yield* M.cutEnd(); M.spawnFn = null; Z.round = 0;

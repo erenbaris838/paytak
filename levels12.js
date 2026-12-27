@@ -47,7 +47,7 @@ function shadows(B) {
     slide(B, P, 43.4, 14.2, 5.2, 29); trains(B, P, K, T, r, wall);
     B.staticCol(D.cuboid(9, 4.5, 8), 110, 4.5, ZS); T.door(102.2, DR.y); B.checkpoint(103, DR.y, 4.2, 3, { w: 5, d: 6, yaw: H, flag: [101.2, 7.2] }); B.exit(111.4, DR.y, 4.0, { yaw: -H });
     // who drops from a shelf lands on something soft; who is lost behind the wall comes back into the room
-    w.devices.push({ kind: 'back', step: () => { for (const p of w.players) if (p.cur.p.z < -6 && p.cur.p.y < -6) w.respawnPlayer(p); } });
+    const deep = p => p.cur.p.z < -6 && p.cur.p.y < -6; (w.ends || (w.ends = [])).push(deep); w.devices.push({ kind: 'back', step: () => { for (const p of w.players) if (deep(p) && !w.tied(p)) w.respawnPlayer(p); } });
   } });
 }
 // a toy race track down from a shelf: from (x, y) at z0 to the floor at z1

@@ -206,5 +206,5 @@ export function harden(B, id) {
   const { yaw, s, c, y, last } = [y0, y0 + H, y0 - H].map(look2).reduce((a, b) => b.bad < a.bad ? b : a);
   const P = B.photo, own = P && !P.plain; if (own) P.fix = 1; const r = hardWay(B, [Z.x + s * (last + 0.1), y, Z.z + c * (last + 0.1)], yaw, list, look, { end: true, hall: HALLS[look] ? look : '' }).run; if (own) P.fix = 0; if (r.P.ready) r.P.sync(); else r.P.start(); const [x, y1, z] = r.o, vis = (B.gateVis || []).find(v => Math.hypot(v.position.x - Z.x, v.position.z - Z.z) < 0.1);
   B.moved = { a: [Z.x, Z.y, Z.z, Math.atan2(Z.x - l.x, Z.z - l.z)], b: [x, y1, z, r.yaw] };
-  if (vis) { vis.position.set(x, y1, z); vis.rotation.y = r.yaw + PI; } if (Z.col) Z.col.setTranslation({ x, y: y1 + 0.12, z }); Object.assign(Z, { x, y: y1, z }); if (Z.kind === 'gate') { Z.r = Math.max(1.7, Math.min(Z.r, 2.4)); if (B.road && B.road.gate) Object.assign(B.road.gate, { x, y: y1, z }); } return r;
+  if (vis) { vis.position.set(x, y1, z); vis.rotation.y = r.yaw + PI; } if (Z.col) Z.col.setTranslationWrtParent({ x, y: y1 + 0.12, z }); Object.assign(Z, { x, y: y1, z }); if (Z.kind === 'gate') { Z.r = Math.max(1.7, Math.min(Z.r, 2.4)); if (B.road && B.road.gate) Object.assign(B.road.gate, { x, y: y1, z }); } return r;
 }

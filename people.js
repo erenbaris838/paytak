@@ -518,7 +518,7 @@ export class Person {
     // where the hips are
     const shift = free ? (1 - mv) * 0.014 * S(t * 0.55) : 0; I.scale.set(1 - q.sq * 0.10 - (em === 8 ? -0.03 : 0), 1 + q.sq * 0.14, 1 - q.sq * 0.10); this.crouch += (low - this.crouch) * fast(9);
     I.position.set(shift + mv * 0.016 * S(2 * PI * cyc + 0.4), -0.004 - down - this.crouch - (this.D.hip_ + 0.520) * this.sitK + bob + (em > 3 && em !== 10 && !s.flop ? (v.emoY || 0) * 1.1 : 0) - (free ? 0.010 * mv : 0), 0).add(this.off);
-    if (!s.flop && !s.swim && !s.sit) { I.rotation.x = I.rotation.x * 1.15 + this.air * (0.10 - 0.05 * falling) + down * 1.4; I.rotation.z += mv * (0.030 + (G.roll || 0)) * S(2 * PI * cyc) * (1 - run * 0.4); I.rotation.x += (G.lean || 0) * pk; } if (s.sit) I.rotation.x *= 0.7;
+    if (!s.flop && !s.swim && !s.sit) { I.rotation.x = I.rotation.x * 1.15 + this.air * (0.10 - 0.05 * falling) + down * 1.4; I.rotation.z += mv * (0.030 + (G.roll || 0)) * S(2 * PI * cyc) * (1 - run * 0.4); I.rotation.x += (G.lean || 0) * pk; } if (s.sit) I.rotation.x *= 0.7; const rp = v.rp, hk = this.hk = rp && !s.flop && !s.sit && !s.swim && !s.ground ? rp.hang : 0, pl = this.pl = rp && !s.flop && !s.sit && !s.swim && s.ground ? rp.pull : 0; if (hk) { I.rotation.x += hk * (0.95 + 0.16 * S(t * 3.3)); I.rotation.z += hk * 0.20 * S(t * 2.1); } if (pl) I.rotation.x -= pl * (0.26 + 0.05 * S(t * 9.4));
     const turn = mv * mix(0.13, 0.24, run) * C(2 * PI * cyc); this.pel = turn; this.pelR = mv * (0.045 + (G.pel || 0)) * S(2 * PI * cyc) + (free ? (1 - mv) * 0.030 * S(t * 0.55) : 0);
     // the chest turns against the hips, breathes, leans towards what the hands hold and a little where you look
     const br = S(t * 2.1) * 0.5 + 0.5; this.hy = (this.hy || 0) + ((s.flop || em ? 0 : v.headYaw * 0.24) - (this.hy || 0)) * fast(8); this.lean += (this.leanT || 0) * 0 + ((this.leanW || 0) - this.lean) * fast(9);
@@ -533,6 +533,8 @@ export class Person {
       if (em === 2 && s.ground) { const k = Math.max(0, S(t * 8.5 + i * PI)); y += k * 0.11; x += sx * 0.035; p += k * 0.4; }
       if (em > 3 && !s.flop && v.emoFoot) { const o = v.emoFoot(em, i); if (em === 10) { x = sx * 0.135; y = y0 + 0.010; z = 0.385; p = -0.10; yaw = sx * 0.35; } else { x += sx * o[0]; y += o[1]; z += o[2]; p += Math.min(0.7, o[1] * 2.5); } }
       if (this.sitK > 0.01) { const a = this.sitK; x = mix(x, sx * 0.095, a); y = mix(y, -0.535 + (s.cheer ? Math.max(0, S(t * 10 + i * 3)) * 0.05 : 0), a); z = mix(z, 0.42, a); p = mix(p, -0.12, a); }
+      if (hk) { x = mix(x, sx * (0.11 + 0.05 * S(t * 5 + i * 2)), hk); y = mix(y, y0 + 0.20 + 0.10 * S(t * 8.6 + i * PI), hk); z = mix(z, -0.34 + 0.20 * S(t * 8.6 + i * PI + 1.2), hk); p = mix(p, 1.0, hk); }
+      if (pl) { x += sx * 0.05 * pl; z = mix(z, (i ? 0.20 : -0.10) + 0.03 * S(t * 9.4), pl * (1 - mv)); }
       if (s.flop) { const w = v.flopT < 0.2 ? 1 : 0.75; x = sx * 0.13 + S(t * 9 + i * 2) * 0.06 * w; y = y0 + 0.10 + S(t * 15 + i * 2.4) * 0.08 * w; z = S(t * 11 + i * 3.1) * 0.24 * w; p = 0.5 + S(t * 12 + i) * 0.5; }
       if (s.swim) { x = sx * 0.085; y = y0 + 0.02; z = S(t * 9 + i * PI) * 0.17 - 0.03; p = 1.05; _a.set(x, y, z).applyEuler(I.rotation); x = _a.x; y = _a.y; z = _a.z; p += I.rotation.x; }
       const k = this.fresh ? 1 : fast(s.flop ? 40 : 26); if (f[5] == null) { f[0] = x; f[1] = y; f[2] = z; f[3] = p; f[4] = yaw; f[5] = 1; } const kk = mv > 0.5 && free ? 1 : k; f[0] += (x - f[0]) * kk; f[1] += (y - f[1]) * kk; f[2] += (z - f[2]) * kk; f[3] += (p - f[3]) * Math.min(1, kk * 1.2); f[4] += (yaw - f[4]) * k;
@@ -549,6 +551,7 @@ export class Person {
       let u = cyc + (i ? 0.5 : 0), cs = C(2 * PI * u + 0.25), th = 0.05 + 0.03 * S(t * 1.9 + i), ab = 0.17 + (D.arm - 1) * 0.35, fl = 0.30; th = mix(th, mix(0.42, 0.86, run) * cs + mix(0.05, -0.12, run), mv); ab = mix(ab, mix(0.15, 0.24, run), mv); fl = mix(fl, mix(0.42, 1.55, run) + mix(0.12, 0.28, run) * cs, mv);
       if (G.ak) { const a = G.ak * (this.pk || 0), sw = G.sw ?? 1, cw = C(2 * PI * u + 0.25) * mv * sw; th = mix(th, G.th + cw * mix(0.42, 0.70, run), a); ab = mix(ab, G.ab + (D.arm - 1) * 0.35, a); fl = mix(fl, G.fl + cw * 0.12, a); }
       if (this.air > 0.01) { const f = ss(-1.5, -7, s.vel.y), a = this.air; th = mix(th, mix(i === this.lead ? -0.35 : 0.75, 0.35, f), a); ab = mix(ab, mix(0.62, 1.25, f), a); fl = mix(fl, mix(1.05, 0.55, f), a); }
+      if (this.hk) { const k = this.hk; th = mix(th, 1.05 + 0.75 * S(t * 7.7 + i * 2.6), k); ab = mix(ab, 0.45 + 0.30 * S(t * 6.1 + i * 1.7), k); fl = mix(fl, 0.45 + 0.35 * S(t * 9 + i), k); }
       const cr = Math.max(0, -q.sq) * (1 - this.air); th += cr * 1.6; fl += cr * 2.0; ab += cr * 0.8; if (v.idleAct === 3) { th = mix(th, 2.75, q.idk); fl = mix(fl, 0.45, q.idk); ab = mix(ab, 0.34, q.idk); }
       if (this.sitK > 0.01) { th = mix(th, 0.62, this.sitK); fl = mix(fl, 0.55, this.sitK); ab = mix(ab, 0.12, this.sitK); } if (em === 10) { th = -0.5; fl = 0.25; ab = 0.42; }
       const uy = -C(ab) * C(th), uz = C(ab) * S(th), ux = h * S(ab), tf = th + fl, inn = h * (S(ab) * 0.35 - 0.16 * Math.min(1, fl)), fy = -C(tf), fz = S(tf), fL = HY(inn, fy, fz); _x.set(ux, uy, uz).applyQuaternion(_q); _y.set(inn / fL, fy / fL, fz / fL).applyQuaternion(_q);
@@ -558,7 +561,8 @@ export class Person {
         const g = Math.max(GK[i], s.flop ? 0.4 : 0), T = new V3(mix(Sh.x + (H.x - h * 0.33) * KR, H.x, g), mix(Sh.y + (H.y - 0.27) * KR, H.y, g), mix(Sh.z + (H.z - 0.03) * KR, H.z, g)), up = ss(0.10, 0.45, T.y - Sh.y), pole = new V3(h * mix(0.55, 0.95, up), mix(-0.72, -0.25, up), mix(-0.50, 0.35, up)).applyQuaternion(_q);
         const wk = w; own.lerp(T, wk); _x.copy(E).sub(Sh).addScaledVector(_y.copy(own).sub(Sh), -0.5).normalize().lerp(pole, wk); PO[i].copy(_x); if (grab) { const d = _y.copy(H).sub(Sh), l = d.length(), e = l - LA * 1.02; if (e > 0) { pull.addScaledVector(d, e / l); ex = Math.max(ex, e); } n++; }
       } else PO[i].copy(E).sub(Sh).addScaledVector(_y.copy(own).sub(Sh), -0.5);
-      const cT = grab ? 1.35 : s.flop ? 0.35 : w > 0.5 ? ((s.fx >> 5) & 31 && i ? 1.25 : s.glide ? 1.4 : s.swim ? 0.1 : 0.16) : mix(0.36, 0.95, mv * run) + (this.sitK > 0.5 ? -0.1 : 0); this.curl[i] += (cT - this.curl[i]) * fast(14);
+      if (this.pl && !grab) { own.lerp(_z.copy(v.rp.h[i]).applyMatrix4(_n), this.pl); PO[i].lerp(_z.set(h * 0.85, -0.65, -0.2).applyQuaternion(_q), this.pl); }
+      const cT = grab || this.pl > 0.5 ? 1.35 : s.flop ? 0.35 : w > 0.5 ? ((s.fx >> 5) & 31 && i ? 1.25 : s.glide ? 1.4 : s.swim ? 0.1 : 0.16) : mix(0.36, 0.95, mv * run) + (this.sitK > 0.5 ? -0.1 : 0); this.curl[i] += (cT - this.curl[i]) * fast(14);
       const W = v.hands[i].position.copy(own).applyMatrix4(r.matrixWorld); if (grab && GK[i] > 0.97) W.copy(s.hands[i]);
     }
     // a body that hangs or pulls goes after its hands
